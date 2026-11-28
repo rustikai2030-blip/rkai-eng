@@ -2,6 +2,7 @@
 import { loadFullUserStats, formatStatsDuration, getLocalDateKey } from '../utils/statsTracker.js';
 import { showProjectPresentation } from './onboarding.js';
 import { openTeachersModal, TEACHERS_SECTION_TITLE } from './teachersModal.js';
+import { openFeedbackModal, FEEDBACK_SECTION_TITLE } from './feedbackModal.js';
 import {
   isEnglishPhraseSpeechEnabled,
   setEnglishPhraseSpeechEnabled
@@ -545,6 +546,14 @@ function renderSettingsMenu(user) {
           </span>
           <span style="color: #64748b; font-size: 18px;">→</span>
         </button>
+
+        <button type="button" id="st-open-feedback-btn" class="st-menu-item">
+          <span style="display: flex; align-items: center; gap: 10px;">
+            <span style="font-size: 20px;">✉️</span>
+            <span>${escapeHtml(FEEDBACK_SECTION_TITLE)}</span>
+          </span>
+          <span style="color: #64748b; font-size: 18px;">→</span>
+        </button>
       </div>
     </div>
   `;
@@ -572,6 +581,13 @@ function renderSettingsMenu(user) {
     closeSettingsModal();
     setTimeout(() => {
       showProjectPresentation();
+    }, 60);
+  };
+
+  modal.querySelector('#st-open-feedback-btn').onclick = () => {
+    closeSettingsModal();
+    setTimeout(() => {
+      openFeedbackModal({ user });
     }, 60);
   };
 
