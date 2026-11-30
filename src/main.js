@@ -957,6 +957,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const showTestButton = elementLevel >= 4;
     const showSoundToggle = elementLevel >= 5;
     const showSettingsButton = Boolean(currentUser) && elementLevel >= 7;
+    const showPreviousTaskButton = elementLevel >= gameConfig.maxElementLevel;
     const showSoftUpdateBanner = Boolean(availableUpdateVersion) && !isTestMode;
     const hasPrevTask = hasCompletedTasksHistory();
 
@@ -1066,6 +1067,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showSoundToggle,
       isSoundEnabled,
       showSettingsButton,
+      showPreviousTaskButton,
       hasPreviousTask: hasPrevTask,
       onToggleSound: () => {
         isSoundEnabled = !isSoundEnabled;

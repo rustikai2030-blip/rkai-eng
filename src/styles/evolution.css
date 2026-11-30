@@ -257,8 +257,9 @@ button {
 
 /* Кнопки верхней панели и фильтров */
 #words-btn,
+#prev-task-btn,
 #rules-btn {
-  padding: clamp(8px, 1.4dvh, 13px) 16px !important;
+  padding: clamp(8px, 1.4dvh, 13px) 14px !important;
   font-size: clamp(14px, 2.1dvh, 16px) !important;
 }
 

@@ -7,6 +7,7 @@ export function renderTimerStatusBar({
   showSoundToggle,
   isSoundEnabled,
   showSettingsButton,
+  showPreviousTaskButton = false,
   hasPreviousTask = false,
   onToggleSound,
   onOpenSettings,
@@ -15,6 +16,8 @@ export function renderTimerStatusBar({
   const container = document.getElementById(containerId);
   if (!container) return;
 
+  const isPrevInteractive = showPreviousTaskButton && hasPreviousTask;
+
   container.innerHTML = `
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--ui-gap); gap: 8px;">
       <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
@@ -22,15 +25,16 @@ export function renderTimerStatusBar({
         <button
           type="button"
           id="prev-task-btn"
-          ${hasPreviousTask ? '' : 'disabled'}
+          ${isPrevInteractive ? '' : 'disabled'}
           title="Посмотреть предыдущее задание"
           aria-label="Посмотреть предыдущее задание"
           style="
             padding: clamp(6px, 1.1dvh, 9px) 10px;
             font-size: 13px;
             font-weight: 700;
-            cursor: ${hasPreviousTask ? 'pointer' : 'not-allowed'};
-            opacity: ${hasPreviousTask ? '1' : '0.42'};
+            cursor: ${isPrevInteractive ? 'pointer' : 'default'};
+            opacity: ${hasPreviousTask ? '1' : '0.45'};
+            visibility: ${showPreviousTaskButton ? 'visible' : 'hidden'};
             border-radius: 6px;
             white-space: nowrap;
           "
@@ -95,7 +99,7 @@ export function renderTimerStatusBar({
   `;
 
   const prevTaskBtn = container.querySelector('#prev-task-btn');
-  if (prevTaskBtn && hasPreviousTask && typeof onOpenPreviousTask === 'function') {
+  if (prevTaskBtn && isPrevInteractive && typeof onOpenPreviousTask === 'function') {
     prevTaskBtn.onclick = onOpenPreviousTask;
   }
 
