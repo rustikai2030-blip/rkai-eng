@@ -19,9 +19,9 @@ export function renderTimerStatusBar({
   const isPrevInteractive = showPreviousTaskButton && hasPreviousTask;
 
   container.innerHTML = `
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--ui-gap); gap: 8px;">
-      <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-        <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 12px; font-size: 14px; font-weight: 600; cursor: pointer;">Слова</button>
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--ui-gap); gap: 6px; width: 100%; min-width: 0; box-sizing: border-box;">
+      <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+        <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;">Слова</button>
         <button
           type="button"
           id="prev-task-btn"
@@ -29,9 +29,10 @@ export function renderTimerStatusBar({
           title="Посмотреть предыдущее задание"
           aria-label="Посмотреть предыдущее задание"
           style="
-            padding: clamp(6px, 1.1dvh, 9px) 10px;
-            font-size: 13px;
+            padding: clamp(6px, 1.1dvh, 9px) 8px;
+            font-size: 15px;
             font-weight: 700;
+            line-height: 1;
             cursor: ${isPrevInteractive ? 'pointer' : 'default'};
             opacity: ${hasPreviousTask ? '1' : '0.45'};
             visibility: ${showPreviousTaskButton ? 'visible' : 'hidden'};
@@ -39,11 +40,11 @@ export function renderTimerStatusBar({
             white-space: nowrap;
           "
         >
-          ↩ Пред.
+          ↩
         </button>
       </div>
 
-      <div style="display: flex; align-items: center; justify-content: center; gap: 10px;">
+      <div style="display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; flex: 1 1 auto;">
         <button
           type="button"
           id="sound-toggle-btn"
@@ -51,7 +52,7 @@ export function renderTimerStatusBar({
             background: none;
             border: none;
             cursor: pointer;
-            font-size: 16px;
+            font-size: 15px;
             padding: 2px;
             line-height: 1;
             visibility: ${showSoundToggle ? 'visible' : 'hidden'};
@@ -65,9 +66,9 @@ export function renderTimerStatusBar({
         <div
           id="timer-display"
           style="
-            font-size: 14px;
+            font-size: 13px;
             font-weight: bold;
-            min-width: 42px;
+            min-width: 36px;
             text-align: center;
             visibility: ${showTimer ? 'visible' : 'hidden'};
           "
@@ -82,7 +83,7 @@ export function renderTimerStatusBar({
             background: none;
             border: none;
             cursor: pointer;
-            font-size: 16px;
+            font-size: 15px;
             padding: 2px;
             line-height: 1;
             visibility: ${showSettingsButton ? 'visible' : 'hidden'};
@@ -94,7 +95,7 @@ export function renderTimerStatusBar({
         </button>
       </div>
 
-      <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 12px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0;">Правила</button>
+      <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>
     </div>
   `;
 
