@@ -1492,6 +1492,9 @@
       "license": "ISC",
       "engines": {
         "node": ">=12"
+=== ./public/version.json ===
+  "version": 8,
+  "buildId": "2026-11-30-v8"
 === ./public/manifest.json ===
   "id": "/",
   "name": "Pareto English",
@@ -1539,21 +1542,29 @@
       "type": "image/png",
       "purpose": "maskable"
 === ./public/sw.js ===
-const CACHE_VERSION = 7;
+const CACHE_VERSION = 8;
 const CACHE_NAME = `eng-rkai-cache-v${CACHE_VERSION}`;
 const CORE_ASSETS = [
 function isCacheableResponse(response) {
 async function putInCache(request, response) {
     const cache = await caches.open(CACHE_NAME);
+async function notifyClientsAboutUpdate() {
+    const clientList = await self.clients.matchAll({
         const cache = await caches.open(CACHE_NAME);
+            const resp = await fetch(new Request(assetUrl, { cache: "reload" }));
       const keys = await caches.keys();
   const url = new URL(request.url);
-          const networkResponse = await fetch(request);
+  const isVersionManifest = url.pathname === "/version.json";
+  const isNavigation =
+          const networkRequest = new Request(request, { cache: "no-store" });
+          const networkResponse = await fetch(networkRequest);
+            const cachedVersion = await caches.match("/version.json");
           const cachedExact = await caches.match(request);
           const cachedIndex = await caches.match("/index.html");
           const cachedRoot = await caches.match("/");
       const cachedResponse = await caches.match(request);
-        const networkResponse = await fetch(request);
+      const networkFetchPromise = fetch(request)
+      const freshResponse = await networkFetchPromise;
 === ./src/data/levels/level5.js ===
 export const level5KeyboardRows = [
 export const level5Words = [
@@ -1593,14 +1604,11 @@ export function getWrongPhrases() {
   const saved = localStorage.getItem('rkai_wrong_phrases');
 export function saveWrongPhrases(phrasesObj) {
 === ./src/data/tasks.js ===
-const fullDict = getDictionaryForLevel(MAX_REGISTERED_LEVEL);
-export const dictionaryWords = [...fullDict.newWords, ...fullDict.previousWords];
+export function getFullDictionaryWords() {
+  const fullDict = getDictionaryForLevel(MAX_REGISTERED_LEVEL);
+export const dictionaryWords = getFullDictionaryWords();
 export const grammarRules = `
 export const level1Tasks = {
-export const level2Tasks = {
-export const level3Tasks = {
-export const level4Tasks = {
-export const level5Tasks = {
 function shuffleArray(array) {
   const arr = [...array];
     const j = Math.floor(Math.random() * (i + 1));
@@ -1617,8 +1625,26 @@ export function getCyclicTask(sessionIndex, levelTasks, activeCategories = null)
   const rawTask = getNextTaskFromPool(poolType, sourcePool);
   let task = { ...rawTask };
 === ./src/levels/registry.js ===
+const levelModules = import.meta.glob('../data/levels/level*.js');
+function extractLevelNumber(filePath) {
+  const match = filePath.match(/level(\d+)\.js$/i);
+const LEVEL_LOADERS = {};
+  const lvlNum = extractLevelNumber(filePath);
+function normalizeLevelData(lvlNum, mod) {
+  const keyboardRows =
+  const words =
+  const ruEn =
+  const enRu =
 export const LEVELS_REGISTRY = {
-export const MAX_REGISTERED_LEVEL = Math.max(...Object.keys(LEVELS_REGISTRY).map(Number));
+const detectedLevelNumbers = Object.keys(LEVEL_LOADERS).map(Number);
+export const MAX_REGISTERED_LEVEL =
+const inFlightLevelLoads = new Map();
+  const numericLevel = Math.max(1, Number(level) || 1);
+  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
+  const levelsToLoad = [];
+      const loader = LEVEL_LOADERS[lvl];
+      const promise = loader()
+          const normalized = normalizeLevelData(lvl, mod);
 export function getLevelConfig(level = 1) {
   const numericLevel = Math.max(1, Number(level) || 1);
   const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
@@ -1630,7 +1656,7 @@ function getWordKey(wordItem) {
 export function getDictionaryForLevel(level = 1) {
   const numericLevel = Math.max(1, Number(level) || 1);
   const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-  const rawNewWords = LEVELS_REGISTRY[clampedLevel]?.words || [];
+  const rawNewWords = getLevelConfig(clampedLevel)?.words || [];
   const seenKeys = new Set();
   const newWords = [];
     const key = getWordKey(item);
@@ -1983,6 +2009,7 @@ export function setupModals({ currentLevel = 1 } = {}) {
   function openModal(titleText, contentHtml) {
     const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
   const wordsBtn = document.getElementById('words-btn');
+      const targetLevel = activeLessonLevel;
       const previousSectionHtml = previousWords.length > 0
       const html = `
       const wordRows = modalContent.querySelectorAll('.dict-word-row');
@@ -2120,6 +2147,8 @@ export function calculateElementLevel(totalCorrect) {
     let finished = false;
     const finishOnce = () => {
     const estimatedMs = Math.min(3500, Math.max(1400, spokenText.length * 95 + 600));
+        const reg = await navigator.serviceWorker.register('/sw.js');
+    const isAssetError = event?.target && (event.target.tagName === 'SCRIPT' || event.target.tagName === 'LINK');
     const prevInput = document.getElementById('answer-display');
     const savedCaret = prevInput ? prevInput.selectionStart : null;
     const nextInput = document.getElementById('answer-display');
@@ -2132,6 +2161,7 @@ export function calculateElementLevel(totalCorrect) {
   function flushSessionTime(flushCloudNow = false) {
     const deltaSeconds = secondsElapsed - lastSyncedSeconds;
       const userRef = doc(db, "users", currentUser.uid);
+          const regs = await navigator.serviceWorker.getRegistrations();
   function updateStyleLevel() {
     const styleLevel = calculateStyleLevel(totalCorrectAnswers);
   function getWrongPhrase(errorsCount) {
@@ -2521,51 +2551,72 @@ export function subscribeNetworkStatus(callback) {
 === ./src/utils/appUpdate.js ===
 const SETTINGS_DOC_PATH = ["settings", "game"];
 const LOCAL_APPLIED_VERSION_KEY = "rkai_applied_app_version";
+const LOCAL_APPLIED_BUILD_KEY = "rkai_applied_build_id";
 const ATTEMPTED_VERSION_GUARD_KEY = "rkai_update_attempted_ver";
 const VERSION_CHECK_CACHE_KEY = "rkai_last_remote_ver_check";
 const VERSION_CHECK_TTL_MS = 30000;
 let pendingUpdateVersion = null;
+let pendingUpdateBuildId = null;
 let isApplyingUpdate = false;
-let unsubscribeVersionListener = null;
+let updateCheckInFlight = null;
 const updateListeners = new Set();
 function normalizeVersion(val, fallback = 1) {
   const num = Number(val);
+function normalizeBuildId(val) {
 function readCachedRemoteVersion() {
     const raw = sessionStorage.getItem(VERSION_CHECK_CACHE_KEY);
     const parsed = JSON.parse(raw);
-function writeCachedRemoteVersion(ver) {
+function writeCachedRemoteVersion(ver, buildId = "") {
 export function getLocalAppliedVersion() {
   const raw = localStorage.getItem(LOCAL_APPLIED_VERSION_KEY);
-export function setLocalAppliedVersion(version) {
+export function getLocalAppliedBuildId() {
+export function setLocalAppliedVersion(version, buildId = null) {
   const safeVer = normalizeVersion(version, 1);
 export function getPendingUpdateVersion() {
 export function onUpdateAvailable(listener) {
 function notifyUpdateListeners() {
-function registerAvailableVersion(remoteVersion) {
-  const safeRemote = normalizeVersion(remoteVersion, 0);
+async function fetchManifestVersionInfo() {
+    const url = `/version.json?_cb=${Date.now()}`;
+    const res = await fetch(url, {
+    const data = await res.json();
+    const ver = normalizeVersion(data?.version, 0);
+    const buildId = normalizeBuildId(data?.buildId);
+function registerAvailableRelease({ remoteVersion = 0, remoteBuildId = "" }) {
+  const safeRemoteVer = normalizeVersion(remoteVersion, 0);
+  const safeRemoteBuild = normalizeBuildId(remoteBuildId);
   const localVersion = getLocalAppliedVersion();
-  const attemptedInSession = normalizeVersion(
-    const cachedVer = readCachedRemoteVersion();
+  const localBuildId = getLocalAppliedBuildId();
+  const hasNewVersion = safeRemoteVer > localVersion;
+  const hasNewBuild = Boolean(safeRemoteBuild && localBuildId && safeRemoteBuild !== localBuildId);
+  const candidateVersion = hasNewVersion
+  const guardKey = `${candidateVersion}:${safeRemoteBuild}`;
+  let attemptedGuard = "";
+    const cached = readCachedRemoteVersion();
+  let firestoreVer = 0;
     const ref = doc(db, ...SETTINGS_DOC_PATH);
     const snap = await getDoc(ref);
-      const ver = normalizeVersion(snap.data().appVersion, 0);
+  const manifestInfo = await fetchManifestVersionInfo();
+  const bestVer = Math.max(firestoreVer, manifestInfo?.ver || 0, getLocalAppliedVersion());
   const currentRemote = await fetchRemoteAppVersion(true);
   const currentLocal = getLocalAppliedVersion();
   const nextVersion = Math.max(currentRemote, currentLocal) + 1;
+  const nextBuildId = `${getLocalAppliedBuildId() || "build"}-v${nextVersion}-${Date.now()}`;
   const ref = doc(db, ...SETTINGS_DOC_PATH);
-async function waitForWorkerActivation(reg, timeoutMs = 1500) {
+async function waitForWorkerActivation(reg, timeoutMs = 2000) {
   const worker = reg.installing || reg.waiting || reg.active;
     let done = false;
     const finish = () => {
     const onStateChange = () => {
     const timer = setTimeout(finish, timeoutMs);
   const targetVer = normalizeVersion(
+  const targetBuild = pendingUpdateBuildId || "";
+  const guardKey = `${targetVer}:${targetBuild}`;
       const registrations = await navigator.serviceWorker.getRegistrations();
   const safeVer = normalizeVersion(targetVersion, getLocalAppliedVersion());
-  const remoteVersion = await fetchRemoteAppVersion(!forceCheck ? false : false);
+        const cached = readCachedRemoteVersion();
+            const ref = doc(db, ...SETTINGS_DOC_PATH);
+            const snap = await getDoc(ref);
 export function startRemoteVersionWatcher() {
-    const ref = doc(db, ...SETTINGS_DOC_PATH);
-      const remoteVersion = normalizeVersion(snap.data().appVersion, 0);
 === ./src/utils/platformCompat.js ===
 export function getPlatformInfo() {
   const ua = navigator.userAgent || '';
@@ -2603,6 +2654,17 @@ export function setupCounter(element) {
   let counter = 0
   const setCounter = (count) => {
 === ./vite.config.js ===
+function autoReleaseManifestPlugin() {
+      const distDir = path.resolve(process.cwd(), 'dist');
+      const versionFile = path.join(distDir, 'version.json');
+      const swFile = path.join(distDir, 'sw.js');
+      let baseVersion = 8;
+          const parsed = JSON.parse(fs.readFileSync(versionFile, 'utf-8'));
+      const now = new Date();
+      const stamp = now.toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
+      const releasePayload = {
+        const swContent = fs.readFileSync(swFile, 'utf-8');
+        const updatedSw = swContent.replace(
 === ./firebase.json ===
   "hosting": [
       "target": "eng-site",
@@ -2610,6 +2672,10 @@ export function setupCounter(element) {
       "ignore": [
       "headers": [
           "source": "/sw.js",
+          "headers": [
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
+          "source": "/version.json",
           "headers": [
               "key": "Cache-Control",
               "value": "no-cache, no-store, must-revalidate"

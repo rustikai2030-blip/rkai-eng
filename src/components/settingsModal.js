@@ -1,6 +1,7 @@
 // src/components/settingsModal.js
 import { loadFullUserStats, formatStatsDuration, getLocalDateKey } from '../utils/statsTracker.js';
 import { showProjectPresentation } from './onboarding.js';
+import { openHowToLearnModal, HOW_TO_LEARN_SECTION_TITLE } from './howToLearnModal.js';
 import { openTeachersModal, TEACHERS_SECTION_TITLE } from './teachersModal.js';
 import { openFeedbackModal, FEEDBACK_SECTION_TITLE } from './feedbackModal.js';
 import {
@@ -523,6 +524,14 @@ function renderSettingsMenu(user) {
           </label>
         </div>
 
+        <button type="button" id="st-open-how-to-learn-btn" class="st-menu-item">
+          <span style="display: flex; align-items: center; gap: 10px;">
+            <span style="font-size: 20px;">📘</span>
+            <span>${escapeHtml(HOW_TO_LEARN_SECTION_TITLE)}</span>
+          </span>
+          <span style="color: #64748b; font-size: 18px;">→</span>
+        </button>
+
         <button type="button" id="st-open-teachers-btn" class="st-menu-item">
           <span style="display: flex; align-items: center; gap: 10px;">
             <span style="font-size: 20px;">🎓</span>
@@ -569,6 +578,13 @@ function renderSettingsMenu(user) {
       }
     };
   }
+
+  modal.querySelector('#st-open-how-to-learn-btn').onclick = () => {
+    closeSettingsModal();
+    setTimeout(() => {
+      openHowToLearnModal();
+    }, 60);
+  };
 
   modal.querySelector('#st-open-teachers-btn').onclick = () => {
     closeSettingsModal();
