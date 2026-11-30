@@ -52,6 +52,10 @@ import {
   normalizeTranslationInput,
   evaluateTranslationAnswer
 } from './utils/answerChecker.js';
+import {
+  isNetworkOnline,
+  subscribeNetworkStatus
+} from './utils/networkStatus.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   const app = document.querySelector('#app');
@@ -92,6 +96,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let deferredPrompt = null;
   let hasShownStartupPresentation = false;
   let availableUpdateVersion = null;
+  let isOnline = isNetworkOnline();
 
   let isTestMode = false;
   let testQuestionsAnswered = 0;
@@ -295,6 +300,23 @@ document.addEventListener('DOMContentLoaded', () => {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     });
   }
+
+  subscribeNetworkStatus((online) => {
+    if (isOnline === online) return;
+    isOnline = online;
+
+    const prevInput = document.getElementById('answer-display');
+    const savedCaret = prevInput ? prevInput.selectionStart : null;
+
+    renderTrainer();
+
+    const nextInput = document.getElementById('answer-display');
+    preserveInputFocusAndCaret(nextInput, savedCaret);
+
+    if (online) {
+      checkAndApplyRemoteVersion(true);
+    }
+  });
 
   onUpdateAvailable((ver) => {
     const nextVer = ver || null;
@@ -849,6 +871,12 @@ document.addEventListener('DOMContentLoaded', () => {
             </span>
           </div>
           <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+            ${!isOnline ? `
+              <span id="network-status-badge" title="Нет подключения к интернету. Прогресс сохраняется локально." style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #f59e0b; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); white-space: nowrap;">
+                <span style="width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; display: inline-block;"></span>
+                Офлайн
+              </span>
+            ` : ''}
             ${showShareButton ? `
               <button id="share-top-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 14px; color: inherit; padding: 2px; line-height: 1;">📤</button>
             ` : ''}
