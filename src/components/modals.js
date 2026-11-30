@@ -1,5 +1,5 @@
 // src/components/modals.js
-import { getDictionaryForLevel } from '../levels/registry.js';
+import { getDictionaryForLevel, ensureLevelLoaded } from '../levels/registry.js';
 import { helpGuideHtml, showProjectPresentation } from './onboarding.js';
 import { openSimpleHint } from './simpleHint.js';
 import { speakEnglishWord, stopErrorSpeech } from '../utils/speechFeedback.js';
@@ -138,8 +138,16 @@ export function setupModals({ currentLevel = 1 } = {}) {
 
   const wordsBtn = document.getElementById('words-btn');
   if (wordsBtn) {
-    wordsBtn.onclick = () => {
-      const { newWords, previousWords } = getDictionaryForLevel(activeLessonLevel);
+    wordsBtn.onclick = async () => {
+      const targetLevel = activeLessonLevel;
+      openModal(
+        `Словарь · Ур. ${targetLevel}`,
+        `<div style="font-size: 14px; color: #94a3b8; padding: 8px 0;">Загрузка словаря...</div>`
+      );
+
+      await ensureLevelLoaded(targetLevel, { preloadDictionaryHistory: true });
+
+      const { newWords, previousWords } = getDictionaryForLevel(targetLevel);
 
       const previousSectionHtml = previousWords.length > 0
         ? `${renderDictionarySectionDivider()}${previousWords.map(w => renderDictionaryWordRow(w)).join('')}`
@@ -153,7 +161,7 @@ export function setupModals({ currentLevel = 1 } = {}) {
         ${previousSectionHtml}
       `;
 
-      openModal(`Словарь · Ур. ${activeLessonLevel}`, html);
+      openModal(`Словарь · Ур. ${targetLevel}`, html);
 
       const wordRows = modalContent.querySelectorAll('.dict-word-row');
       wordRows.forEach((row) => {

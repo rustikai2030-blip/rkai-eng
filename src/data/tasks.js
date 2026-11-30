@@ -1,16 +1,16 @@
 // src/data/tasks.js
 import { level1RuEn, level1EnRu } from './levels/level1.js';
-import { level2RuEn, level2EnRu } from './levels/level2.js';
-import { level3RuEn, level3EnRu } from './levels/level3.js';
-import { level4RuEn, level4EnRu } from './levels/level4.js';
-import { level5RuEn, level5EnRu } from './levels/level5.js';
 import {
   getDictionaryForLevel,
   MAX_REGISTERED_LEVEL
 } from '../levels/registry.js';
 
-const fullDict = getDictionaryForLevel(MAX_REGISTERED_LEVEL);
-export const dictionaryWords = [...fullDict.newWords, ...fullDict.previousWords];
+export function getFullDictionaryWords() {
+  const fullDict = getDictionaryForLevel(MAX_REGISTERED_LEVEL);
+  return [...fullDict.newWords, ...fullDict.previousWords];
+}
+
+export const dictionaryWords = getFullDictionaryWords();
 
 export const grammarRules = `
   <h2>Правила (Simple)</h2>
@@ -32,26 +32,6 @@ export const grammarRules = `
 export const level1Tasks = {
   ruEn: level1RuEn,
   enRu: level1EnRu
-};
-
-export const level2Tasks = {
-  ruEn: level2RuEn,
-  enRu: level2EnRu
-};
-
-export const level3Tasks = {
-  ruEn: level3RuEn,
-  enRu: level3EnRu
-};
-
-export const level4Tasks = {
-  ruEn: level4RuEn,
-  enRu: level4EnRu
-};
-
-export const level5Tasks = {
-  ruEn: level5RuEn,
-  enRu: level5EnRu
 };
 
 // Алгоритм Фишера — Йетса

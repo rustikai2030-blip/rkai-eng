@@ -1,2024 +1,231 @@
 
-=== FILE: ./public/sw.js ===
-// public/sw.js
-const CACHE_VERSION = 7;
-const CACHE_NAME = `eng-rkai-cache-v${CACHE_VERSION}`;
-
-const CORE_ASSETS = [
-  "/",
-  "/index.html",
-  "/manifest.json",
-  "/favicon.svg",
-  "/icons.svg",
-  "/icon-48.png",
-  "/icon-72.png",
-  "/icon-96.png",
-  "/icon-144.png",
-  "/icon-192.png",
-  "/icon-512.png",
-  "/splash-512.png"
-];
-
-function isCacheableResponse(response) {
-  return Boolean(response && response.ok && response.status === 200 && response.type === "basic");
-}
-
-async function putInCache(request, response) {
-  if (!isCacheableResponse(response)) return;
-  try {
-    const cache = await caches.open(CACHE_NAME);
-    await cache.put(request, response.clone());
-  } catch (_) {
-    // Игнорируем ошибки записи в кэш (например, при нехватке квоты на устройстве)
-  }
-}
-
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    (async () => {
-      try {
-        const cache = await caches.open(CACHE_NAME);
-        await cache.addAll(CORE_ASSETS);
-      } catch (_) {
-        // Частичный сбой прекэша не должен блокировать установку SW
-      }
-      await self.skipWaiting();
-    })()
-  );
-});
-
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    (async () => {
-      const keys = await caches.keys();
-      await Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
-      );
-      await self.clients.claim();
-    })()
-  );
-});
-
-self.addEventListener("message", (event) => {
-  if (event.data && event.data.type === "SKIP_WAITING") {
-    self.skipWaiting();
-  }
-});
-
-self.addEventListener("fetch", (event) => {
-  const { request } = event;
-  if (request.method !== "GET") return;
-
-  const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
-
-  // Навигационные запросы: сеть с актуальным HTML, при офлайне — кэш
-  if (request.mode === "navigate" || url.pathname === "/" || url.pathname.endsWith(".html")) {
-    event.respondWith(
-      (async () => {
-        try {
-          const networkResponse = await fetch(request);
-          if (isCacheableResponse(networkResponse)) {
-            await putInCache("/index.html", networkResponse);
-            if (url.pathname !== "/") {
-              await putInCache(request, networkResponse);
-            }
-          }
-          return networkResponse;
-        } catch (_) {
-          const cachedExact = await caches.match(request);
-          if (cachedExact) return cachedExact;
-
-          const cachedIndex = await caches.match("/index.html");
-          if (cachedIndex) return cachedIndex;
-
-          const cachedRoot = await caches.match("/");
-          if (cachedRoot) return cachedRoot;
-
-          return new Response("Офлайн-версия недоступна", {
-            status: 503,
-            statusText: "Service Unavailable",
-            headers: { "Content-Type": "text/plain; charset=utf-8" }
-          });
-        }
-      })()
-    );
-    return;
-  }
-
-  // Статические ассеты: строго Cache First, в сеть идём только при промахе кэша
-  event.respondWith(
-    (async () => {
-      const cachedResponse = await caches.match(request);
-      if (cachedResponse) {
-        return cachedResponse;
-      }
-
-      try {
-        const networkResponse = await fetch(request);
-        if (isCacheableResponse(networkResponse)) {
-          await putInCache(request, networkResponse);
-        }
-        return networkResponse;
-      } catch (_) {
-        return new Response("", {
-          status: 504,
-          statusText: "Gateway Timeout"
-        });
-      }
-    })()
-  );
-});
-=== FILE: ./src/utils/appUpdate.js ===
-// src/utils/appUpdate.js
-import { doc, getDoc, setDoc, onSnapshot } from "firebase/firestore";
-import { db } from "../firebase.js";
-
-const SETTINGS_DOC_PATH = ["settings", "game"];
-const LOCAL_APPLIED_VERSION_KEY = "rkai_applied_app_version";
-const ATTEMPTED_VERSION_GUARD_KEY = "rkai_update_attempted_ver";
-const VERSION_CHECK_CACHE_KEY = "rkai_last_remote_ver_check";
-const VERSION_CHECK_TTL_MS = 30000;
-
-let pendingUpdateVersion = null;
-let isApplyingUpdate = false;
-let unsubscribeVersionListener = null;
-const updateListeners = new Set();
-
-function normalizeVersion(val, fallback = 1) {
-  const num = Number(val);
-  return Number.isFinite(num) && num > 0 ? Math.floor(num) : fallback;
-}
-
-function readCachedRemoteVersion() {
-  try {
-    const raw = sessionStorage.getItem(VERSION_CHECK_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed.ts !== "number") return null;
-    if (Date.now() - parsed.ts > VERSION_CHECK_TTL_MS) return null;
-    return normalizeVersion(parsed.ver, 0) || null;
-  } catch (_) {
-    return null;
-  }
-}
-
-function writeCachedRemoteVersion(ver) {
-  try {
-    sessionStorage.setItem(
-      VERSION_CHECK_CACHE_KEY,
-      JSON.stringify({ ver: normalizeVersion(ver, 1), ts: Date.now() })
-    );
-  } catch (_) {}
-}
-
-export function getLocalAppliedVersion() {
-  const raw = localStorage.getItem(LOCAL_APPLIED_VERSION_KEY);
-  return normalizeVersion(raw, 1);
-}
-
-export function setLocalAppliedVersion(version) {
-  const safeVer = normalizeVersion(version, 1);
-  localStorage.setItem(LOCAL_APPLIED_VERSION_KEY, String(safeVer));
-}
-
-export function getPendingUpdateVersion() {
-  return pendingUpdateVersion;
-}
-
-export function onUpdateAvailable(listener) {
-  if (typeof listener !== "function") return () => {};
-  updateListeners.add(listener);
-  listener(pendingUpdateVersion);
-  return () => updateListeners.delete(listener);
-}
-
-function notifyUpdateListeners() {
-  updateListeners.forEach((fn) => {
-    try {
-      fn(pendingUpdateVersion);
-    } catch (err) {
-      console.warn("Ошибка слушателя обновления:", err);
-    }
-  });
-}
-
-function registerAvailableVersion(remoteVersion) {
-  const safeRemote = normalizeVersion(remoteVersion, 0);
-  if (!safeRemote) return false;
-
-  writeCachedRemoteVersion(safeRemote);
-
-  const localVersion = getLocalAppliedVersion();
-  const attemptedInSession = normalizeVersion(
-    sessionStorage.getItem(ATTEMPTED_VERSION_GUARD_KEY),
-    0
-  );
-
-  if (safeRemote <= localVersion || safeRemote === attemptedInSession) {
-    return false;
-  }
-
-  if (pendingUpdateVersion !== safeRemote) {
-    pendingUpdateVersion = safeRemote;
-    notifyUpdateListeners();
-  }
-  return true;
-}
-
-export async function fetchRemoteAppVersion(forceNetwork = false) {
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    return getLocalAppliedVersion();
-  }
-
-  if (!forceNetwork) {
-    const cachedVer = readCachedRemoteVersion();
-    if (cachedVer) return cachedVer;
-  }
-
-  try {
-    const ref = doc(db, ...SETTINGS_DOC_PATH);
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
-      const ver = normalizeVersion(snap.data().appVersion, 0);
-      if (ver > 0) {
-        writeCachedRemoteVersion(ver);
-        return ver;
-      }
-    }
-  } catch (err) {
-    console.warn("Не удалось получить версию приложения из Firestore:", err.message);
-  }
-  return getLocalAppliedVersion();
-}
-
-/**
- * Админ-действие: повышает версию приложения в Firestore для оповещения клиентов.
- */
-export async function triggerForceAppUpdateForAllUsers() {
-  const currentRemote = await fetchRemoteAppVersion(true);
-  const currentLocal = getLocalAppliedVersion();
-  const nextVersion = Math.max(currentRemote, currentLocal) + 1;
-
-  const ref = doc(db, ...SETTINGS_DOC_PATH);
-  await setDoc(
-    ref,
-    {
-      appVersion: nextVersion,
-      forceUpdateAt: Date.now()
-    },
-    { merge: true }
-  );
-
-  writeCachedRemoteVersion(nextVersion);
-  setLocalAppliedVersion(nextVersion);
-  pendingUpdateVersion = null;
-  notifyUpdateListeners();
-  return nextVersion;
-}
-
-async function waitForWorkerActivation(reg, timeoutMs = 1500) {
-  if (!reg) return;
-  const worker = reg.installing || reg.waiting || reg.active;
-  if (!worker) return;
-  if (worker.state === "activated" && navigator.serviceWorker.controller) return;
-
-  await new Promise((resolve) => {
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      worker.removeEventListener("statechange", onStateChange);
-      resolve();
-    };
-    const onStateChange = () => {
-      if (worker.state === "activated") finish();
-    };
-    const timer = setTimeout(finish, timeoutMs);
-    worker.addEventListener("statechange", onStateChange);
-  });
-}
-
-/**
- * Мягко активирует новый Service Worker и перезагружает страницу один раз.
- */
-export async function applyPendingAppUpdate(explicitVersion = null) {
-  if (isApplyingUpdate) return;
-  isApplyingUpdate = true;
-
-  const targetVer = normalizeVersion(
-    explicitVersion || pendingUpdateVersion || getLocalAppliedVersion(),
-    1
-  );
-
-  setLocalAppliedVersion(targetVer);
-  try {
-    sessionStorage.setItem(ATTEMPTED_VERSION_GUARD_KEY, String(targetVer));
-    sessionStorage.removeItem(VERSION_CHECK_CACHE_KEY);
-  } catch (_) {}
-
-  pendingUpdateVersion = null;
-  notifyUpdateListeners();
-
-  try {
-    if ("serviceWorker" in navigator) {
-      const registrations = await navigator.serviceWorker.getRegistrations();
-      for (const reg of registrations) {
-        await reg.update();
-        if (reg.waiting) {
-          reg.waiting.postMessage({ type: "SKIP_WAITING" });
-        }
-        await waitForWorkerActivation(reg);
-      }
-    }
-  } catch (err) {
-    console.warn("Ошибка обновления Service Worker:", err);
-  }
-
-  window.location.reload();
-}
-
-/**
- * Совместимость со старым именем вызова: мягко фиксирует версию без принудительного срыва.
- */
-export async function performHardPwaRefresh(targetVersion) {
-  const safeVer = normalizeVersion(targetVersion, getLocalAppliedVersion());
-  setLocalAppliedVersion(safeVer);
-  pendingUpdateVersion = null;
-  notifyUpdateListeners();
-}
-
-/**
- * Проверяет, появилась ли новая версия в Firestore (без принудительной перезагрузки).
- */
-export async function checkAndApplyRemoteVersion(forceCheck = false) {
-  if (isApplyingUpdate) return false;
-  if (!forceCheck && document.visibilityState === "hidden") return false;
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
-
-  const remoteVersion = await fetchRemoteAppVersion(!forceCheck ? false : false);
-  return registerAvailableVersion(remoteVersion);
-}
-
-/**
- * Подписывается на изменения версии в реальном времени и показывает мягкое уведомление.
- */
-export function startRemoteVersionWatcher() {
-  if (unsubscribeVersionListener) return;
-
-  try {
-    const ref = doc(db, ...SETTINGS_DOC_PATH);
-    unsubscribeVersionListener = onSnapshot(ref, (snap) => {
-      if (!snap.exists() || isApplyingUpdate) return;
-      const remoteVersion = normalizeVersion(snap.data().appVersion, 0);
-      if (remoteVersion > 0) {
-        registerAvailableVersion(remoteVersion);
-      }
-    });
-  } catch (err) {
-    console.warn("Ошибка подписки на версию приложения:", err);
-  }
-}
-=== FILE: ./src/main.js ===
-// src/main.js
-import './styles/evolution.css';
-import { auth, googleProvider, db } from './firebase.js';
-import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
-import { doc, getDoc, setDoc, updateDoc, onSnapshot, serverTimestamp, increment } from "firebase/firestore";
-import { getCyclicTask, resetTaskPools } from './data/tasks.js';
-import { getTasksForLevel } from './levels/registry.js';
-import { getWrongPhrases } from './data/wrongPhrases.js';
-import { setupKeyboard } from './components/keyboard.js';
-import { setupModals } from './components/modals.js';
-import { openAdminPanel } from './components/admin.js';
-import { renderCategoryFilters } from './components/categoryFilters.js';
-import { renderTimerStatusBar } from './components/timerStatusBar.js';
-import { isIntroHidden, showProjectPresentation } from './components/onboarding.js';
-import { openSettingsModal } from './components/settingsModal.js';
-import { promptLevelUpShare } from './components/levelUpShareModal.js';
+=== FILE: src/components/modals.js ===
+// src/components/modals.js
+import { getDictionaryForLevel } from '../levels/registry.js';
+import { helpGuideHtml, showProjectPresentation } from './onboarding.js';
+import { openSimpleHint } from './simpleHint.js';
+import { speakEnglishWord, stopErrorSpeech } from '../utils/speechFeedback.js';
 import {
-  recordDailyProgress,
-  recordAnswerAttempt,
-  flushPendingDailyStats,
-  getLocalCounters,
-  saveLocalCounters
-} from './utils/statsTracker.js';
-import {
-  speakEnglishWord,
-  speakErrorMessage,
-  stopErrorSpeech,
-  isEnglishPhraseSpeechEnabled
-} from './utils/speechFeedback.js';
-import { calculateStyleLevel, calculateElementLevel, gameConfig } from './config/gameConfig.js';
-import { applyStyleLevelToBody } from './utils/styleTheme.js';
-import { applyDynamicSplashScreen } from './utils/pwaBranding.js';
-import {
-  initViewportAdaptation,
-  syncViewportMetrics,
-  applyCustomKeyboardInputGuards,
-  setCustomInputValueWithCaret
-} from './utils/platformCompat.js';
-import {
-  checkAndApplyRemoteVersion,
-  startRemoteVersionWatcher,
-  onUpdateAvailable,
-  applyPendingAppUpdate
-} from './utils/appUpdate.js';
-import {
-  shareProjectContent,
-  buildProjectShareText,
-  buildLevelUpShareText,
-  SHARE_APP_URL
-} from './utils/share.js';
-import { buildGuestResetState } from './utils/sessionReset.js';
-import {
-  normalizeTranslationInput,
-  evaluateTranslationAnswer
-} from './utils/answerChecker.js';
-import {
-  isNetworkOnline,
-  subscribeNetworkStatus
-} from './utils/networkStatus.js';
+  registerOverlayOpen,
+  closeOverlayByUi,
+  isOverlayOpen
+} from '../utils/overlayStack.js';
 
-document.addEventListener('DOMContentLoaded', () => {
-  const app = document.querySelector('#app');
-  initViewportAdaptation();
-  applyDynamicSplashScreen().catch(() => {});
+const MAIN_MODAL_OVERLAY_KEY = 'main-modal';
+let activeLessonLevel = 1;
 
-  // Счётчики ТОЛЬКО для текущей сессии (начинаются с 0 при открытии приложения)
-  let sessionCorrectAnswers = 0;
-  let sessionIncorrectAnswers = 0;
+function renderDictionaryWordRow(wordItem) {
+  const noteHtml = wordItem.note
+    ? `<span style="font-size: 12px; font-weight: 500; color: #93c5fd; background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(96, 165, 250, 0.35); padding: 2px 8px; border-radius: 999px; white-space: nowrap;">${wordItem.note}</span>`
+    : '';
 
-  // Накопленные счётчики для уровней эволюции и синхронизации со статистикой/Firestore
-  const initialCounters = getLocalCounters(null);
-  let totalCorrectAnswers = initialCounters.correct;
-  let totalIncorrectAnswers = initialCounters.incorrect;
+  return `
+    <div
+      class="dict-word-row"
+      data-en="${wordItem.en}"
+      role="button"
+      tabindex="0"
+      style="
+        background: #1e293b;
+        padding: 13px 16px;
+        border-radius: 8px;
+        border: 1px solid #334155;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px 12px;
+        cursor: pointer;
+        transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.1s ease;
+      "
+    >
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0;">
+        <span style="font-size: 16px; opacity: 0.85;">🔊</span>
+        <span style="color: #60a5fa; font-size: 20px; font-weight: 800;">${wordItem.en}</span>
+        ${noteHtml}
+      </div>
+      <span style="color: #94a3b8; font-size: 17px; font-weight: 600; text-align: right; margin-left: auto;">${wordItem.ru}</span>
+    </div>
+  `;
+}
 
-  // Накопленные в текущей сессии ошибки и несинхронизированные ответы для пакетной отправки в Firestore
-  let pendingCategoryErrors = {};
-  let pendingDirectionErrors = { ruEn: 0, enRu: 0 };
-  let unsyncedAnswersCount = 0;
-  const CLOUD_SYNC_BATCH_SIZE = 10;
+function renderDictionarySectionDivider(labelText = 'Ранее изученные слова') {
+  return `
+    <div style="margin: 8px 0 4px;">
+      <div style="border-top: 3px solid #64748b; margin-bottom: 8px;"></div>
+      <div style="font-size: 12px; font-weight: 700; color: #94a3b8; letter-spacing: 0.04em; text-transform: uppercase;">
+        ${labelText}
+      </div>
+    </div>
+  `;
+}
 
-  let sessionIndex = 0;
-  let currentLevel = 1;
-  let activeCategories = ['statement'];
-  let consecutiveErrors = 0;
-  let currentTask = null;
-  let isEnglishToRussian = false;
-  let currentInput = "";
-  let lastFeedback = "";
-  let lastFeedbackColor = "";
-  let isAdvancingAfterSpeech = false;
-  let advanceTimeoutId = null;
-
-  let secondsElapsed = 0;
-  let lastSyncedSeconds = 0;
-  let timerInterval = null;
-  let currentUser = null;
-  let isAdminUser = false;
-  let userUnsubscribe = null;
-  let deferredPrompt = null;
-  let hasShownStartupPresentation = false;
-  let availableUpdateVersion = null;
-  let isOnline = isNetworkOnline();
-
-  let isTestMode = false;
-  let testQuestionsAnswered = 0;
-  let testCorrectCount = 0;
-  let testSecondsLeft = gameConfig.testTimeSeconds;
-  let testTimerInterval = null;
-
-  let isSoundEnabled = localStorage.getItem('rkai_sound_enabled') !== 'false';
-  let isEnglishPhraseSpeechActive = isEnglishPhraseSpeechEnabled();
-
-  const MAX_INPUT_LENGTH = 35;
-
-  // Прогреваем список голосов браузера, если он подгружается асинхронно
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    window.speechSynthesis.getVoices();
-    window.speechSynthesis.onvoiceschanged = () => {
-      window.speechSynthesis.getVoices();
-    };
+function hideMainModalDom() {
+  stopErrorSpeech();
+  const modal = document.getElementById('modal');
+  if (modal) {
+    modal.style.display = 'none';
   }
-
-  function resetViewportPosition() {
-    syncViewportMetrics();
-    try {
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    } catch (_) {
-      window.scrollTo(0, 0);
-    }
-    if (document.scrollingElement) {
-      document.scrollingElement.scrollTop = 0;
-      document.scrollingElement.scrollLeft = 0;
-    }
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
-    if (app) {
-      app.scrollTop = 0;
-      app.scrollLeft = 0;
-    }
-  }
-
-  function preserveInputFocusAndCaret(inputEl, fallbackCaret = null) {
-    if (!inputEl || isEnglishToRussian || isAdvancingAfterSpeech) return;
-    applyCustomKeyboardInputGuards(inputEl);
-    const caretPos = typeof fallbackCaret === 'number'
-      ? Math.max(0, Math.min(fallbackCaret, inputEl.value.length))
-      : inputEl.value.length;
-
-    if (!inputEl.readOnly) {
-      inputEl.focus({ preventScroll: true });
-    }
-    try {
-      inputEl.selectionStart = inputEl.selectionEnd = caretPos;
-    } catch (_) {}
-    resetViewportPosition();
-  }
-
-  function clearPendingAdvance() {
-    if (advanceTimeoutId) {
-      clearTimeout(advanceTimeoutId);
-      advanceTimeoutId = null;
-    }
-    isAdvancingAfterSpeech = false;
-  }
-
-  function stopTestTimerIfRunning() {
-    if (testTimerInterval) {
-      clearInterval(testTimerInterval);
-      testTimerInterval = null;
-    }
-  }
-
-  function getAvailableCategoriesForLevel(lvl) {
-    if (lvl >= 3) return ['question', 'statement', 'negative'];
-    if (lvl === 2) return ['statement', 'negative'];
-    return ['statement'];
-  }
-
-  function syncCategoriesWithLevel(lvl) {
-    activeCategories = getAvailableCategoriesForLevel(lvl);
-    resetTaskPools();
-  }
-
-  function resetAllLevelsAndCountersForLogout() {
-    clearPendingAdvance();
-    stopErrorSpeech();
-    stopTestTimerIfRunning();
-
-    const resetState = buildGuestResetState({
-      defaultTestSeconds: gameConfig.testTimeSeconds,
-      resetGuestStorage: true
-    });
-
-    currentUser = resetState.currentUser;
-    isAdminUser = resetState.isAdminUser;
-    currentLevel = resetState.currentLevel;
-    sessionCorrectAnswers = resetState.sessionCorrectAnswers;
-    sessionIncorrectAnswers = resetState.sessionIncorrectAnswers;
-    totalCorrectAnswers = resetState.totalCorrectAnswers;
-    totalIncorrectAnswers = resetState.totalIncorrectAnswers;
-    pendingCategoryErrors = {};
-    pendingDirectionErrors = { ruEn: 0, enRu: 0 };
-    unsyncedAnswersCount = 0;
-    sessionIndex = resetState.sessionIndex;
-    consecutiveErrors = resetState.consecutiveErrors;
-    currentInput = resetState.currentInput;
-    lastFeedback = resetState.lastFeedback;
-    lastFeedbackColor = resetState.lastFeedbackColor;
-    secondsElapsed = resetState.secondsElapsed;
-    lastSyncedSeconds = resetState.lastSyncedSeconds;
-    isTestMode = resetState.isTestMode;
-    testQuestionsAnswered = resetState.testQuestionsAnswered;
-    testCorrectCount = resetState.testCorrectCount;
-    testSecondsLeft = resetState.testSecondsLeft;
-    activeCategories = resetState.activeCategories;
-
-    updateStyleLevel();
-    pickNewTask();
-  }
-
-  function handleToggleCategory(cat) {
-    if (isTestMode) return;
-    clearPendingAdvance();
-    stopErrorSpeech();
-    const available = getAvailableCategoriesForLevel(currentLevel);
-
-    if (activeCategories.includes(cat)) {
-      const next = activeCategories.filter(c => c !== cat);
-      activeCategories = next.length > 0 ? next : [...available];
-    } else {
-      activeCategories = [...activeCategories, cat];
-    }
-
-    resetTaskPools();
-    currentInput = "";
-    lastFeedback = "";
-    pickNewTask();
-    renderTrainer();
-  }
-
-  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  function playSound(type) {
-    if (!isSoundEnabled) return;
-    if (audioCtx.state === 'suspended') {
-      audioCtx.resume();
-    }
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-
-    if (type === 'success') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(587.33, audioCtx.currentTime);
-      osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.08);
-      gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.25);
-    } else if (type === 'error') {
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(150, audioCtx.currentTime);
-      osc.frequency.setValueAtTime(100, audioCtx.currentTime + 0.1);
-      gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.2);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.2);
-    }
-  }
-
-  function speakCorrectAnswerAndWait(spokenText, onDone) {
-    let finished = false;
-    const finishOnce = () => {
-      if (finished) return;
-      finished = true;
-      if (advanceTimeoutId) {
-        clearTimeout(advanceTimeoutId);
-        advanceTimeoutId = null;
-      }
-      if (typeof onDone === 'function') {
-        onDone();
-      }
-    };
-
-    if (!isEnglishPhraseSpeechActive || !spokenText || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      finishOnce();
-      return;
-    }
-
-    const estimatedMs = Math.min(3500, Math.max(1400, spokenText.length * 95 + 600));
-    advanceTimeoutId = setTimeout(finishOnce, estimatedMs);
-
-    speakEnglishWord(spokenText, {
-      rate: 0.92,
-      pitch: 1.0,
-      onEnd: () => {
-        setTimeout(finishOnce, 180);
-      }
-    });
-  }
-
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
-    });
-  }
-
-  subscribeNetworkStatus((online) => {
-    if (isOnline === online) return;
-    isOnline = online;
-
-    const prevInput = document.getElementById('answer-display');
-    const savedCaret = prevInput ? prevInput.selectionStart : null;
-
-    renderTrainer();
-
-    const nextInput = document.getElementById('answer-display');
-    preserveInputFocusAndCaret(nextInput, savedCaret);
-
-    if (online) {
-      checkAndApplyRemoteVersion(true);
-      syncUserProgressToCloud(true);
-    }
-  });
-
-  onUpdateAvailable((ver) => {
-    const nextVer = ver || null;
-    if (availableUpdateVersion === nextVer) return;
-    const wasBannerShown = Boolean(availableUpdateVersion);
-    availableUpdateVersion = nextVer;
-
-    const prevInput = document.getElementById('answer-display');
-    const savedCaret = prevInput ? prevInput.selectionStart : null;
-
-    renderTrainer();
-
-    if (wasBannerShown && !nextVer) {
-      resetViewportPosition();
-      requestAnimationFrame(() => {
-        resetViewportPosition();
-        const nextInput = document.getElementById('answer-display');
-        preserveInputFocusAndCaret(nextInput, savedCaret);
-      });
-      return;
-    }
-
-    const nextInput = document.getElementById('answer-display');
-    preserveInputFocusAndCaret(nextInput, savedCaret);
-  });
-
-  checkAndApplyRemoteVersion(true);
-  startRemoteVersionWatcher();
-
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    deferredPrompt = e;
-    renderTrainer();
-  });
-
-  function flushSessionTime(flushCloudNow = false) {
-    const deltaSeconds = secondsElapsed - lastSyncedSeconds;
-    if (deltaSeconds <= 0) return 0;
-    lastSyncedSeconds = secondsElapsed;
-
-    recordDailyProgress({ user: currentUser, secondsDelta: deltaSeconds, flushNow: flushCloudNow });
-
-    if (currentUser && isNetworkOnline()) {
-      const userRef = doc(db, "users", currentUser.uid);
-      updateDoc(userRef, {
-        totalTimeSpent: increment(deltaSeconds),
-        lastActive: serverTimestamp()
-      }).catch(() => {});
-    }
-    return deltaSeconds;
-  }
-
-  window.addEventListener('beforeunload', () => {
-    clearPendingAdvance();
-    stopErrorSpeech();
-    syncUserProgressToCloud(true);
-  });
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      clearPendingAdvance();
-      stopErrorSpeech();
-      syncUserProgressToCloud(true);
-    } else if (document.visibilityState === 'visible') {
-      resetViewportPosition();
-      checkAndApplyRemoteVersion(true);
-    }
-  });
-
-  function updateStyleLevel() {
-    const styleLevel = calculateStyleLevel(totalCorrectAnswers);
-    applyStyleLevelToBody(styleLevel);
-    return styleLevel;
-  }
-
-  function getWrongPhrase(errorsCount) {
-    const phrases = getWrongPhrases();
-    const lvl = Math.min(Math.max(errorsCount, 1), 5);
-    const list = phrases[lvl] || phrases[1];
-    return list[Math.floor(Math.random() * list.length)];
-  }
-
-  function recordCurrentTaskError() {
-    const cat = currentTask?.category || 'unknown';
-    pendingCategoryErrors[cat] = (pendingCategoryErrors[cat] || 0) + 1;
-
-    if (isEnglishToRussian) {
-      pendingDirectionErrors.enRu = (pendingDirectionErrors.enRu || 0) + 1;
-    } else {
-      pendingDirectionErrors.ruEn = (pendingDirectionErrors.ruEn || 0) + 1;
-    }
-  }
-
-  function buildErrorIncrementPayload() {
-    const payload = {};
-    Object.entries(pendingCategoryErrors).forEach(([cat, cnt]) => {
-      if (cnt > 0) {
-        payload[`errorStats.byCategory.${cat}`] = increment(cnt);
-      }
-    });
-    if (pendingDirectionErrors.ruEn > 0) {
-      payload['errorStats.byDirection.ruEn'] = increment(pendingDirectionErrors.ruEn);
-    }
-    if (pendingDirectionErrors.enRu > 0) {
-      payload['errorStats.byDirection.enRu'] = increment(pendingDirectionErrors.enRu);
-    }
-    return payload;
-  }
-
-  function clearPendingErrorCounters() {
-    pendingCategoryErrors = {};
-    pendingDirectionErrors = { ruEn: 0, enRu: 0 };
-  }
-
-  /**
-   * Локально сохраняет прогресс всегда, а в Firestore отправляет пакетами
-   * (раз в CLOUD_SYNC_BATCH_SIZE ответов или немедленно при forceCloud = true).
-   */
-  async function syncUserProgressToCloud(forceCloud = false) {
-    updateStyleLevel();
-    saveLocalCounters(currentUser, {
-      correct: totalCorrectAnswers,
-      incorrect: totalIncorrectAnswers
-    });
-
-    const deltaSeconds = secondsElapsed - lastSyncedSeconds;
-    if (deltaSeconds > 0) {
-      lastSyncedSeconds = secondsElapsed;
-      await recordDailyProgress({
-        user: currentUser,
-        tasksDelta: 0,
-        secondsDelta: deltaSeconds,
-        flushNow: false
-      });
-    }
-
-    if (!currentUser || !isNetworkOnline()) return;
-
-    const hasPendingData =
-      unsyncedAnswersCount > 0 ||
-      deltaSeconds > 0 ||
-      Object.keys(pendingCategoryErrors).length > 0 ||
-      pendingDirectionErrors.ruEn > 0 ||
-      pendingDirectionErrors.enRu > 0;
-
-    if (!forceCloud && unsyncedAnswersCount < CLOUD_SYNC_BATCH_SIZE) {
-      return;
-    }
-
-    if (!forceCloud && !hasPendingData) {
-      return;
-    }
-
-    try {
-      const userRef = doc(db, "users", currentUser.uid);
-      const errorIncrements = buildErrorIncrementPayload();
-
-      const updatePayload = {
-        uid: currentUser.uid,
-        email: currentUser.email || "anonymous",
-        displayName: currentUser.displayName || "",
-        photoURL: currentUser.photoURL || "",
-        totalCorrect: totalCorrectAnswers,
-        totalIncorrect: totalIncorrectAnswers,
-        currentLessonLevel: currentLevel,
-        lastActive: serverTimestamp(),
-        ...errorIncrements
-      };
-
-      if (deltaSeconds > 0) {
-        updatePayload.totalTimeSpent = increment(deltaSeconds);
-      }
-
-      await setDoc(userRef, updatePayload, { merge: true });
-      await flushPendingDailyStats(currentUser);
-
-      clearPendingErrorCounters();
-      unsyncedAnswersCount = 0;
-    } catch (error) {
-      console.error("Ошибка сохранения данных:", error);
-    }
-  }
-
-  async function initUserProfile(user) {
-    if (!user) return;
-    try {
-      const userRef = doc(db, "users", user.uid);
-      const docSnap = await getDoc(userRef);
-
-      if (!docSnap.exists()) {
-        const localCounters = getLocalCounters(user);
-        totalCorrectAnswers = localCounters.correct;
-        totalIncorrectAnswers = localCounters.incorrect;
-        syncCategoriesWithLevel(1);
-        await setDoc(userRef, {
-          uid: user.uid,
-          email: user.email || "anonymous",
-          displayName: user.displayName || "",
-          photoURL: user.photoURL || "",
-          isAdmin: false,
-          currentLessonLevel: 1,
-          totalCorrect: totalCorrectAnswers,
-          totalIncorrect: totalIncorrectAnswers,
-          visitCount: 1,
-          totalTimeSpent: 0,
-          createdAt: serverTimestamp(),
-          lastLogin: serverTimestamp(),
-          lastActive: serverTimestamp()
-        });
-      } else {
-        const data = docSnap.data();
-        const localCounters = getLocalCounters(user);
-        // Берём максимум между облаком и локальным кэшем, чтобы не потерять офлайн-прогресс
-        totalCorrectAnswers = Math.max(Number(data.totalCorrect) || 0, localCounters.correct);
-        totalIncorrectAnswers = Math.max(Number(data.totalIncorrect) || 0, localCounters.incorrect);
-        saveLocalCounters(user, {
-          correct: totalCorrectAnswers,
-          incorrect: totalIncorrectAnswers
-        });
-
-        currentLevel = data.currentLessonLevel || 1;
-        syncCategoriesWithLevel(currentLevel);
-        pickNewTask();
-
-        updateStyleLevel();
-        const extraFields = {
-          lastLogin: serverTimestamp(),
-          lastActive: serverTimestamp(),
-          visitCount: increment(1),
-          totalCorrect: totalCorrectAnswers,
-          totalIncorrect: totalIncorrectAnswers
-        };
-        if (!data.createdAt) {
-          extraFields.createdAt = data.lastLogin || serverTimestamp();
-        }
-        await setDoc(userRef, extraFields, { merge: true });
-      }
-    } catch (error) {
-      console.error("Ошибка инициализации профиля:", error);
-    }
-  }
-
-  onAuthStateChanged(auth, async (user) => {
-    if (userUnsubscribe) {
-      userUnsubscribe();
-      userUnsubscribe = null;
-    }
-
-    if (user) {
-      currentUser = user;
-      await initUserProfile(user);
-
-      const userRef = doc(db, "users", user.uid);
-      userUnsubscribe = onSnapshot(userRef, (docSnap) => {
-        if (docSnap.exists()) {
-          const data = docSnap.data();
-          const newAdminStatus = !!data.isAdmin;
-          if (isAdminUser !== newAdminStatus) {
-            isAdminUser = newAdminStatus;
-            renderTrainer();
-          }
-        }
-      });
-    } else {
-      resetAllLevelsAndCountersForLogout();
-    }
-    renderTrainer();
-  });
-
-  function getCurrentTasksForLevel(lvl) {
-    return getTasksForLevel(lvl);
-  }
-
-  function pickNewTask() {
-    const tasks = getCurrentTasksForLevel(currentLevel);
-    const categoriesToUse = isTestMode ? getAvailableCategoriesForLevel(currentLevel) : activeCategories;
-    const result = getCyclicTask(sessionIndex, tasks, categoriesToUse);
-    currentTask = result.task;
-    isEnglishToRussian = result.isEnglishToRussian;
-  }
-
-  function formatTime(totalSeconds) {
-    const mins = Math.floor(totalSeconds / 60);
-    const secs = totalSeconds % 60;
-    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
-  }
-
-  function startTimer() {
-    if (timerInterval) return;
-    timerInterval = setInterval(() => {
-      secondsElapsed++;
-      const timerEl = document.getElementById('timer-display');
-      const elementLevel = calculateElementLevel(totalCorrectAnswers);
-      if (timerEl && elementLevel >= 3 && !isTestMode) {
-        timerEl.textContent = `${formatTime(secondsElapsed)}`;
-      }
-    }, 1000);
-  }
-
-  function startTestMode() {
-    clearPendingAdvance();
-    stopErrorSpeech();
-    stopTestTimerIfRunning();
-    isTestMode = true;
-    sessionIndex = 0;
-    currentInput = "";
-    testQuestionsAnswered = 0;
-    testCorrectCount = 0;
-    testSecondsLeft = gameConfig.testTimeSeconds;
-    resetTaskPools();
-    pickNewTask();
-    renderTrainer();
-
-    testTimerInterval = setInterval(() => {
-      testSecondsLeft--;
-      const testTimerEl = document.getElementById('test-timer-display');
-      if (testTimerEl) {
-        testTimerEl.textContent = `Осталось времени: ${formatTime(testSecondsLeft)}`;
-      }
-
-      if (testSecondsLeft <= 0) {
-        finishTest(false);
-      }
-    }, 1000);
-  }
-
-  async function finishTest(passed) {
-    clearPendingAdvance();
-    stopErrorSpeech();
-    stopTestTimerIfRunning();
-    isTestMode = false;
-    sessionIndex = 0;
-    currentInput = "";
-
-    const totalQ = gameConfig.testQuestionCount;
-    const requiredCorrect = Math.ceil(totalQ * 0.9);
-    const earnedCorrect = testCorrectCount;
-
-    if (passed && earnedCorrect >= requiredCorrect) {
-      const unlockedLevel = currentLevel + 1;
-      currentLevel = unlockedLevel;
-      syncCategoriesWithLevel(currentLevel);
-      await syncUserProgressToCloud(true);
-
-      pickNewTask();
-      renderTrainer();
-
-      const wantsShare = await promptLevelUpShare({
-        unlockedLevel,
-        correctCount: earnedCorrect,
-        totalCount: totalQ
-      });
-
-      if (wantsShare) {
-        await shareProjectContent({
-          title: `Уровень ${unlockedLevel} в Pareto English`,
-          text: buildLevelUpShareText(unlockedLevel),
-          url: SHARE_APP_URL
-        });
-      }
-      return;
-    }
-
-    await syncUserProgressToCloud(true);
-    alert(`Время вышло или недостаточно правильных ответов (${earnedCorrect}/${totalQ}, нужно >= ${requiredCorrect}). Вы остаетесь на текущем уровне, тренируйтесь дальше!`);
-    resetTaskPools();
-    pickNewTask();
-    renderTrainer();
-  }
-
-  async function handleAnswerResult(isCorrect, spokenEnglishText = "", customErrorHint = "") {
-    if (isAdvancingAfterSpeech) return;
-
-    const elementLevel = calculateElementLevel(totalCorrectAnswers);
-    unsyncedAnswersCount++;
-
-    if (isTestMode) {
-      testQuestionsAnswered++;
-      if (isCorrect) {
-        stopErrorSpeech();
-        testCorrectCount++;
-        sessionCorrectAnswers++;
-        const updatedCounters = await recordAnswerAttempt({
-          user: currentUser,
-          isCorrect: true,
-          countTowardCompletedTasks: true,
-          flushNow: false
-        });
-        totalCorrectAnswers = updatedCounters.correct;
-        totalIncorrectAnswers = updatedCounters.incorrect;
-        await syncUserProgressToCloud(false);
-        if (elementLevel >= 5) playSound('success');
-      } else {
-        sessionIncorrectAnswers++;
-        recordCurrentTaskError();
-        const updatedCounters = await recordAnswerAttempt({
-          user: currentUser,
-          isCorrect: false,
-          countTowardCompletedTasks: false,
-          flushNow: false
-        });
-        totalCorrectAnswers = updatedCounters.correct;
-        totalIncorrectAnswers = updatedCounters.incorrect;
-        await syncUserProgressToCloud(false);
-        if (elementLevel >= 5) playSound('error');
-      }
-
-      const totalQ = gameConfig.testQuestionCount;
-      const requiredCorrect = Math.ceil(totalQ * 0.9);
-
-      if (testQuestionsAnswered >= totalQ) {
-        if (testCorrectCount >= requiredCorrect) {
-          await finishTest(true);
-        } else {
-          await finishTest(false);
-        }
-        return;
-      }
-      sessionIndex++;
-      currentInput = "";
-      pickNewTask();
-      renderTrainer();
-      return;
-    }
-
-    if (isCorrect) {
-      stopErrorSpeech();
-      sessionCorrectAnswers++;
-    } else {
-      sessionIncorrectAnswers++;
-      recordCurrentTaskError();
-    }
-
-    const updatedCounters = await recordAnswerAttempt({
-      user: currentUser,
-      isCorrect,
-      countTowardCompletedTasks: isCorrect,
-      flushNow: false
-    });
-    totalCorrectAnswers = updatedCounters.correct;
-    totalIncorrectAnswers = updatedCounters.incorrect;
-
-    if (isCorrect) {
-      consecutiveErrors = 0;
-
-      if (elementLevel >= 1) {
-        lastFeedback = "Правильно";
-        lastFeedbackColor = "#22c55e";
-      }
-
-      const shouldSpeakEnglish =
-        isEnglishPhraseSpeechActive &&
-        elementLevel >= 5 &&
-        !isEnglishToRussian &&
-        Boolean(spokenEnglishText);
-
-      if (shouldSpeakEnglish) {
-        isAdvancingAfterSpeech = true;
-        renderTrainer();
-
-        if (elementLevel >= 6) {
-          const inputEl = document.getElementById('answer-display');
-          if (inputEl) {
-            inputEl.classList.add('success-flash');
-          }
-        }
-
-        await syncUserProgressToCloud(false);
-
-        speakCorrectAnswerAndWait(spokenEnglishText, () => {
-          isAdvancingAfterSpeech = false;
-          sessionIndex++;
-          currentInput = "";
-          pickNewTask();
-          renderTrainer();
-        });
-        return;
-      }
-
-      if (elementLevel >= 5) {
-        playSound('success');
-      }
-
-      if (elementLevel >= 6 && !isEnglishToRussian) {
-        const inputEl = document.getElementById('answer-display');
-        if (inputEl) {
-          inputEl.classList.add('success-flash');
-        }
-
-        sessionIndex++;
-        currentInput = "";
-
-        setTimeout(() => {
-          pickNewTask();
-          renderTrainer();
-        }, 300);
-
-        await syncUserProgressToCloud(false);
-        return;
-      }
-
-      sessionIndex++;
-      currentInput = "";
-      pickNewTask();
-      await syncUserProgressToCloud(false);
-      renderTrainer();
-    } else {
-      consecutiveErrors++;
-
-      if (elementLevel >= 5) {
-        playSound('error');
-      }
-
-      if (elementLevel >= 1 || customErrorHint) {
-        const phrase = customErrorHint || getWrongPhrase(consecutiveErrors);
-        lastFeedback = phrase;
-        lastFeedbackColor = "#ef4444";
-
-        if (!customErrorHint && consecutiveErrors > 1) {
-          speakErrorMessage(phrase, { enabled: isSoundEnabled });
-        }
-      }
-
-      if (elementLevel >= 6 && !isEnglishToRussian) {
-        const inputEl = document.getElementById('answer-display');
-        if (inputEl) {
-          inputEl.classList.add('shake-effect');
-          setTimeout(() => {
-            inputEl.classList.remove('shake-effect');
-          }, 400);
-        }
-      }
-
-      await syncUserProgressToCloud(false);
-      renderTrainer();
-    }
-  }
-
-  function maybeShowStartupPresentation() {
-    if (hasShownStartupPresentation) return;
-    hasShownStartupPresentation = true;
-
-    if (!isIntroHidden()) {
-      showProjectPresentation({
-        onClose: () => {
-          const inputEl = document.getElementById('answer-display');
-          preserveInputFocusAndCaret(inputEl);
-        }
-      });
-    }
-  }
-
-  function renderTrainer() {
-    if (!currentTask) {
-      pickNewTask();
-    }
-
-    syncViewportMetrics();
-    updateStyleLevel();
-    const elementLevel = calculateElementLevel(totalCorrectAnswers);
-
-    const showFeedback = elementLevel >= 1;
-    const showCounters = elementLevel >= 2;
-    const showShareButton = !isTestMode && showCounters;
-    const showTimer = elementLevel >= 3 && !isTestMode;
-    const showTestButton = elementLevel >= 4;
-    const showSoundToggle = elementLevel >= 5;
-    const showSettingsButton = Boolean(currentUser) && elementLevel >= 7;
-    const showSoftUpdateBanner = Boolean(availableUpdateVersion) && !isTestMode;
-
-    app.innerHTML = `
-      <div class="app-header">
-        ${showSoftUpdateBanner ? `
-          <div id="soft-update-banner" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: var(--ui-gap); border-radius: 8px; background: var(--accent-bg); border: 1px solid var(--accent); font-size: 12px;">
-            <span style="font-weight: 600; text-align: left; line-height: 1.25;">Доступна версия v${availableUpdateVersion}</span>
-            <button type="button" id="apply-soft-update-btn" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; background: var(--accent); color: #fff; border: none; flex-shrink: 0;">Обновить</button>
-          </div>
-        ` : ''}
-
-        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: var(--ui-gap); gap: 6px;">
-          <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
-            <span style="font-weight: 800; color: var(--accent); background: var(--accent-bg); padding: 2px 7px; border-radius: 6px; border: 1px solid var(--accent); white-space: nowrap; font-size: 12px;">Pareto English</span>
-            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-              ${currentUser ? (currentUser.displayName || currentUser.email) : 'Гость'} · Ур. ${currentLevel}
-            </span>
-          </div>
-          <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-            ${!isOnline ? `
-              <span id="network-status-badge" title="Нет подключения к интернету. Прогресс сохраняется локально." style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #f59e0b; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); white-space: nowrap;">
-                <span style="width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; display: inline-block;"></span>
-                Офлайн
-              </span>
-            ` : ''}
-            ${showShareButton ? `
-              <button id="share-top-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 14px; color: inherit; padding: 2px; line-height: 1;">📤</button>
-            ` : ''}
-            ${currentUser ? `
-              <button id="logout-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Выйти</button>
-            ` : `
-              <button id="login-trigger-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Войти</button>
-            `}
-          </div>
+}
+
+export function setupModals({ currentLevel = 1 } = {}) {
+  activeLessonLevel = Math.max(1, Number(currentLevel) || 1);
+
+  if (!document.getElementById('modal')) {
+    const modalDiv = document.createElement('div');
+    modalDiv.id = 'modal';
+    modalDiv.style.cssText = [
+      'display: none;',
+      'position: fixed;',
+      'inset: 0;',
+      'width: 100%;',
+      'height: 100dvh;',
+      'background: #0f172a;',
+      'color: #f1f5f9;',
+      'padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px calc(env(safe-area-inset-bottom, 0px) + 16px);',
+      'box-sizing: border-box;',
+      'overflow-y: auto;',
+      'text-align: left;',
+      'z-index: 1000;',
+      'font-family: system-ui, -apple-system, sans-serif;'
+    ].join(' ');
+
+    modalDiv.innerHTML = `
+      <div style="max-width: 680px; margin: 0 auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #1e293b; gap: 12px;">
+          <h2 id="modal-title" style="margin: 0; font-size: 22px; font-weight: 800; color: #f8fafc;">Словарь</h2>
+          <button
+            id="close-modal"
+            aria-label="Закрыть"
+            style="
+              width: 34px;
+              height: 34px;
+              border-radius: 999px;
+              border: 1px solid #475569;
+              background: rgba(15, 23, 42, 0.88);
+              color: #f8fafc;
+              font-size: 16px;
+              font-weight: 700;
+              line-height: 1;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              cursor: pointer;
+              flex-shrink: 0;
+              box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+            "
+          >✕</button>
         </div>
-
-        <div id="timer-status-bar-container"></div>
-
-        ${showTestButton && !isTestMode ? `
-          <div style="margin-bottom: var(--ui-gap);">
-            <button id="start-test-btn" style="width: 100%; padding: clamp(7px, 1.2dvh, 10px); font-weight: bold; font-size: clamp(13px, 2dvh, 15px); cursor: pointer; border-radius: 8px;">Перейти на ${currentLevel + 1} уровень (тест)</button>
-          </div>
-        ` : ''}
-
-        <div id="category-filters-container"></div>
-
-        ${isTestMode ? `
-          <div style="margin-bottom: var(--ui-gap); background: rgba(170,59,255,0.1); padding: 6px 10px; border: 1px solid var(--accent); border-radius: 8px;">
-            <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${testQuestionsAnswered}/${gameConfig.testQuestionCount})</div>
-            <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${formatTime(testSecondsLeft)}</div>
-          </div>
-        ` : ''}
-
-        ${deferredPrompt ? `
-          <div style="margin-bottom: var(--ui-gap);">
-            <button id="install-pwa-btn" style="width: 100%; padding: 8px; font-size: 14px; font-weight: bold; cursor: pointer; border-radius: 8px;">📲 Установить приложение</button>
-          </div>
-        ` : ''}
-
-        ${isAdminUser ? `
-          <div style="margin-bottom: var(--ui-gap); text-align: center;">
-            <button id="admin-panel-btn" style="padding: 5px 12px; font-size: 12px; font-weight: bold; cursor: pointer; border-radius: 6px;">📊 Админ-панель</button>
-          </div>
-        ` : ''}
-      </div>
-
-      <div class="app-main">
-        ${!isEnglishToRussian ? `
-          <div>
-            <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${sessionCorrectAnswers}</div>
-              <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${currentTask.ru}</p>
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${sessionIncorrectAnswers}</div>
-            </div>
-
-            <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${currentInput}" />
-            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${lastFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px); visibility: ${showFeedback || lastFeedback ? 'visible' : 'hidden'};">${lastFeedback}</div>
-          </div>
-        ` : `
-          <div>
-            <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${sessionCorrectAnswers}</div>
-              <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${currentTask.en}</p>
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${sessionIncorrectAnswers}</div>
-            </div>
-
-            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; margin-bottom: var(--ui-gap); color: ${lastFeedbackColor}; line-height: 1.15; visibility: ${showFeedback ? 'visible' : 'hidden'};">${lastFeedback}</div>
-            <div id="options-container" style="display: flex; flex-direction: column; gap: clamp(6px, 1dvh, 10px);">
-              ${currentTask.options.map(opt => `
-                <button class="option-btn" style="font-weight: 600; cursor: pointer; text-align: center; border-radius: 8px;">${opt}</button>
-              `).join('')}
-            </div>
-          </div>
-        `}
-      </div>
-
-      <div class="app-footer">
-        <div id="keyboard"></div>
+        <div id="modal-content" style="display: flex; flex-direction: column; gap: 10px; line-height: 1.4;"></div>
       </div>
     `;
+    document.body.appendChild(modalDiv);
+  }
 
-    renderTimerStatusBar({
-      containerId: 'timer-status-bar-container',
-      formattedTime: formatTime(secondsElapsed),
-      showTimer,
-      showSoundToggle,
-      isSoundEnabled,
-      showSettingsButton,
-      onToggleSound: () => {
-        isSoundEnabled = !isSoundEnabled;
-        localStorage.setItem('rkai_sound_enabled', isSoundEnabled);
-        if (!isSoundEnabled) {
-          stopErrorSpeech();
-        }
-        renderTrainer();
-      },
-      onOpenSettings: () => {
-        clearPendingAdvance();
-        stopErrorSpeech();
-        openSettingsModal({
-          user: currentUser,
-          currentLevel,
-          onBeforeOpen: () => syncUserProgressToCloud(true),
-          onToggleEnglishSpeech: (enabled) => {
-            isEnglishPhraseSpeechActive = Boolean(enabled);
-          }
-        });
-      }
-    });
+  const modal = document.getElementById('modal');
+  const modalTitle = document.getElementById('modal-title');
+  const modalContent = document.getElementById('modal-content');
 
-    renderCategoryFilters({
-      containerId: 'category-filters-container',
-      currentLevel,
-      activeCategories,
-      isTestMode,
-      onToggleCategory: handleToggleCategory
-    });
+  function openModal(titleText, contentHtml) {
+    const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
+    modalTitle.textContent = titleText;
+    modalContent.innerHTML = contentHtml;
+    modal.style.display = 'block';
+    modal.scrollTop = 0;
 
-    if (!isEnglishToRussian) {
-      const inputEl = document.getElementById('answer-display');
-      let refreshShift = () => {};
+    if (!wasAlreadyOpen) {
+      registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+    }
+  }
 
-      if (inputEl) {
-        applyCustomKeyboardInputGuards(inputEl);
+  const wordsBtn = document.getElementById('words-btn');
+  if (wordsBtn) {
+    wordsBtn.onclick = () => {
+      const { newWords, previousWords } = getDictionaryForLevel(activeLessonLevel);
 
-        if (!isAdvancingAfterSpeech) {
-          setCustomInputValueWithCaret(inputEl, currentInput, currentInput.length);
-          preserveInputFocusAndCaret(inputEl, currentInput.length);
-        }
+      const previousSectionHtml = previousWords.length > 0
+        ? `${renderDictionarySectionDivider()}${previousWords.map(w => renderDictionaryWordRow(w)).join('')}`
+        : '';
 
-        const handleCursorMove = () => {
-          if (!isAdvancingAfterSpeech) {
-            currentInput = inputEl.value;
-            refreshShift();
-          }
+      const html = `
+        <div style="font-size: 13px; color: #94a3b8; margin-bottom: 2px;">
+          Нажмите на слово, чтобы прослушать произношение
+        </div>
+        ${newWords.map(w => renderDictionaryWordRow(w)).join('')}
+        ${previousSectionHtml}
+      `;
+
+      openModal(`Словарь · Ур. ${activeLessonLevel}`, html);
+
+      const wordRows = modalContent.querySelectorAll('.dict-word-row');
+      wordRows.forEach((row) => {
+        const triggerSpeak = () => {
+          const wordToSpeak = row.getAttribute('data-en');
+
+          wordRows.forEach((r) => {
+            r.style.borderColor = '#334155';
+            r.style.backgroundColor = '#1e293b';
+          });
+
+          row.style.borderColor = '#60a5fa';
+          row.style.backgroundColor = '#263349';
+
+          speakEnglishWord(wordToSpeak, {
+            onEnd: () => {
+              row.style.borderColor = '#334155';
+              row.style.backgroundColor = '#1e293b';
+            }
+          });
         };
 
-        inputEl.addEventListener('click', (e) => {
-          e.preventDefault();
-          if (!isAdvancingAfterSpeech) {
-            const caret = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-            setCustomInputValueWithCaret(inputEl, inputEl.value, caret);
-            preserveInputFocusAndCaret(inputEl, caret);
-            handleCursorMove();
-          }
-        });
-
-        inputEl.addEventListener('touchend', () => {
-          requestAnimationFrame(handleCursorMove);
-        });
-
-        inputEl.addEventListener('keydown', (e) => {
-          if (e.key !== 'Tab' && e.key !== 'Enter') {
+        row.addEventListener('click', triggerSpeak);
+        row.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
+            triggerSpeak();
           }
         });
-      }
-
-      const kbApi = setupKeyboard({
-        level: currentLevel,
-        getInputState: () => {
-          if (!inputEl) {
-            return { value: currentInput, selectionStart: currentInput.length, selectionEnd: currentInput.length };
-          }
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          return {
-            value: inputEl.value,
-            selectionStart: start,
-            selectionEnd: end
-          };
-        },
-        onInput: (char) => {
-          if (isAdvancingAfterSpeech || !inputEl) return;
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          const val = inputEl.value;
-
-          if (val.length < MAX_INPUT_LENGTH) {
-            const nextVal = val.substring(0, start) + char + val.substring(end);
-            const nextCaret = start + 1;
-            currentInput = nextVal;
-            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-            preserveInputFocusAndCaret(inputEl, nextCaret);
-          }
-        },
-        onBackspace: () => {
-          if (isAdvancingAfterSpeech || !inputEl) return;
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          const val = inputEl.value;
-
-          if (start !== end) {
-            const nextVal = val.substring(0, start) + val.substring(end);
-            currentInput = nextVal;
-            setCustomInputValueWithCaret(inputEl, nextVal, start);
-            preserveInputFocusAndCaret(inputEl, start);
-          } else if (start > 0) {
-            const nextVal = val.substring(0, start - 1) + val.substring(start);
-            const nextCaret = start - 1;
-            currentInput = nextVal;
-            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-            preserveInputFocusAndCaret(inputEl, nextCaret);
-          } else {
-            currentInput = val;
-            setCustomInputValueWithCaret(inputEl, val, 0);
-            preserveInputFocusAndCaret(inputEl, 0);
-          }
-        },
-        onSpace: () => {
-          if (isAdvancingAfterSpeech || !inputEl) return;
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          const val = inputEl.value;
-
-          if (val.length < MAX_INPUT_LENGTH) {
-            const nextVal = val.substring(0, start) + " " + val.substring(end);
-            const nextCaret = start + 1;
-            currentInput = nextVal;
-            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-            preserveInputFocusAndCaret(inputEl, nextCaret);
-          }
-        },
-        onOk: async () => {
-          if (isAdvancingAfterSpeech) return;
-          if (inputEl) currentInput = inputEl.value;
-          const normalizedInput = normalizeTranslationInput(currentInput);
-
-          if (!normalizedInput) {
-            lastFeedback = "Сначала введите перевод";
-            lastFeedbackColor = "#eab308";
-            renderTrainer();
-            return;
-          }
-
-          const checkResult = evaluateTranslationAnswer(normalizedInput, currentTask.en);
-          await handleAnswerResult(
-            checkResult.isCorrect,
-            checkResult.isCorrect ? normalizedInput : "",
-            checkResult.hint
-          );
-        }
       });
-
-      if (kbApi && typeof kbApi.refreshShiftState === 'function') {
-        refreshShift = kbApi.refreshShiftState;
-        refreshShift();
-      }
-    } else {
-      setupOptions();
-    }
-
-    setupModals({ currentLevel });
-    if (!isTestMode) startTimer();
-
-    const applySoftUpdateBtn = document.getElementById('apply-soft-update-btn');
-    if (applySoftUpdateBtn) {
-      applySoftUpdateBtn.onclick = async () => {
-        const versionToApply = availableUpdateVersion;
-        availableUpdateVersion = null;
-        clearPendingAdvance();
-        stopErrorSpeech();
-        renderTrainer();
-        resetViewportPosition();
-        await syncUserProgressToCloud(true);
-        await applyPendingAppUpdate(versionToApply);
-      };
-    }
-
-    const shareTopBtn = document.getElementById('share-top-btn');
-    if (shareTopBtn) {
-      shareTopBtn.onclick = () => {
-        shareProjectContent({
-          title: "Pareto English — самый эффективный тренажёр английского",
-          text: buildProjectShareText(),
-          url: SHARE_APP_URL
-        });
-      };
-    }
-
-    const startTestBtn = document.getElementById('start-test-btn');
-    if (startTestBtn) {
-      startTestBtn.onclick = () => {
-        const testMins = Math.floor(gameConfig.testTimeSeconds / 60);
-        const testSecs = gameConfig.testTimeSeconds % 60;
-        const timeStr = `${testMins > 0 ? testMins + ' мин. ' : ''}${testSecs > 0 ? testSecs + ' сек.' : ''}`;
-
-        if (confirm(`Вы переходите в режим тестирования на уровень ${currentLevel + 1}. Вам нужно ответить на ${gameConfig.testQuestionCount} вопросов за ${timeStr} (по схеме 7 рус-анг / 3 англ-рус). Начать?`)) {
-          startTestMode();
-        }
-      };
-    }
-
-    const installBtn = document.getElementById('install-pwa-btn');
-    if (installBtn) {
-      installBtn.onclick = async () => {
-        if (!deferredPrompt) return;
-        deferredPrompt.prompt();
-        const { outcome } = await deferredPrompt.userChoice;
-        if (outcome === 'accepted') {
-          console.log('Пользователь установил PWA');
-        }
-        deferredPrompt = null;
-        renderTrainer();
-      };
-    }
-
-    const adminBtn = document.getElementById('admin-panel-btn');
-    if (adminBtn) {
-      adminBtn.onclick = () => openAdminPanel();
-    }
-
-    const loginTriggerBtn = document.getElementById('login-trigger-btn');
-    if (loginTriggerBtn) {
-      loginTriggerBtn.onclick = async () => {
-        try {
-          await signInWithPopup(auth, googleProvider);
-        } catch (error) {
-          alert("Ошибка входа: " + error.message);
-        }
-      };
-    }
-
-    const logoutBtn = document.getElementById('logout-btn');
-    if (logoutBtn) {
-      logoutBtn.onclick = async () => {
-        await syncUserProgressToCloud(true);
-        if (userUnsubscribe) {
-          userUnsubscribe();
-          userUnsubscribe = null;
-        }
-        resetAllLevelsAndCountersForLogout();
-        renderTrainer();
-        try {
-          await signOut(auth);
-        } catch (error) {
-          alert("Ошибка выхода: " + error.message);
-        }
-      };
-    }
-
-    maybeShowStartupPresentation();
+    };
   }
 
-  function setupOptions() {
-    const optionButtons = document.querySelectorAll('.option-btn');
-    optionButtons.forEach(btn => {
-      btn.addEventListener('click', async () => {
-        if (isAdvancingAfterSpeech) return;
-        const isCorrect = btn.textContent.trim() === currentTask.correct;
-        await handleAnswerResult(isCorrect);
-      });
-    });
-  }
-});
-=== FILE: ./index.html ===
-<!DOCTYPE html>
-<html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Pareto English — Тренажер английского языка</title>
-    
-    <!-- Подключение PWA манифеста -->
-    <link rel="manifest" href="/manifest.json" />
-    
-    <!-- Настройка цвета темы для браузера -->
-    <meta name="theme-color" content="#0284c7" />
-    
-    <!-- Настройки для iOS (Apple) -->
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Pareto English" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
-  </head>
-  <body data-level="0">
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
-</html>
-=== FILE: ./public/manifest.json ===
-{
-  "id": "/",
-  "name": "Pareto English",
-  "short_name": "Pareto",
-  "description": "Тренажёр английского языка по принципу Парето",
-  "lang": "ru",
-  "start_url": "/",
-  "scope": "/",
-  "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#0f172a",
-  "theme_color": "#0284c7",
-  "prefer_related_applications": false,
-  "icons": [
-    {
-      "src": "/icon-48.png",
-      "sizes": "48x48",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icon-72.png",
-      "sizes": "72x72",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icon-96.png",
-      "sizes": "96x96",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icon-144.png",
-      "sizes": "144x144",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "maskable"
-    },
-    {
-      "src": "/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
-  ]
-}
-=== FILE: ./vite.config.js ===
-import { defineConfig } from 'vite';
-
-export default defineConfig({
-  server: {
-    host: '0.0.0.0',
-    port: 5173,
-    hmr: {
-      clientPort: 443
-    }
-  }
-});
-=== FILE: ./firebase.json ===
-{
-  "hosting": [
-    {
-      "target": "eng-site",
-      "public": "dist",
-      "ignore": [
-        "firebase.json",
-        "**/.*",
-        "**/node_modules/**"
-      ],
-      "headers": [
-        {
-          "source": "/sw.js",
-          "headers": [
-            {
-              "key": "Cache-Control",
-              "value": "no-cache, no-store, must-revalidate"
-            }
-          ]
-        },
-        {
-          "source": "/@(index.html|manifest.json)",
-          "headers": [
-            {
-              "key": "Cache-Control",
-              "value": "no-cache, must-revalidate"
-            }
-          ]
-        },
-        {
-          "source": "**/*.@(js|css|woff2|png|jpg|jpeg|webp|svg|ico)",
-          "headers": [
-            {
-              "key": "Cache-Control",
-              "value": "public, max-age=31536000, immutable"
-            }
-          ]
-        }
-      ],
-      "rewrites": [
-        {
-          "source": "**",
-          "destination": "/index.html"
-        }
-      ]
-    }
-  ]
-}
-=== FILE: ./src/levels/registry.js ===
-// src/levels/registry.js
-import { level1KeyboardRows, level1Words, level1RuEn, level1EnRu } from '../data/levels/level1.js';
-import { level2KeyboardRows, level2Words, level2RuEn, level2EnRu } from '../data/levels/level2.js';
-import { level3KeyboardRows, level3Words, level3RuEn, level3EnRu } from '../data/levels/level3.js';
-import { level4KeyboardRows, level4Words, level4RuEn, level4EnRu } from '../data/levels/level4.js';
-import { level5KeyboardRows, level5Words, level5RuEn, level5EnRu } from '../data/levels/level5.js';
-
-export const LEVELS_REGISTRY = {
-  1: {
-    level: 1,
-    title: 'Уровень 1',
-    keyboardRows: level1KeyboardRows,
-    words: level1Words,
-    tasks: { ruEn: level1RuEn, enRu: level1EnRu }
-  },
-  2: {
-    level: 2,
-    title: 'Уровень 2',
-    keyboardRows: level2KeyboardRows,
-    words: level2Words,
-    tasks: { ruEn: level2RuEn, enRu: level2EnRu }
-  },
-  3: {
-    level: 3,
-    title: 'Уровень 3',
-    keyboardRows: level3KeyboardRows,
-    words: level3Words,
-    tasks: { ruEn: level3RuEn, enRu: level3EnRu }
-  },
-  4: {
-    level: 4,
-    title: 'Уровень 4',
-    keyboardRows: level4KeyboardRows,
-    words: level4Words,
-    tasks: { ruEn: level4RuEn, enRu: level4EnRu }
-  },
-  5: {
-    level: 5,
-    title: 'Уровень 5',
-    keyboardRows: level5KeyboardRows,
-    words: level5Words,
-    tasks: { ruEn: level5RuEn, enRu: level5EnRu }
-  }
-};
-
-export const MAX_REGISTERED_LEVEL = Math.max(...Object.keys(LEVELS_REGISTRY).map(Number));
-
-export function getLevelConfig(level = 1) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-  return LEVELS_REGISTRY[clampedLevel];
-}
-
-export function getTasksForLevel(level = 1) {
-  return getLevelConfig(level).tasks;
-}
-
-export function getKeyboardRowsForLevel(level = 1) {
-  return getLevelConfig(level).keyboardRows;
-}
-
-function getWordKey(wordItem) {
-  const en = String(wordItem?.en || '').trim().toLowerCase();
-  const ru = String(wordItem?.ru || '').trim().toLowerCase();
-  return `${en}::${ru}`;
-}
-
-/**
- * Возвращает словарь для указанного уровня:
- * - newWords: собственный словарь текущего уровня
- * - previousWords: уникальные слова из предыдущих уровней, отсутствующие в текущем словаре
- */
-export function getDictionaryForLevel(level = 1) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-
-  const rawNewWords = LEVELS_REGISTRY[clampedLevel]?.words || [];
-  const seenKeys = new Set();
-  const newWords = [];
-
-  for (const item of rawNewWords) {
-    const key = getWordKey(item);
-    if (!seenKeys.has(key)) {
-      seenKeys.add(key);
-      newWords.push(item);
-    }
+  const rulesBtn = document.getElementById('rules-btn');
+  if (rulesBtn) {
+    rulesBtn.textContent = "Помощь";
+    rulesBtn.onclick = () => {
+      openSimpleHint(activeLessonLevel);
+    };
   }
 
-  const previousWords = [];
-  for (let lvl = clampedLevel - 1; lvl >= 1; lvl--) {
-    const prevList = LEVELS_REGISTRY[lvl]?.words || [];
-    for (const item of prevList) {
-      const key = getWordKey(item);
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        previousWords.push(item);
-      }
-    }
-  }
-
-  return {
-    level: clampedLevel,
-    newWords,
-    previousWords
-  };
-}
-=== FILE: ./src/data/tasks.js ===
-// src/data/tasks.js
-import { level1RuEn, level1EnRu } from './levels/level1.js';
-import { level2RuEn, level2EnRu } from './levels/level2.js';
-import { level3RuEn, level3EnRu } from './levels/level3.js';
-import { level4RuEn, level4EnRu } from './levels/level4.js';
-import { level5RuEn, level5EnRu } from './levels/level5.js';
-import {
-  getDictionaryForLevel,
-  MAX_REGISTERED_LEVEL
-} from '../levels/registry.js';
-
-const fullDict = getDictionaryForLevel(MAX_REGISTERED_LEVEL);
-export const dictionaryWords = [...fullDict.newWords, ...fullDict.previousWords];
-
-export const grammarRules = `
-  <h2>Правила (Simple)</h2>
-  <h3>1. Утвердительная форма (Уровень 1)</h3>
-  <p><b>Будущее:</b> I / You / We / They / He / She / It <b>will work</b>.</p>
-  <p><b>Настоящее:</b> I / You / We / They <b>work</b> | He / She / It <b>works</b></p>
-  <p><b>Прошедшее:</b> I / You / We / They / He / She / It <b>worked</b></p>
-
-  <h3>2. Отрицательная форма (Уровень 2)</h3>
-  <p><b>Настоящее:</b> I / You / We / They <b>don't work</b></p>
-  <p><b>Настоящее (He/She/It):</b> He / She / It <b>doesn't work</b></p>
-  <p><b>Прошедшее:</b> <b>didn't work</b></p>
-
-  <h3>3. Вопросительная форма (Уровень 3)</h3>
-  <p><b>Настоящее:</b> <b>Do / Does</b> ... <b>work?</b></p>
-  <p><b>Прошедшее:</b> <b>Did</b> ... <b>work?</b></p>
-`;
-
-export const level1Tasks = {
-  ruEn: level1RuEn,
-  enRu: level1EnRu
-};
-
-export const level2Tasks = {
-  ruEn: level2RuEn,
-  enRu: level2EnRu
-};
-
-export const level3Tasks = {
-  ruEn: level3RuEn,
-  enRu: level3EnRu
-};
-
-export const level4Tasks = {
-  ruEn: level4RuEn,
-  enRu: level4EnRu
-};
-
-export const level5Tasks = {
-  ruEn: level5RuEn,
-  enRu: level5EnRu
-};
-
-// Алгоритм Фишера — Йетса
-function shuffleArray(array) {
-  const arr = [...array];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
-
-let shuffledRuEnPool = [];
-let shuffledEnRuPool = [];
-
-// Сброс очередей при смене уровня или переключении фильтров
-export function resetTaskPools() {
-  shuffledRuEnPool = [];
-  shuffledEnRuPool = [];
-}
-
-function getNextTaskFromPool(poolType, sourcePool) {
-  if (poolType === 'ruEn') {
-    if (shuffledRuEnPool.length === 0) {
-      shuffledRuEnPool = shuffleArray(sourcePool);
-    }
-    return shuffledRuEnPool.pop();
-  } else {
-    if (shuffledEnRuPool.length === 0) {
-      shuffledEnRuPool = shuffleArray(sourcePool);
-    }
-    return shuffledEnRuPool.pop();
+  const closeModal = document.getElementById('close-modal');
+  if (closeModal) {
+    closeModal.onclick = () => {
+      closeOverlayByUi(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+    };
   }
 }
 
-export function getCyclicTask(sessionIndex, levelTasks, activeCategories = null) {
-  const positionInCycle = sessionIndex % 10;
-  const isEnRu = positionInCycle >= 7;
+export function openHelpGuideModal() {
+  setupModals({ currentLevel: activeLessonLevel });
+  const modal = document.getElementById('modal');
+  const modalTitle = document.getElementById('modal-title');
+  const modalContent = document.getElementById('modal-content');
+  const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
 
-  let sourcePool = isEnRu ? levelTasks.enRu : levelTasks.ruEn;
+  modalTitle.textContent = "Помощь";
+  modalContent.innerHTML = helpGuideHtml;
+  modal.style.display = 'block';
+  modal.scrollTop = 0;
 
-  // Фильтруем задания по активным кнопкам
-  if (activeCategories && activeCategories.length > 0) {
-    const filtered = sourcePool.filter(t => activeCategories.includes(t.category));
-    if (filtered.length > 0) {
-      sourcePool = filtered;
-    }
+  if (!wasAlreadyOpen) {
+    registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
   }
 
-  const poolType = isEnRu ? 'enRu' : 'ruEn';
-  const rawTask = getNextTaskFromPool(poolType, sourcePool);
-  let task = { ...rawTask };
-
-  if (isEnRu && task.options) {
-    task.options = shuffleArray(task.options);
+  const reopenIntroBtn = document.getElementById('reopen-intro-btn');
+  if (reopenIntroBtn) {
+    reopenIntroBtn.onclick = () => {
+      closeOverlayByUi(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+      showProjectPresentation();
+    };
   }
-
-  return { task, isEnglishToRussian: isEnRu };
 }

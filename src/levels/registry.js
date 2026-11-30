@@ -1,9 +1,55 @@
 // src/levels/registry.js
-import { level1KeyboardRows, level1Words, level1RuEn, level1EnRu } from '../data/levels/level1.js';
-import { level2KeyboardRows, level2Words, level2RuEn, level2EnRu } from '../data/levels/level2.js';
-import { level3KeyboardRows, level3Words, level3RuEn, level3EnRu } from '../data/levels/level3.js';
-import { level4KeyboardRows, level4Words, level4RuEn, level4EnRu } from '../data/levels/level4.js';
-import { level5KeyboardRows, level5Words, level5RuEn, level5EnRu } from '../data/levels/level5.js';
+import {
+  level1KeyboardRows,
+  level1Words,
+  level1RuEn,
+  level1EnRu
+} from '../data/levels/level1.js';
+
+const levelModules = import.meta.glob('../data/levels/level*.js');
+
+function extractLevelNumber(filePath) {
+  const match = filePath.match(/level(\d+)\.js$/i);
+  return match ? Number(match[1]) : null;
+}
+
+const LEVEL_LOADERS = {};
+for (const [filePath, loader] of Object.entries(levelModules)) {
+  const lvlNum = extractLevelNumber(filePath);
+  if (lvlNum && lvlNum >= 1) {
+    LEVEL_LOADERS[lvlNum] = loader;
+  }
+}
+
+function normalizeLevelData(lvlNum, mod) {
+  const keyboardRows =
+    mod[`level${lvlNum}KeyboardRows`] ||
+    mod.keyboardRows ||
+    level1KeyboardRows;
+
+  const words =
+    mod[`level${lvlNum}Words`] ||
+    mod.words ||
+    [];
+
+  const ruEn =
+    mod[`level${lvlNum}RuEn`] ||
+    mod.ruEn ||
+    [];
+
+  const enRu =
+    mod[`level${lvlNum}EnRu`] ||
+    mod.enRu ||
+    [];
+
+  return {
+    level: lvlNum,
+    title: mod.levelTitle || `Уровень ${lvlNum}`,
+    keyboardRows,
+    words,
+    tasks: { ruEn, enRu }
+  };
+}
 
 export const LEVELS_REGISTRY = {
   1: {
@@ -12,43 +58,87 @@ export const LEVELS_REGISTRY = {
     keyboardRows: level1KeyboardRows,
     words: level1Words,
     tasks: { ruEn: level1RuEn, enRu: level1EnRu }
-  },
-  2: {
-    level: 2,
-    title: 'Уровень 2',
-    keyboardRows: level2KeyboardRows,
-    words: level2Words,
-    tasks: { ruEn: level2RuEn, enRu: level2EnRu }
-  },
-  3: {
-    level: 3,
-    title: 'Уровень 3',
-    keyboardRows: level3KeyboardRows,
-    words: level3Words,
-    tasks: { ruEn: level3RuEn, enRu: level3EnRu }
-  },
-  4: {
-    level: 4,
-    title: 'Уровень 4',
-    keyboardRows: level4KeyboardRows,
-    words: level4Words,
-    tasks: { ruEn: level4RuEn, enRu: level4EnRu }
-  },
-  5: {
-    level: 5,
-    title: 'Уровень 5',
-    keyboardRows: level5KeyboardRows,
-    words: level5Words,
-    tasks: { ruEn: level5RuEn, enRu: level5EnRu }
   }
 };
 
-export const MAX_REGISTERED_LEVEL = Math.max(...Object.keys(LEVELS_REGISTRY).map(Number));
+const detectedLevelNumbers = Object.keys(LEVEL_LOADERS).map(Number);
+export const MAX_REGISTERED_LEVEL =
+  detectedLevelNumbers.length > 0 ? Math.max(...detectedLevelNumbers, 1) : 1;
+
+const inFlightLevelLoads = new Map();
+
+/**
+ * Асинхронно загружает модуль уровня N (и при необходимости предыдущие для словаря)
+ * и сохраняет его в LEVELS_REGISTRY.
+ */
+export async function ensureLevelLoaded(level = 1, { preloadDictionaryHistory = false } = {}) {
+  const numericLevel = Math.max(1, Number(level) || 1);
+  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
+
+  const levelsToLoad = [];
+  if (preloadDictionaryHistory) {
+    for (let l = 1; l <= clampedLevel; l++) {
+      levelsToLoad.push(l);
+    }
+  } else {
+    levelsToLoad.push(clampedLevel);
+  }
+
+  await Promise.all(
+    levelsToLoad.map(async (lvl) => {
+      if (LEVELS_REGISTRY[lvl]) return LEVELS_REGISTRY[lvl];
+      const loader = LEVEL_LOADERS[lvl];
+      if (!loader) return null;
+
+      if (inFlightLevelLoads.has(lvl)) {
+        return inFlightLevelLoads.get(lvl);
+      }
+
+      const promise = loader()
+        .then((mod) => {
+          const normalized = normalizeLevelData(lvl, mod);
+          LEVELS_REGISTRY[lvl] = normalized;
+          return normalized;
+        })
+        .catch((err) => {
+          console.error(`Ошибка загрузки уровня ${lvl}:`, err);
+          return null;
+        })
+        .finally(() => {
+          inFlightLevelLoads.delete(lvl);
+        });
+
+      inFlightLevelLoads.set(lvl, promise);
+      return promise;
+    })
+  );
+
+  return getLevelConfig(clampedLevel);
+}
+
+/**
+ * Предзагружает все зарегистрированные уровни в фоне (например, для полного словаря).
+ */
+export async function ensureAllLevelsLoaded() {
+  return ensureLevelLoaded(MAX_REGISTERED_LEVEL, { preloadDictionaryHistory: true });
+}
 
 export function getLevelConfig(level = 1) {
   const numericLevel = Math.max(1, Number(level) || 1);
   const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-  return LEVELS_REGISTRY[clampedLevel];
+
+  if (LEVELS_REGISTRY[clampedLevel]) {
+    return LEVELS_REGISTRY[clampedLevel];
+  }
+
+  // Если запрошенный уровень ещё догружается по сети — возвращаем ближайший доступный
+  for (let fallback = clampedLevel - 1; fallback >= 1; fallback--) {
+    if (LEVELS_REGISTRY[fallback]) {
+      return LEVELS_REGISTRY[fallback];
+    }
+  }
+
+  return LEVELS_REGISTRY[1];
 }
 
 export function getTasksForLevel(level = 1) {
@@ -74,7 +164,7 @@ export function getDictionaryForLevel(level = 1) {
   const numericLevel = Math.max(1, Number(level) || 1);
   const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
 
-  const rawNewWords = LEVELS_REGISTRY[clampedLevel]?.words || [];
+  const rawNewWords = getLevelConfig(clampedLevel)?.words || [];
   const seenKeys = new Set();
   const newWords = [];
 

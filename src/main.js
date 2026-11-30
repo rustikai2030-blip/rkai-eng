@@ -4,7 +4,7 @@ import { auth, googleProvider, db } from './firebase.js';
 import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc, updateDoc, onSnapshot, serverTimestamp, increment } from "firebase/firestore";
 import { getCyclicTask, resetTaskPools } from './data/tasks.js';
-import { getTasksForLevel } from './levels/registry.js';
+import { getTasksForLevel, ensureLevelLoaded } from './levels/registry.js';
 import { getWrongPhrases } from './data/wrongPhrases.js';
 import { setupKeyboard } from './components/keyboard.js';
 import { setupModals } from './components/modals.js';
@@ -538,6 +538,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const localCounters = getLocalCounters(user);
         totalCorrectAnswers = localCounters.correct;
         totalIncorrectAnswers = localCounters.incorrect;
+        await ensureLevelLoaded(1, { preloadDictionaryHistory: true });
         syncCategoriesWithLevel(1);
         await setDoc(userRef, {
           uid: user.uid,
@@ -566,6 +567,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         currentLevel = data.currentLessonLevel || 1;
+        await ensureLevelLoaded(currentLevel, { preloadDictionaryHistory: true });
         syncCategoriesWithLevel(currentLevel);
         pickNewTask();
 
@@ -685,6 +687,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (passed && earnedCorrect >= requiredCorrect) {
       const unlockedLevel = currentLevel + 1;
+      await ensureLevelLoaded(unlockedLevel, { preloadDictionaryHistory: true });
       currentLevel = unlockedLevel;
       syncCategoriesWithLevel(currentLevel);
       await syncUserProgressToCloud(true);
