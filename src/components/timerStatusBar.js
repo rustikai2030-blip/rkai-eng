@@ -7,15 +7,37 @@ export function renderTimerStatusBar({
   showSoundToggle,
   isSoundEnabled,
   showSettingsButton,
+  hasPreviousTask = false,
   onToggleSound,
-  onOpenSettings
+  onOpenSettings,
+  onOpenPreviousTask
 }) {
   const container = document.getElementById(containerId);
   if (!container) return;
 
   container.innerHTML = `
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--ui-gap); gap: 8px;">
-      <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 14px; font-size: 14px; font-weight: 600; cursor: pointer;">Слова</button>
+      <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+        <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 12px; font-size: 14px; font-weight: 600; cursor: pointer;">Слова</button>
+        <button
+          type="button"
+          id="prev-task-btn"
+          ${hasPreviousTask ? '' : 'disabled'}
+          title="Посмотреть предыдущее задание"
+          aria-label="Посмотреть предыдущее задание"
+          style="
+            padding: clamp(6px, 1.1dvh, 9px) 10px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: ${hasPreviousTask ? 'pointer' : 'not-allowed'};
+            opacity: ${hasPreviousTask ? '1' : '0.42'};
+            border-radius: 6px;
+            white-space: nowrap;
+          "
+        >
+          ↩ Пред.
+        </button>
+      </div>
 
       <div style="display: flex; align-items: center; justify-content: center; gap: 10px;">
         <button
@@ -68,9 +90,14 @@ export function renderTimerStatusBar({
         </button>
       </div>
 
-      <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 14px; font-size: 14px; font-weight: 600; cursor: pointer;">Правила</button>
+      <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 12px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0;">Правила</button>
     </div>
   `;
+
+  const prevTaskBtn = container.querySelector('#prev-task-btn');
+  if (prevTaskBtn && hasPreviousTask && typeof onOpenPreviousTask === 'function') {
+    prevTaskBtn.onclick = onOpenPreviousTask;
+  }
 
   const soundBtn = container.querySelector('#sound-toggle-btn');
   if (soundBtn && typeof onToggleSound === 'function') {

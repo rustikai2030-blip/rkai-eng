@@ -13,7 +13,13 @@ import { renderCategoryFilters } from './components/categoryFilters.js';
 import { renderTimerStatusBar } from './components/timerStatusBar.js';
 import { isIntroHidden, showProjectPresentation } from './components/onboarding.js';
 import { openSettingsModal } from './components/settingsModal.js';
+import { openPreviousTaskModal } from './components/previousTaskModal.js';
 import { promptLevelUpShare } from './components/levelUpShareModal.js';
+import {
+  recordCompletedTask,
+  hasCompletedTasksHistory,
+  clearCompletedTasksHistory
+} from './utils/previousTaskHistory.js';
 import {
   recordDailyProgress,
   recordAnswerAttempt,
@@ -185,6 +191,7 @@ document.addEventListener('DOMContentLoaded', () => {
     clearPendingAdvance();
     stopErrorSpeech();
     stopTestTimerIfRunning();
+    clearCompletedTasksHistory();
 
     const resetState = buildGuestResetState({
       defaultTestSeconds: gameConfig.testTimeSeconds,
@@ -460,6 +467,29 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   /**
+   * Сохраняет принятое задание в историю сессии, чтобы пользователь мог
+   * внимательно посмотреть вопрос и принятый ответ на следующем шаге.
+   */
+  function saveAcceptedTaskToSessionHistory(acceptedAnswerText) {
+    if (!currentTask) return;
+
+    const questionText = isEnglishToRussian ? currentTask.en : currentTask.ru;
+    const expectedAnswer = isEnglishToRussian
+      ? (currentTask.correct || currentTask.ru || '')
+      : (currentTask.en || '');
+
+    recordCompletedTask({
+      questionText,
+      direction: isEnglishToRussian ? 'en-ru' : 'ru-en',
+      acceptedAnswer: acceptedAnswerText,
+      expectedAnswer,
+      level: currentLevel,
+      category: currentTask.category || 'statement',
+      isTestMode
+    });
+  }
+
+  /**
    * Локально сохраняет прогресс всегда, а в Firestore отправляет пакетами
    * (раз в CLOUD_SYNC_BATCH_SIZE ответов или немедленно при forceCloud = true).
    */
@@ -718,7 +748,12 @@ document.addEventListener('DOMContentLoaded', () => {
     renderTrainer();
   }
 
-  async function handleAnswerResult(isCorrect, spokenEnglishText = "", customErrorHint = "") {
+  async function handleAnswerResult(
+    isCorrect,
+    spokenEnglishText = "",
+    customErrorHint = "",
+    acceptedAnswerText = ""
+  ) {
     if (isAdvancingAfterSpeech) return;
 
     const elementLevel = calculateElementLevel(totalCorrectAnswers);
@@ -730,6 +765,9 @@ document.addEventListener('DOMContentLoaded', () => {
         stopErrorSpeech();
         testCorrectCount++;
         sessionCorrectAnswers++;
+        saveAcceptedTaskToSessionHistory(
+          acceptedAnswerText || (isEnglishToRussian ? currentTask?.correct : currentTask?.en) || ""
+        );
         const updatedCounters = await recordAnswerAttempt({
           user: currentUser,
           isCorrect: true,
@@ -776,6 +814,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isCorrect) {
       stopErrorSpeech();
       sessionCorrectAnswers++;
+      saveAcceptedTaskToSessionHistory(
+        acceptedAnswerText || (isEnglishToRussian ? currentTask?.correct : currentTask?.en) || ""
+      );
     } else {
       sessionIncorrectAnswers++;
       recordCurrentTaskError();
@@ -917,6 +958,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const showSoundToggle = elementLevel >= 5;
     const showSettingsButton = Boolean(currentUser) && elementLevel >= 7;
     const showSoftUpdateBanner = Boolean(availableUpdateVersion) && !isTestMode;
+    const hasPrevTask = hasCompletedTasksHistory();
 
     app.innerHTML = `
       <div class="app-header">
@@ -1024,6 +1066,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showSoundToggle,
       isSoundEnabled,
       showSettingsButton,
+      hasPreviousTask: hasPrevTask,
       onToggleSound: () => {
         isSoundEnabled = !isSoundEnabled;
         localStorage.setItem('rkai_sound_enabled', isSoundEnabled);
@@ -1041,6 +1084,17 @@ document.addEventListener('DOMContentLoaded', () => {
           onBeforeOpen: () => syncUserProgressToCloud(true),
           onToggleEnglishSpeech: (enabled) => {
             isEnglishPhraseSpeechActive = Boolean(enabled);
+          }
+        });
+      },
+      onOpenPreviousTask: () => {
+        if (!hasCompletedTasksHistory()) return;
+        clearPendingAdvance();
+        stopErrorSpeech();
+        openPreviousTaskModal({
+          onClose: () => {
+            const inputEl = document.getElementById('answer-display');
+            preserveInputFocusAndCaret(inputEl);
           }
         });
       }
@@ -1175,7 +1229,8 @@ document.addEventListener('DOMContentLoaded', () => {
           await handleAnswerResult(
             checkResult.isCorrect,
             checkResult.isCorrect ? normalizedInput : "",
-            checkResult.hint
+            checkResult.hint,
+            normalizedInput
           );
         }
       });
@@ -1285,8 +1340,9 @@ document.addEventListener('DOMContentLoaded', () => {
     optionButtons.forEach(btn => {
       btn.addEventListener('click', async () => {
         if (isAdvancingAfterSpeech) return;
-        const isCorrect = btn.textContent.trim() === currentTask.correct;
-        await handleAnswerResult(isCorrect);
+        const chosenText = btn.textContent.trim();
+        const isCorrect = chosenText === currentTask.correct;
+        await handleAnswerResult(isCorrect, "", "", chosenText);
       });
     });
   }

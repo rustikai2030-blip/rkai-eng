@@ -1,1188 +1,1789 @@
 
-=== FILE: ./src/components/settingsModal.js ===
-// src/components/settingsModal.js
-import { loadFullUserStats, formatStatsDuration, getLocalDateKey } from '../utils/statsTracker.js';
-import { showProjectPresentation } from './onboarding.js';
-import { openTeachersModal, TEACHERS_SECTION_TITLE } from './teachersModal.js';
-import { openFeedbackModal, FEEDBACK_SECTION_TITLE } from './feedbackModal.js';
+=== FILE: ./src/main.js ===
+// src/main.js
+import './styles/evolution.css';
+import { auth, googleProvider, db } from './firebase.js';
+import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
+import { doc, getDoc, setDoc, updateDoc, onSnapshot, serverTimestamp, increment } from "firebase/firestore";
+import { getCyclicTask, resetTaskPools } from './data/tasks.js';
+import { getTasksForLevel, ensureLevelLoaded } from './levels/registry.js';
+import { getWrongPhrases } from './data/wrongPhrases.js';
+import { setupKeyboard } from './components/keyboard.js';
+import { setupModals } from './components/modals.js';
+import { openAdminPanel } from './components/admin.js';
+import { renderCategoryFilters } from './components/categoryFilters.js';
+import { renderTimerStatusBar } from './components/timerStatusBar.js';
+import { isIntroHidden, showProjectPresentation } from './components/onboarding.js';
+import { openSettingsModal } from './components/settingsModal.js';
+import { promptLevelUpShare } from './components/levelUpShareModal.js';
 import {
-  isEnglishPhraseSpeechEnabled,
-  setEnglishPhraseSpeechEnabled
-} from '../utils/speechFeedback.js';
+  recordDailyProgress,
+  recordAnswerAttempt,
+  flushPendingDailyStats,
+  getLocalCounters,
+  saveLocalCounters
+} from './utils/statsTracker.js';
 import {
-  registerOverlayOpen,
-  closeOverlayByUi,
-  isOverlayOpen
-} from '../utils/overlayStack.js';
-
-const SETTINGS_MODAL_ID = 'settings-modal';
-const SETTINGS_STYLE_ID = 'settings-modal-styles';
-const SETTINGS_OVERLAY_KEY = 'settings-modal';
-
-const MONTH_NAMES = [
-  'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
-  'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
-];
-
-const WEEKDAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-
-let currentStatsPeriod = 'days'; // 'days' | 'months' | 'years'
-let selectedYear = new Date().getFullYear();
-let selectedMonth = new Date().getMonth(); // 0..11
-let cachedStatsMap = {};
-let currentModalCallbacks = {};
-
-function getGoogleAccountName(user) {
-  if (!user) return 'Гость';
-  if (typeof user.displayName === 'string' && user.displayName.trim()) {
-    return user.displayName.trim();
-  }
-  if (typeof user.email === 'string' && user.email.trim()) {
-    return user.email.trim();
-  }
-  return 'Пользователь Google';
-}
-
-function escapeHtml(text) {
-  return String(text || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function ensureSettingsStyles() {
-  if (document.getElementById(SETTINGS_STYLE_ID)) return;
-
-  const style = document.createElement('style');
-  style.id = SETTINGS_STYLE_ID;
-  style.textContent = `
-    #${SETTINGS_MODAL_ID} {
-      display: none;
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100dvh;
-      background: #f8fafc;
-      color: #0f172a;
-      z-index: 2200;
-      overflow-y: auto;
-      padding: max(16px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom)) 16px;
-      box-sizing: border-box;
-      font-family: system-ui, -apple-system, sans-serif;
-      text-align: left;
-    }
-
-    #${SETTINGS_MODAL_ID}.open {
-      display: block;
-    }
-
-    .st-wrapper {
-      max-width: 520px;
-      margin: 0 auto;
-    }
-
-    .st-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding-bottom: 14px;
-      margin-bottom: 16px;
-      border-bottom: 1px solid #cbd5e1;
-      gap: 10px;
-    }
-
-    .st-title {
-      margin: 0;
-      font-size: 22px;
-      font-weight: 700;
-      color: #0f172a;
-    }
-
-    .st-btn-icon {
-      padding: 8px 14px;
-      background: #ffffff;
-      color: #0f172a;
-      border: 1px solid #cbd5e1;
-      border-radius: 10px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
-    }
-
-    .st-menu-item {
-      width: 100%;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 16px 18px;
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 14px;
-      color: #0f172a;
-      font-size: 17px;
-      font-weight: 600;
-      cursor: pointer;
-      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
-      transition: border-color 0.2s ease, background 0.2s ease;
-    }
-
-    .st-menu-item:active {
-      background: #f1f5f9;
-      border-color: #0284c7;
-    }
-
-    .st-toggle-card {
-      width: 100%;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 14px;
-      padding: 16px 18px;
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 14px;
-      color: #0f172a;
-      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
-      box-sizing: border-box;
-    }
-
-    .st-toggle-title {
-      font-size: 17px;
-      font-weight: 600;
-      color: #0f172a;
-      line-height: 1.25;
-    }
-
-    .st-toggle-desc {
-      font-size: 13px;
-      color: #64748b;
-      margin-top: 4px;
-      line-height: 1.35;
-    }
-
-    .st-switch {
-      position: relative;
-      display: inline-block;
-      width: 50px;
-      height: 28px;
-      flex-shrink: 0;
-    }
-
-    .st-switch input {
-      opacity: 0;
-      width: 0;
-      height: 0;
-    }
-
-    .st-slider {
-      position: absolute;
-      cursor: pointer;
-      inset: 0;
-      background-color: #cbd5e1;
-      transition: 0.2s ease;
-      border-radius: 999px;
-    }
-
-    .st-slider:before {
-      position: absolute;
-      content: "";
-      height: 22px;
-      width: 22px;
-      left: 3px;
-      bottom: 3px;
-      background-color: #ffffff;
-      transition: 0.2s ease;
-      border-radius: 50%;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
-    }
-
-    .st-switch input:checked + .st-slider {
-      background-color: #0284c7;
-    }
-
-    .st-switch input:checked + .st-slider:before {
-      transform: translateX(22px);
-    }
-
-    /* Поле с именем аккаунта Google */
-    .st-google-user-box {
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 12px;
-      padding: 10px 14px;
-      margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
-    }
-
-    .st-google-user-label {
-      font-size: 13px;
-      font-weight: 600;
-      color: #64748b;
-      white-space: nowrap;
-    }
-
-    .st-google-user-name {
-      font-size: 15px;
-      font-weight: 700;
-      color: #0f172a;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .st-tabs {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 6px;
-      background: #e2e8f0;
-      padding: 5px;
-      border-radius: 12px;
-      border: 1px solid #cbd5e1;
-      margin-bottom: 14px;
-    }
-
-    .st-tab-btn {
-      padding: 9px 6px;
-      border: none;
-      border-radius: 9px;
-      background: transparent;
-      color: #475569;
-      font-size: 14px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
-
-    .st-tab-btn.active {
-      background: #0284c7;
-      color: #ffffff;
-    }
-
-    .st-nav-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 12px;
-      padding: 8px 12px;
-      margin-bottom: 12px;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
-    }
-
-    .st-nav-arrow {
-      background: #f1f5f9;
-      border: 1px solid #cbd5e1;
-      color: #0f172a;
-      width: 34px;
-      height: 34px;
-      border-radius: 8px;
-      font-size: 16px;
-      font-weight: 700;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .st-nav-label {
-      font-size: 16px;
-      font-weight: 700;
-      color: #0f172a;
-    }
-
-    .st-summary-card {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      margin-bottom: 14px;
-    }
-
-    .st-summary-box {
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 12px;
-      padding: 12px;
-      text-align: center;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
-    }
-
-    .st-summary-val {
-      font-size: 22px;
-      font-weight: 800;
-      color: #0284c7;
-      line-height: 1.2;
-    }
-
-    .st-summary-lbl {
-      font-size: 12px;
-      color: #475569;
-      margin-top: 4px;
-    }
-
-    .st-weekdays {
-      display: grid;
-      grid-template-columns: repeat(7, 1fr);
-      gap: 4px;
-      margin-bottom: 6px;
-      text-align: center;
-      font-size: 12px;
-      font-weight: 700;
-      color: #475569;
-    }
-
-    .st-days-grid {
-      display: grid;
-      grid-template-columns: repeat(7, 1fr);
-      gap: 5px;
-    }
-
-    .st-day-cell {
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 10px;
-      padding: 5px 2px;
-      min-height: 62px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: space-between;
-      box-sizing: border-box;
-    }
-
-    .st-day-cell.empty {
-      background: transparent;
-      border-color: transparent;
-    }
-
-    .st-day-cell.has-activity {
-      border-color: #38bdf8;
-      background: #f0f9ff;
-    }
-
-    .st-day-cell.today {
-      border: 2px solid #16a34a;
-    }
-
-    .st-day-num {
-      font-size: 10px;
-      color: #64748b;
-      align-self: flex-end;
-      padding-right: 4px;
-      line-height: 1;
-    }
-
-    .st-day-tasks {
-      font-size: 17px;
-      font-weight: 800;
-      color: #0f172a;
-      line-height: 1.1;
-    }
-
-    .st-day-cell.no-activity .st-day-tasks {
-      color: #94a3b8;
-      font-weight: 600;
-    }
-
-    .st-day-time {
-      font-size: 10px;
-      color: #0284c7;
-      line-height: 1.1;
-      text-align: center;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 100%;
-    }
-
-    .st-day-cell.no-activity .st-day-time {
-      color: #94a3b8;
-    }
-
-    .st-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .st-list-card {
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 12px;
-      padding: 12px 16px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      cursor: pointer;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-    }
-
-    .st-list-card.has-activity {
-      border-color: #38bdf8;
-      background: #f0f9ff;
-    }
-
-    .st-list-title {
-      font-size: 16px;
-      font-weight: 700;
-      color: #0f172a;
-    }
-
-    .st-list-metrics {
-      text-align: right;
-    }
-
-    .st-list-tasks {
-      font-size: 20px;
-      font-weight: 800;
-      color: #0f172a;
-      line-height: 1.15;
-    }
-
-    .st-list-time {
-      font-size: 12px;
-      color: #0284c7;
-      margin-top: 2px;
-    }
-  `;
-  document.head.appendChild(style);
-}
-
-function getSettingsModalElement() {
-  ensureSettingsStyles();
-  let modal = document.getElementById(SETTINGS_MODAL_ID);
-  if (!modal) {
-    modal = document.createElement('div');
-    modal.id = SETTINGS_MODAL_ID;
-    document.body.appendChild(modal);
-  }
-  return modal;
-}
-
-function hideSettingsModalDom() {
-  const modal = document.getElementById(SETTINGS_MODAL_ID);
-  if (modal) {
-    modal.classList.remove('open');
-  }
-}
-
-export function isSettingsModalOpen() {
-  const modal = document.getElementById(SETTINGS_MODAL_ID);
-  return Boolean(modal && modal.classList.contains('open')) || isOverlayOpen(SETTINGS_OVERLAY_KEY);
-}
-
-export function closeSettingsModal() {
-  closeOverlayByUi(SETTINGS_OVERLAY_KEY, hideSettingsModalDom);
-}
-
-export function openSettingsModal({ user, onBeforeOpen, onToggleEnglishSpeech } = {}) {
-  currentModalCallbacks = { onToggleEnglishSpeech };
-
-  if (typeof onBeforeOpen === 'function') {
-    onBeforeOpen();
-  }
-
-  const wasAlreadyOpen = isSettingsModalOpen();
-  const modal = getSettingsModalElement();
-  modal.classList.add('open');
-  modal.scrollTop = 0;
-
-  if (!wasAlreadyOpen) {
-    registerOverlayOpen(SETTINGS_OVERLAY_KEY, hideSettingsModalDom);
-  }
-
-  renderSettingsMenu(user);
-}
-
-function renderSettingsMenu(user) {
-  const modal = getSettingsModalElement();
-  const enSpeechEnabled = isEnglishPhraseSpeechEnabled();
-
-  modal.innerHTML = `
-    <div class="st-wrapper">
-      <div class="st-header">
-        <h2 class="st-title">⚙️ Настройки</h2>
-        <button type="button" id="st-close-btn" class="st-btn-icon">✕ Закрыть</button>
-      </div>
-
-      <div style="display: flex; flex-direction: column; gap: 12px;">
-        <div class="st-toggle-card">
-          <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
-            <span style="font-size: 20px; flex-shrink: 0;">🗣️</span>
-            <div>
-              <div class="st-toggle-title">Озвучка английских фраз</div>
-              <div class="st-toggle-desc">По умолчанию выключена для быстрого переключения заданий</div>
-            </div>
-          </div>
-          <label class="st-switch" aria-label="Озвучка английских фраз">
-            <input type="checkbox" id="st-en-speech-toggle" ${enSpeechEnabled ? 'checked' : ''} />
-            <span class="st-slider"></span>
-          </label>
-        </div>
-
-        <button type="button" id="st-open-teachers-btn" class="st-menu-item">
-          <span style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 20px;">🎓</span>
-            <span>${TEACHERS_SECTION_TITLE}</span>
-          </span>
-          <span style="color: #64748b; font-size: 18px;">→</span>
-        </button>
-
-        <button type="button" id="st-open-about-btn" class="st-menu-item">
-          <span style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 20px;">ℹ️</span>
-            <span>О проекте</span>
-          </span>
-          <span style="color: #64748b; font-size: 18px;">→</span>
-        </button>
-
-        <button type="button" id="st-open-stats-btn" class="st-menu-item">
-          <span style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 20px;">📊</span>
-            <span>Статистика</span>
-          </span>
-          <span style="color: #64748b; font-size: 18px;">→</span>
-        </button>
-
-        <button type="button" id="st-open-feedback-btn" class="st-menu-item">
-          <span style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 20px;">✉️</span>
-            <span>${escapeHtml(FEEDBACK_SECTION_TITLE)}</span>
-          </span>
-          <span style="color: #64748b; font-size: 18px;">→</span>
-        </button>
-      </div>
-    </div>
-  `;
-
-  modal.querySelector('#st-close-btn').onclick = () => closeSettingsModal();
-
-  const speechToggle = modal.querySelector('#st-en-speech-toggle');
-  if (speechToggle) {
-    speechToggle.onchange = (e) => {
-      const nextEnabled = setEnglishPhraseSpeechEnabled(e.target.checked);
-      if (typeof currentModalCallbacks.onToggleEnglishSpeech === 'function') {
-        currentModalCallbacks.onToggleEnglishSpeech(nextEnabled);
-      }
+  speakEnglishWord,
+  speakErrorMessage,
+  stopErrorSpeech,
+  isEnglishPhraseSpeechEnabled
+} from './utils/speechFeedback.js';
+import { calculateStyleLevel, calculateElementLevel, gameConfig } from './config/gameConfig.js';
+import { applyStyleLevelToBody } from './utils/styleTheme.js';
+import { applyDynamicSplashScreen } from './utils/pwaBranding.js';
+import {
+  initViewportAdaptation,
+  syncViewportMetrics,
+  applyCustomKeyboardInputGuards,
+  setCustomInputValueWithCaret
+} from './utils/platformCompat.js';
+import {
+  checkAndApplyRemoteVersion,
+  startRemoteVersionWatcher,
+  onUpdateAvailable,
+  applyPendingAppUpdate
+} from './utils/appUpdate.js';
+import {
+  shareProjectContent,
+  buildProjectShareText,
+  buildLevelUpShareText,
+  SHARE_APP_URL
+} from './utils/share.js';
+import { buildGuestResetState } from './utils/sessionReset.js';
+import {
+  normalizeTranslationInput,
+  evaluateTranslationAnswer
+} from './utils/answerChecker.js';
+import {
+  isNetworkOnline,
+  subscribeNetworkStatus
+} from './utils/networkStatus.js';
+
+document.addEventListener('DOMContentLoaded', () => {
+  const app = document.querySelector('#app');
+  initViewportAdaptation();
+  applyDynamicSplashScreen().catch(() => {});
+
+  // Счётчики ТОЛЬКО для текущей сессии (начинаются с 0 при открытии приложения)
+  let sessionCorrectAnswers = 0;
+  let sessionIncorrectAnswers = 0;
+
+  // Накопленные счётчики для уровней эволюции и синхронизации со статистикой/Firestore
+  const initialCounters = getLocalCounters(null);
+  let totalCorrectAnswers = initialCounters.correct;
+  let totalIncorrectAnswers = initialCounters.incorrect;
+
+  // Накопленные в текущей сессии ошибки и несинхронизированные ответы для пакетной отправки в Firestore
+  let pendingCategoryErrors = {};
+  let pendingDirectionErrors = { ruEn: 0, enRu: 0 };
+  let unsyncedAnswersCount = 0;
+  const CLOUD_SYNC_BATCH_SIZE = 10;
+
+  let sessionIndex = 0;
+  let currentLevel = 1;
+  let activeCategories = ['statement'];
+  let consecutiveErrors = 0;
+  let currentTask = null;
+  let isEnglishToRussian = false;
+  let currentInput = "";
+  let lastFeedback = "";
+  let lastFeedbackColor = "";
+  let isAdvancingAfterSpeech = false;
+  let advanceTimeoutId = null;
+
+  let secondsElapsed = 0;
+  let lastSyncedSeconds = 0;
+  let timerInterval = null;
+  let currentUser = null;
+  let isAdminUser = false;
+  let userUnsubscribe = null;
+  let deferredPrompt = null;
+  let hasShownStartupPresentation = false;
+  let availableUpdateVersion = null;
+  let isOnline = isNetworkOnline();
+
+  let isTestMode = false;
+  let testQuestionsAnswered = 0;
+  let testCorrectCount = 0;
+  let testSecondsLeft = gameConfig.testTimeSeconds;
+  let testTimerInterval = null;
+
+  let isSoundEnabled = localStorage.getItem('rkai_sound_enabled') !== 'false';
+  let isEnglishPhraseSpeechActive = isEnglishPhraseSpeechEnabled();
+
+  const MAX_INPUT_LENGTH = 35;
+
+  // Прогреваем список голосов браузера, если он подгружается асинхронно
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = () => {
+      window.speechSynthesis.getVoices();
     };
   }
 
-  modal.querySelector('#st-open-teachers-btn').onclick = () => {
-    closeSettingsModal();
-    setTimeout(() => {
-      openTeachersModal();
-    }, 60);
-  };
-
-  modal.querySelector('#st-open-about-btn').onclick = () => {
-    closeSettingsModal();
-    setTimeout(() => {
-      showProjectPresentation();
-    }, 60);
-  };
-
-  modal.querySelector('#st-open-feedback-btn').onclick = () => {
-    closeSettingsModal();
-    setTimeout(() => {
-      openFeedbackModal({ user });
-    }, 60);
-  };
-
-  modal.querySelector('#st-open-stats-btn').onclick = async () => {
-    const now = new Date();
-    selectedYear = now.getFullYear();
-    selectedMonth = now.getMonth();
-    currentStatsPeriod = 'days';
-
-    modal.innerHTML = `
-      <div class="st-wrapper">
-        <div class="st-header">
-          <button type="button" id="st-back-menu-btn" class="st-btn-icon">← Назад</button>
-          <h2 class="st-title">Статистика</h2>
-          <button type="button" id="st-close-btn" class="st-btn-icon">✕</button>
-        </div>
-        <p style="text-align: center; color: #475569; margin-top: 30px;">Загрузка статистики...</p>
-      </div>
-    `;
-    modal.querySelector('#st-back-menu-btn').onclick = () => renderSettingsMenu(user);
-    modal.querySelector('#st-close-btn').onclick = () => closeSettingsModal();
-
-    cachedStatsMap = await loadFullUserStats(user);
-    renderStatsView(user);
-  };
-}
-
-function buildGoogleUserFieldHtml(user) {
-  const accountName = escapeHtml(getGoogleAccountName(user));
-  return `
-    <div class="st-google-user-box">
-      <span class="st-google-user-label">Google:</span>
-      <span class="st-google-user-name">${accountName}</span>
-    </div>
-  `;
-}
-
-function renderStatsView(user) {
-  const modal = getSettingsModalElement();
-
-  let bodyHtml = '';
-  if (currentStatsPeriod === 'days') {
-    bodyHtml = buildDaysViewHtml();
-  } else if (currentStatsPeriod === 'months') {
-    bodyHtml = buildMonthsViewHtml();
-  } else {
-    bodyHtml = buildYearsViewHtml();
-  }
-
-  modal.innerHTML = `
-    <div class="st-wrapper">
-      <div class="st-header">
-        <button type="button" id="st-back-menu-btn" class="st-btn-icon">← Настройки</button>
-        <h2 class="st-title">Статистика</h2>
-        <button type="button" id="st-close-btn" class="st-btn-icon">✕</button>
-      </div>
-
-      ${buildGoogleUserFieldHtml(user)}
-
-      <div class="st-tabs">
-        <button type="button" class="st-tab-btn ${currentStatsPeriod === 'days' ? 'active' : ''}" data-period="days">Дни</button>
-        <button type="button" class="st-tab-btn ${currentStatsPeriod === 'months' ? 'active' : ''}" data-period="months">Месяцы</button>
-        <button type="button" class="st-tab-btn ${currentStatsPeriod === 'years' ? 'active' : ''}" data-period="years">Годы</button>
-      </div>
-
-      ${bodyHtml}
-    </div>
-  `;
-
-  modal.querySelector('#st-back-menu-btn').onclick = () => renderSettingsMenu(user);
-  modal.querySelector('#st-close-btn').onclick = () => closeSettingsModal();
-
-  modal.querySelectorAll('.st-tab-btn').forEach((btn) => {
-    btn.onclick = () => {
-      currentStatsPeriod = btn.getAttribute('data-period');
-      renderStatsView(user);
-    };
-  });
-
-  // Навигация по месяцам/годам
-  const prevBtn = modal.querySelector('#st-prev-period');
-  const nextBtn = modal.querySelector('#st-next-period');
-
-  if (prevBtn) {
-    prevBtn.onclick = () => {
-      if (currentStatsPeriod === 'days') {
-        if (selectedMonth === 0) {
-          selectedMonth = 11;
-          selectedYear--;
-        } else {
-          selectedMonth--;
-        }
-      } else if (currentStatsPeriod === 'months') {
-        selectedYear--;
-      }
-      renderStatsView(user);
-    };
-  }
-
-  if (nextBtn) {
-    nextBtn.onclick = () => {
-      if (currentStatsPeriod === 'days') {
-        if (selectedMonth === 11) {
-          selectedMonth = 0;
-          selectedYear++;
-        } else {
-          selectedMonth++;
-        }
-      } else if (currentStatsPeriod === 'months') {
-        selectedYear++;
-      }
-      renderStatsView(user);
-    };
-  }
-
-  // Переход из карточки месяца в календарь дней этого месяца
-  modal.querySelectorAll('.st-month-row').forEach((row) => {
-    row.onclick = () => {
-      selectedMonth = Number(row.getAttribute('data-month'));
-      currentStatsPeriod = 'days';
-      renderStatsView(user);
-    };
-  });
-
-  // Переход из карточки года в список месяцев этого года
-  modal.querySelectorAll('.st-year-row').forEach((row) => {
-    row.onclick = () => {
-      selectedYear = Number(row.getAttribute('data-year'));
-      currentStatsPeriod = 'months';
-      renderStatsView(user);
-    };
-  });
-}
-
-function buildDaysViewHtml() {
-  const daysInMonth = new Date(selectedYear, selectedMonth + 1, 0).getDate();
-  const firstDayJs = new Date(selectedYear, selectedMonth, 1).getDay(); // 0 (Вс) .. 6 (Сб)
-  const startOffset = (firstDayJs + 6) % 7; // Сдвиг под понедельник (0 = Пн .. 6 = Вс)
-  const todayKey = getLocalDateKey();
-
-  let monthTasks = 0;
-  let monthSeconds = 0;
-
-  const monthPrefix = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-`;
-  for (let d = 1; d <= daysInMonth; d++) {
-    const key = `${monthPrefix}${String(d).padStart(2, '0')}`;
-    const item = cachedStatsMap[key];
-    if (item) {
-      monthTasks += item.tasks || 0;
-      monthSeconds += item.seconds || 0;
+  function resetViewportPosition() {
+    syncViewportMetrics();
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    } catch (_) {
+      window.scrollTo(0, 0);
+    }
+    if (document.scrollingElement) {
+      document.scrollingElement.scrollTop = 0;
+      document.scrollingElement.scrollLeft = 0;
+    }
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    if (app) {
+      app.scrollTop = 0;
+      app.scrollLeft = 0;
     }
   }
 
-  let cellsHtml = '';
-  for (let i = 0; i < startOffset; i++) {
-    cellsHtml += `<div class="st-day-cell empty"></div>`;
+  function preserveInputFocusAndCaret(inputEl, fallbackCaret = null) {
+    if (!inputEl || isEnglishToRussian || isAdvancingAfterSpeech) return;
+    applyCustomKeyboardInputGuards(inputEl);
+    const caretPos = typeof fallbackCaret === 'number'
+      ? Math.max(0, Math.min(fallbackCaret, inputEl.value.length))
+      : inputEl.value.length;
+
+    if (!inputEl.readOnly) {
+      inputEl.focus({ preventScroll: true });
+    }
+    try {
+      inputEl.selectionStart = inputEl.selectionEnd = caretPos;
+    } catch (_) {}
+    resetViewportPosition();
   }
 
-  for (let d = 1; d <= daysInMonth; d++) {
-    const key = `${monthPrefix}${String(d).padStart(2, '0')}`;
-    const item = cachedStatsMap[key] || { tasks: 0, seconds: 0 };
-    const hasActivity = item.tasks > 0 || item.seconds > 0;
-    const isToday = key === todayKey;
-
-    cellsHtml += `
-      <div class="st-day-cell ${hasActivity ? 'has-activity' : 'no-activity'} ${isToday ? 'today' : ''}">
-        <span class="st-day-num">${d}</span>
-        <span class="st-day-tasks">${item.tasks}</span>
-        <span class="st-day-time">${formatStatsDuration(item.seconds)}</span>
-      </div>
-    `;
+  function clearPendingAdvance() {
+    if (advanceTimeoutId) {
+      clearTimeout(advanceTimeoutId);
+      advanceTimeoutId = null;
+    }
+    isAdvancingAfterSpeech = false;
   }
 
-  return `
-    <div class="st-nav-bar">
-      <button type="button" id="st-prev-period" class="st-nav-arrow">‹</button>
-      <span class="st-nav-label">${MONTH_NAMES[selectedMonth]} ${selectedYear}</span>
-      <button type="button" id="st-next-period" class="st-nav-arrow">›</button>
-    </div>
+  function stopTestTimerIfRunning() {
+    if (testTimerInterval) {
+      clearInterval(testTimerInterval);
+      testTimerInterval = null;
+    }
+  }
 
-    <div class="st-summary-card">
-      <div class="st-summary-box">
-        <div class="st-summary-val">${monthTasks}</div>
-        <div class="st-summary-lbl">Заданий за месяц</div>
-      </div>
-      <div class="st-summary-box">
-        <div class="st-summary-val">${formatStatsDuration(monthSeconds)}</div>
-        <div class="st-summary-lbl">Время за месяц</div>
-      </div>
-    </div>
+  function getAvailableCategoriesForLevel(lvl) {
+    if (lvl >= 3) return ['question', 'statement', 'negative'];
+    if (lvl === 2) return ['statement', 'negative'];
+    return ['statement'];
+  }
 
-    <div class="st-weekdays">
-      ${WEEKDAYS_SHORT.map(w => `<div>${w}</div>`).join('')}
-    </div>
-    <div class="st-days-grid">
-      ${cellsHtml}
-    </div>
-  `;
-}
+  function syncCategoriesWithLevel(lvl) {
+    activeCategories = getAvailableCategoriesForLevel(lvl);
+    resetTaskPools();
+  }
 
-function buildMonthsViewHtml() {
-  let yearTasks = 0;
-  let yearSeconds = 0;
-  const monthRows = [];
+  function resetAllLevelsAndCountersForLogout() {
+    clearPendingAdvance();
+    stopErrorSpeech();
+    stopTestTimerIfRunning();
 
-  for (let m = 0; m < 12; m++) {
-    const prefix = `${selectedYear}-${String(m + 1).padStart(2, '0')}-`;
-    let mTasks = 0;
-    let mSeconds = 0;
-
-    Object.entries(cachedStatsMap).forEach(([dateKey, val]) => {
-      if (dateKey.startsWith(prefix)) {
-        mTasks += val.tasks || 0;
-        mSeconds += val.seconds || 0;
-      }
+    const resetState = buildGuestResetState({
+      defaultTestSeconds: gameConfig.testTimeSeconds,
+      resetGuestStorage: true
     });
 
-    yearTasks += mTasks;
-    yearSeconds += mSeconds;
-    monthRows.push({ monthIndex: m, tasks: mTasks, seconds: mSeconds });
+    currentUser = resetState.currentUser;
+    isAdminUser = resetState.isAdminUser;
+    currentLevel = resetState.currentLevel;
+    sessionCorrectAnswers = resetState.sessionCorrectAnswers;
+    sessionIncorrectAnswers = resetState.sessionIncorrectAnswers;
+    totalCorrectAnswers = resetState.totalCorrectAnswers;
+    totalIncorrectAnswers = resetState.totalIncorrectAnswers;
+    pendingCategoryErrors = {};
+    pendingDirectionErrors = { ruEn: 0, enRu: 0 };
+    unsyncedAnswersCount = 0;
+    sessionIndex = resetState.sessionIndex;
+    consecutiveErrors = resetState.consecutiveErrors;
+    currentInput = resetState.currentInput;
+    lastFeedback = resetState.lastFeedback;
+    lastFeedbackColor = resetState.lastFeedbackColor;
+    secondsElapsed = resetState.secondsElapsed;
+    lastSyncedSeconds = resetState.lastSyncedSeconds;
+    isTestMode = resetState.isTestMode;
+    testQuestionsAnswered = resetState.testQuestionsAnswered;
+    testCorrectCount = resetState.testCorrectCount;
+    testSecondsLeft = resetState.testSecondsLeft;
+    activeCategories = resetState.activeCategories;
+
+    updateStyleLevel();
+    pickNewTask();
   }
 
-  return `
-    <div class="st-nav-bar">
-      <button type="button" id="st-prev-period" class="st-nav-arrow">‹</button>
-      <span class="st-nav-label">${selectedYear} год</span>
-      <button type="button" id="st-next-period" class="st-nav-arrow">›</button>
-    </div>
+  function handleToggleCategory(cat) {
+    if (isTestMode) return;
+    clearPendingAdvance();
+    stopErrorSpeech();
+    const available = getAvailableCategoriesForLevel(currentLevel);
 
-    <div class="st-summary-card">
-      <div class="st-summary-box">
-        <div class="st-summary-val">${yearTasks}</div>
-        <div class="st-summary-lbl">Заданий за год</div>
-      </div>
-      <div class="st-summary-box">
-        <div class="st-summary-val">${formatStatsDuration(yearSeconds)}</div>
-        <div class="st-summary-lbl">Время за год</div>
-      </div>
-    </div>
-
-    <div class="st-list">
-      ${monthRows.map(row => {
-        const hasActivity = row.tasks > 0 || row.seconds > 0;
-        return `
-          <div class="st-list-card st-month-row ${hasActivity ? 'has-activity' : ''}" data-month="${row.monthIndex}">
-            <span class="st-list-title">${MONTH_NAMES[row.monthIndex]}</span>
-            <div class="st-list-metrics">
-              <div class="st-list-tasks">${row.tasks}</div>
-              <div class="st-list-time">${formatStatsDuration(row.seconds)}</div>
-            </div>
-          </div>
-        `;
-      }).join('')}
-    </div>
-  `;
-}
-
-function buildYearsViewHtml() {
-  const yearAgg = {};
-  const currentYear = new Date().getFullYear();
-  yearAgg[currentYear] = { tasks: 0, seconds: 0 };
-
-  let totalTasks = 0;
-  let totalSeconds = 0;
-
-  Object.entries(cachedStatsMap).forEach(([dateKey, val]) => {
-    const year = parseInt(dateKey.slice(0, 4), 10);
-    if (!isNaN(year)) {
-      if (!yearAgg[year]) yearAgg[year] = { tasks: 0, seconds: 0 };
-      yearAgg[year].tasks += val.tasks || 0;
-      yearAgg[year].seconds += val.seconds || 0;
-      totalTasks += val.tasks || 0;
-      totalSeconds += val.seconds || 0;
-    }
-  });
-
-  const sortedYears = Object.keys(yearAgg)
-    .map(Number)
-    .sort((a, b) => b - a);
-
-  return `
-    <div class="st-summary-card">
-      <div class="st-summary-box">
-        <div class="st-summary-val">${totalTasks}</div>
-        <div class="st-summary-lbl">Всего заданий</div>
-      </div>
-      <div class="st-summary-box">
-        <div class="st-summary-val">${formatStatsDuration(totalSeconds)}</div>
-        <div class="st-summary-lbl">Общее время</div>
-      </div>
-    </div>
-
-    <div class="st-list">
-      ${sortedYears.map(yr => {
-        const info = yearAgg[yr];
-        const hasActivity = info.tasks > 0 || info.seconds > 0;
-        return `
-          <div class="st-list-card st-year-row ${hasActivity ? 'has-activity' : ''}" data-year="${yr}">
-            <span class="st-list-title">${yr} год</span>
-            <div class="st-list-metrics">
-              <div class="st-list-tasks">${info.tasks}</div>
-              <div class="st-list-time">${formatStatsDuration(info.seconds)}</div>
-            </div>
-          </div>
-        `;
-      }).join('')}
-    </div>
-  `;
-}
-=== FILE: ./src/components/teachersModal.js ===
-// src/components/teachersModal.js
-import {
-  registerOverlayOpen,
-  closeOverlayByUi,
-  isOverlayOpen
-} from '../utils/overlayStack.js';
-
-const TEACHERS_MODAL_ID = 'teachers-modal';
-const TEACHERS_STYLE_ID = 'teachers-modal-styles';
-const TEACHERS_OVERLAY_KEY = 'teachers-modal';
-
-export const TEACHERS_SECTION_TITLE = 'Для преподавателей';
-
-export const TEACHERS_INFO_PARAGRAPHS = Object.freeze([
-  'Уважаемые преподаватели!',
-  'На занятиях по английскому языку часто не хватает учебного времени, чтобы довести базовые формы глаголов до уверенного автоматизма — на уроке хочется больше говорить, разбирать живые ситуации и работать со смыслами. Этот тренажёр берёт на себя рутинную тренировку базы и становится для вас и ваших учеников практичным помощником между занятиями.',
-  'Вы можете задавать ученикам посильную норму наработки в тренажёре и легко проверять её выполнение: ученик может прислать вам скриншот раздела «Статистика», где отображается его аккаунт, выполненные задания и затраченное время.',
-  'Если вам не хватает каких-то сценариев, слов или функций для работы со студентами, напишите нам в разделе ошибок и рекомендаций — мы будем рады учесть ваши пожелания при развитии тренажёра.'
-]);
-
-function ensureTeachersStyles() {
-  if (typeof document === 'undefined') return;
-  if (document.getElementById(TEACHERS_STYLE_ID)) return;
-
-  const style = document.createElement('style');
-  style.id = TEACHERS_STYLE_ID;
-  style.textContent = `
-    #${TEACHERS_MODAL_ID} {
-      display: none;
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100dvh;
-      background: #f8fafc;
-      color: #0f172a;
-      z-index: 2350;
-      overflow-y: auto;
-      padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)) 16px;
-      box-sizing: border-box;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      text-align: left;
+    if (activeCategories.includes(cat)) {
+      const next = activeCategories.filter(c => c !== cat);
+      activeCategories = next.length > 0 ? next : [...available];
+    } else {
+      activeCategories = [...activeCategories, cat];
     }
 
-    #${TEACHERS_MODAL_ID}.open {
-      display: block;
-    }
-
-    .tc-wrapper {
-      max-width: 560px;
-      margin: 0 auto;
-    }
-
-    .tc-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding-bottom: 14px;
-      margin-bottom: 16px;
-      border-bottom: 1px solid #cbd5e1;
-      gap: 10px;
-    }
-
-    .tc-title {
-      margin: 0;
-      font-size: 21px;
-      font-weight: 700;
-      color: #0f172a;
-      line-height: 1.25;
-    }
-
-    .tc-btn-icon {
-      padding: 8px 14px;
-      background: #ffffff;
-      color: #0f172a;
-      border: 1px solid #cbd5e1;
-      border-radius: 10px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
-      flex-shrink: 0;
-    }
-
-    .tc-card {
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 14px;
-      padding: 18px;
-      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      font-size: 16px;
-      line-height: 1.6;
-      color: #1e293b;
-    }
-
-    .tc-card p {
-      margin: 0;
-    }
-
-    .tc-greeting {
-      font-size: 18px;
-      font-weight: 700;
-      color: #0f172a;
-    }
-
-    .tc-callout {
-      background: #f0f9ff;
-      border-left: 4px solid #0284c7;
-      border-radius: 0 10px 10px 0;
-      padding: 12px 14px;
-      color: #0f172a;
-    }
-  `;
-  document.head.appendChild(style);
-}
-
-function getTeachersModalElement() {
-  ensureTeachersStyles();
-  let modal = document.getElementById(TEACHERS_MODAL_ID);
-  if (!modal) {
-    modal = document.createElement('div');
-    modal.id = TEACHERS_MODAL_ID;
-    document.body.appendChild(modal);
-  }
-  return modal;
-}
-
-function hideTeachersModalDom() {
-  const modal = document.getElementById(TEACHERS_MODAL_ID);
-  if (modal) {
-    modal.classList.remove('open');
-  }
-}
-
-export function isTeachersModalOpen() {
-  const modal = document.getElementById(TEACHERS_MODAL_ID);
-  return Boolean(modal && modal.classList.contains('open')) || isOverlayOpen(TEACHERS_OVERLAY_KEY);
-}
-
-export function closeTeachersModal() {
-  closeOverlayByUi(TEACHERS_OVERLAY_KEY, hideTeachersModalDom);
-}
-
-export function openTeachersModal() {
-  const wasAlreadyOpen = isTeachersModalOpen();
-  const modal = getTeachersModalElement();
-
-  const [greeting, assistantPara, controlPara, feedbackPara] = TEACHERS_INFO_PARAGRAPHS;
-
-  modal.innerHTML = `
-    <div class="tc-wrapper">
-      <div class="tc-header">
-        <h2 class="tc-title">🎓 ${TEACHERS_SECTION_TITLE}</h2>
-        <button type="button" id="tc-close-btn" class="tc-btn-icon">✕ Закрыть</button>
-      </div>
-
-      <div class="tc-card">
-        <p class="tc-greeting">${greeting}</p>
-        <p>${assistantPara}</p>
-        <div class="tc-callout">
-          <p>${controlPara}</p>
-        </div>
-        <p>${feedbackPara}</p>
-      </div>
-    </div>
-  `;
-
-  const closeBtn = modal.querySelector('#tc-close-btn');
-  if (closeBtn) {
-    closeBtn.onclick = () => closeTeachersModal();
+    resetTaskPools();
+    currentInput = "";
+    lastFeedback = "";
+    pickNewTask();
+    renderTrainer();
   }
 
-  modal.classList.add('open');
-  modal.scrollTop = 0;
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  function playSound(type) {
+    if (!isSoundEnabled) return;
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
 
-  if (!wasAlreadyOpen) {
-    registerOverlayOpen(TEACHERS_OVERLAY_KEY, hideTeachersModalDom);
+    if (type === 'success') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(587.33, audioCtx.currentTime);
+      osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.08);
+      gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.25);
+    } else if (type === 'error') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+      osc.frequency.setValueAtTime(100, audioCtx.currentTime + 0.1);
+      gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.2);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.2);
+    }
   }
-}
-=== FILE: ./src/utils/overlayStack.js ===
-// src/utils/overlayStack.js
 
-const overlayStack = [];
-let isPopstateListening = false;
-let isHandlingPopstate = false;
-let pendingHistoryBackCount = 0;
+  function speakCorrectAnswerAndWait(spokenText, onDone) {
+    let finished = false;
+    const finishOnce = () => {
+      if (finished) return;
+      finished = true;
+      if (advanceTimeoutId) {
+        clearTimeout(advanceTimeoutId);
+        advanceTimeoutId = null;
+      }
+      if (typeof onDone === 'function') {
+        onDone();
+      }
+    };
 
-function ensurePopstateListener() {
-  if (isPopstateListening || typeof window === 'undefined') return;
-  isPopstateListening = true;
-
-  window.addEventListener('popstate', () => {
-    if (pendingHistoryBackCount > 0) {
-      pendingHistoryBackCount--;
+    if (!isEnglishPhraseSpeechActive || !spokenText || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      finishOnce();
       return;
     }
 
-    const topOverlay = overlayStack[overlayStack.length - 1];
-    if (!topOverlay) return;
+    const estimatedMs = Math.min(3500, Math.max(1400, spokenText.length * 95 + 600));
+    advanceTimeoutId = setTimeout(finishOnce, estimatedMs);
 
-    isHandlingPopstate = true;
-    try {
-      overlayStack.pop();
-      if (typeof topOverlay.onClose === 'function') {
-        topOverlay.onClose();
+    speakEnglishWord(spokenText, {
+      rate: 0.92,
+      pitch: 1.0,
+      onEnd: () => {
+        setTimeout(finishOnce, 180);
       }
-    } finally {
-      isHandlingPopstate = false;
+    });
+  }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', async () => {
+      try {
+        const reg = await navigator.serviceWorker.register('/sw.js');
+        await reg.update();
+      } catch (_) {}
+    });
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'SW_UPDATED') {
+        checkAndApplyRemoteVersion(true);
+      }
+    });
+  }
+
+  // Защита от зависания на битом чанке после свежего деплоя
+  window.addEventListener('error', (event) => {
+    const isAssetError = event?.target && (event.target.tagName === 'SCRIPT' || event.target.tagName === 'LINK');
+    if (isAssetError) {
+      checkAndApplyRemoteVersion(true);
+    }
+  }, true);
+
+  subscribeNetworkStatus((online) => {
+    if (isOnline === online) return;
+    isOnline = online;
+
+    const prevInput = document.getElementById('answer-display');
+    const savedCaret = prevInput ? prevInput.selectionStart : null;
+
+    renderTrainer();
+
+    const nextInput = document.getElementById('answer-display');
+    preserveInputFocusAndCaret(nextInput, savedCaret);
+
+    if (online) {
+      checkAndApplyRemoteVersion(true);
+      syncUserProgressToCloud(true);
     }
   });
-}
 
-/**
- * Регистрирует открытое окно поверх стека и добавляет запись в историю браузера.
- * @param {string} id - Уникальный идентификатор окна (например, 'simple-hint' или 'intro-presentation').
- * @param {Function} onClose - Функция визуального закрытия окна без повторного вызова history.back().
- */
-export function registerOverlayOpen(id, onClose) {
-  ensurePopstateListener();
+  onUpdateAvailable((ver) => {
+    const nextVer = ver || null;
+    if (availableUpdateVersion === nextVer) return;
+    const wasBannerShown = Boolean(availableUpdateVersion);
+    availableUpdateVersion = nextVer;
 
-  const existingIndex = overlayStack.findIndex(item => item.id === id);
-  if (existingIndex !== -1) {
-    overlayStack.splice(existingIndex, 1);
-  }
+    const prevInput = document.getElementById('answer-display');
+    const savedCaret = prevInput ? prevInput.selectionStart : null;
 
-  overlayStack.push({ id, onClose });
+    renderTrainer();
 
-  if (typeof history !== 'undefined' && typeof history.pushState === 'function') {
-    history.pushState(
-      { overlayId: id, stackDepth: overlayStack.length, ts: Date.now() },
-      ''
-    );
-  }
-}
-
-/**
- * Закрывает окно по id (по умолчанию — верхнее).
- * Если закрытие вызвано не событием popstate, делает шаг назад в истории браузера.
- * @param {string} [id] - Идентификатор закрываемого окна. Если не передан, берётся верхнее.
- * @param {Function} [fallbackVisualClose] - Запасной колбэк, если окна нет в стеке.
- */
-export function closeOverlayByUi(id, fallbackVisualClose) {
-  if (isHandlingPopstate) return;
-
-  let targetIndex = -1;
-  if (id) {
-    for (let i = overlayStack.length - 1; i >= 0; i--) {
-      if (overlayStack[i].id === id) {
-        targetIndex = i;
-        break;
-      }
+    if (wasBannerShown && !nextVer) {
+      resetViewportPosition();
+      requestAnimationFrame(() => {
+        resetViewportPosition();
+        const nextInput = document.getElementById('answer-display');
+        preserveInputFocusAndCaret(nextInput, savedCaret);
+      });
+      return;
     }
-  } else if (overlayStack.length > 0) {
-    targetIndex = overlayStack.length - 1;
+
+    const nextInput = document.getElementById('answer-display');
+    preserveInputFocusAndCaret(nextInput, savedCaret);
+  });
+
+  checkAndApplyRemoteVersion(true);
+  startRemoteVersionWatcher();
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    renderTrainer();
+  });
+
+  function flushSessionTime(flushCloudNow = false) {
+    const deltaSeconds = secondsElapsed - lastSyncedSeconds;
+    if (deltaSeconds <= 0) return 0;
+    lastSyncedSeconds = secondsElapsed;
+
+    recordDailyProgress({ user: currentUser, secondsDelta: deltaSeconds, flushNow: flushCloudNow });
+
+    if (currentUser && isNetworkOnline()) {
+      const userRef = doc(db, "users", currentUser.uid);
+      updateDoc(userRef, {
+        totalTimeSpent: increment(deltaSeconds),
+        lastActive: serverTimestamp()
+      }).catch(() => {});
+    }
+    return deltaSeconds;
   }
 
-  let removedEntry = null;
-  if (targetIndex !== -1) {
-    [removedEntry] = overlayStack.splice(targetIndex, 1);
+  window.addEventListener('beforeunload', () => {
+    clearPendingAdvance();
+    stopErrorSpeech();
+    syncUserProgressToCloud(true);
+  });
+
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'hidden') {
+      clearPendingAdvance();
+      stopErrorSpeech();
+      syncUserProgressToCloud(true);
+    } else if (document.visibilityState === 'visible') {
+      resetViewportPosition();
+      if ('serviceWorker' in navigator) {
+        try {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.update()));
+        } catch (_) {}
+      }
+      checkAndApplyRemoteVersion(true);
+    }
+  });
+
+  function updateStyleLevel() {
+    const styleLevel = calculateStyleLevel(totalCorrectAnswers);
+    applyStyleLevelToBody(styleLevel);
+    return styleLevel;
   }
 
-  if (removedEntry && typeof removedEntry.onClose === 'function') {
-    removedEntry.onClose();
-  } else if (typeof fallbackVisualClose === 'function') {
-    fallbackVisualClose();
+  function getWrongPhrase(errorsCount) {
+    const phrases = getWrongPhrases();
+    const lvl = Math.min(Math.max(errorsCount, 1), 5);
+    const list = phrases[lvl] || phrases[1];
+    return list[Math.floor(Math.random() * list.length)];
   }
 
-  if (
-    removedEntry &&
-    typeof history !== 'undefined' &&
-    typeof history.back === 'function'
-  ) {
-    pendingHistoryBackCount++;
-    history.back();
+  function recordCurrentTaskError() {
+    const cat = currentTask?.category || 'unknown';
+    pendingCategoryErrors[cat] = (pendingCategoryErrors[cat] || 0) + 1;
+
+    if (isEnglishToRussian) {
+      pendingDirectionErrors.enRu = (pendingDirectionErrors.enRu || 0) + 1;
+    } else {
+      pendingDirectionErrors.ruEn = (pendingDirectionErrors.ruEn || 0) + 1;
+    }
   }
+
+  function buildErrorIncrementPayload() {
+    const payload = {};
+    Object.entries(pendingCategoryErrors).forEach(([cat, cnt]) => {
+      if (cnt > 0) {
+        payload[`errorStats.byCategory.${cat}`] = increment(cnt);
+      }
+    });
+    if (pendingDirectionErrors.ruEn > 0) {
+      payload['errorStats.byDirection.ruEn'] = increment(pendingDirectionErrors.ruEn);
+    }
+    if (pendingDirectionErrors.enRu > 0) {
+      payload['errorStats.byDirection.enRu'] = increment(pendingDirectionErrors.enRu);
+    }
+    return payload;
+  }
+
+  function clearPendingErrorCounters() {
+    pendingCategoryErrors = {};
+    pendingDirectionErrors = { ruEn: 0, enRu: 0 };
+  }
+
+  /**
+   * Локально сохраняет прогресс всегда, а в Firestore отправляет пакетами
+   * (раз в CLOUD_SYNC_BATCH_SIZE ответов или немедленно при forceCloud = true).
+   */
+  async function syncUserProgressToCloud(forceCloud = false) {
+    updateStyleLevel();
+    saveLocalCounters(currentUser, {
+      correct: totalCorrectAnswers,
+      incorrect: totalIncorrectAnswers
+    });
+
+    const deltaSeconds = secondsElapsed - lastSyncedSeconds;
+    if (deltaSeconds > 0) {
+      lastSyncedSeconds = secondsElapsed;
+      await recordDailyProgress({
+        user: currentUser,
+        tasksDelta: 0,
+        secondsDelta: deltaSeconds,
+        flushNow: false
+      });
+    }
+
+    if (!currentUser || !isNetworkOnline()) return;
+
+    const hasPendingData =
+      unsyncedAnswersCount > 0 ||
+      deltaSeconds > 0 ||
+      Object.keys(pendingCategoryErrors).length > 0 ||
+      pendingDirectionErrors.ruEn > 0 ||
+      pendingDirectionErrors.enRu > 0;
+
+    if (!forceCloud && unsyncedAnswersCount < CLOUD_SYNC_BATCH_SIZE) {
+      return;
+    }
+
+    if (!forceCloud && !hasPendingData) {
+      return;
+    }
+
+    try {
+      const userRef = doc(db, "users", currentUser.uid);
+      const errorIncrements = buildErrorIncrementPayload();
+
+      const updatePayload = {
+        uid: currentUser.uid,
+        email: currentUser.email || "anonymous",
+        displayName: currentUser.displayName || "",
+        photoURL: currentUser.photoURL || "",
+        totalCorrect: totalCorrectAnswers,
+        totalIncorrect: totalIncorrectAnswers,
+        currentLessonLevel: currentLevel,
+        lastActive: serverTimestamp(),
+        ...errorIncrements
+      };
+
+      if (deltaSeconds > 0) {
+        updatePayload.totalTimeSpent = increment(deltaSeconds);
+      }
+
+      await setDoc(userRef, updatePayload, { merge: true });
+      await flushPendingDailyStats(currentUser);
+
+      clearPendingErrorCounters();
+      unsyncedAnswersCount = 0;
+    } catch (error) {
+      console.error("Ошибка сохранения данных:", error);
+    }
+  }
+
+  async function initUserProfile(user) {
+    if (!user) return;
+    try {
+      const userRef = doc(db, "users", user.uid);
+      const docSnap = await getDoc(userRef);
+
+      if (!docSnap.exists()) {
+        const localCounters = getLocalCounters(user);
+        totalCorrectAnswers = localCounters.correct;
+        totalIncorrectAnswers = localCounters.incorrect;
+        await ensureLevelLoaded(1, { preloadDictionaryHistory: true });
+        syncCategoriesWithLevel(1);
+        await setDoc(userRef, {
+          uid: user.uid,
+          email: user.email || "anonymous",
+          displayName: user.displayName || "",
+          photoURL: user.photoURL || "",
+          isAdmin: false,
+          currentLessonLevel: 1,
+          totalCorrect: totalCorrectAnswers,
+          totalIncorrect: totalIncorrectAnswers,
+          visitCount: 1,
+          totalTimeSpent: 0,
+          createdAt: serverTimestamp(),
+          lastLogin: serverTimestamp(),
+          lastActive: serverTimestamp()
+        });
+      } else {
+        const data = docSnap.data();
+        const localCounters = getLocalCounters(user);
+        // Берём максимум между облаком и локальным кэшем, чтобы не потерять офлайн-прогресс
+        totalCorrectAnswers = Math.max(Number(data.totalCorrect) || 0, localCounters.correct);
+        totalIncorrectAnswers = Math.max(Number(data.totalIncorrect) || 0, localCounters.incorrect);
+        saveLocalCounters(user, {
+          correct: totalCorrectAnswers,
+          incorrect: totalIncorrectAnswers
+        });
+
+        currentLevel = data.currentLessonLevel || 1;
+        await ensureLevelLoaded(currentLevel, { preloadDictionaryHistory: true });
+        syncCategoriesWithLevel(currentLevel);
+        pickNewTask();
+
+        updateStyleLevel();
+        const extraFields = {
+          lastLogin: serverTimestamp(),
+          lastActive: serverTimestamp(),
+          visitCount: increment(1),
+          totalCorrect: totalCorrectAnswers,
+          totalIncorrect: totalIncorrectAnswers
+        };
+        if (!data.createdAt) {
+          extraFields.createdAt = data.lastLogin || serverTimestamp();
+        }
+        await setDoc(userRef, extraFields, { merge: true });
+      }
+    } catch (error) {
+      console.error("Ошибка инициализации профиля:", error);
+    }
+  }
+
+  onAuthStateChanged(auth, async (user) => {
+    if (userUnsubscribe) {
+      userUnsubscribe();
+      userUnsubscribe = null;
+    }
+
+    if (user) {
+      currentUser = user;
+      await initUserProfile(user);
+
+      const userRef = doc(db, "users", user.uid);
+      userUnsubscribe = onSnapshot(userRef, (docSnap) => {
+        if (docSnap.exists()) {
+          const data = docSnap.data();
+          const newAdminStatus = !!data.isAdmin;
+          if (isAdminUser !== newAdminStatus) {
+            isAdminUser = newAdminStatus;
+            renderTrainer();
+          }
+        }
+      });
+    } else {
+      resetAllLevelsAndCountersForLogout();
+    }
+    renderTrainer();
+  });
+
+  function getCurrentTasksForLevel(lvl) {
+    return getTasksForLevel(lvl);
+  }
+
+  function pickNewTask() {
+    const tasks = getCurrentTasksForLevel(currentLevel);
+    const categoriesToUse = isTestMode ? getAvailableCategoriesForLevel(currentLevel) : activeCategories;
+    const result = getCyclicTask(sessionIndex, tasks, categoriesToUse);
+    currentTask = result.task;
+    isEnglishToRussian = result.isEnglishToRussian;
+  }
+
+  function formatTime(totalSeconds) {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  }
+
+  function startTimer() {
+    if (timerInterval) return;
+    timerInterval = setInterval(() => {
+      secondsElapsed++;
+      const timerEl = document.getElementById('timer-display');
+      const elementLevel = calculateElementLevel(totalCorrectAnswers);
+      if (timerEl && elementLevel >= 3 && !isTestMode) {
+        timerEl.textContent = `${formatTime(secondsElapsed)}`;
+      }
+    }, 1000);
+  }
+
+  function startTestMode() {
+    clearPendingAdvance();
+    stopErrorSpeech();
+    stopTestTimerIfRunning();
+    isTestMode = true;
+    sessionIndex = 0;
+    currentInput = "";
+    testQuestionsAnswered = 0;
+    testCorrectCount = 0;
+    testSecondsLeft = gameConfig.testTimeSeconds;
+    resetTaskPools();
+    pickNewTask();
+    renderTrainer();
+
+    testTimerInterval = setInterval(() => {
+      testSecondsLeft--;
+      const testTimerEl = document.getElementById('test-timer-display');
+      if (testTimerEl) {
+        testTimerEl.textContent = `Осталось времени: ${formatTime(testSecondsLeft)}`;
+      }
+
+      if (testSecondsLeft <= 0) {
+        finishTest(false);
+      }
+    }, 1000);
+  }
+
+  async function finishTest(passed) {
+    clearPendingAdvance();
+    stopErrorSpeech();
+    stopTestTimerIfRunning();
+    isTestMode = false;
+    sessionIndex = 0;
+    currentInput = "";
+
+    const totalQ = gameConfig.testQuestionCount;
+    const requiredCorrect = Math.ceil(totalQ * 0.9);
+    const earnedCorrect = testCorrectCount;
+
+    if (passed && earnedCorrect >= requiredCorrect) {
+      const unlockedLevel = currentLevel + 1;
+      await ensureLevelLoaded(unlockedLevel, { preloadDictionaryHistory: true });
+      currentLevel = unlockedLevel;
+      syncCategoriesWithLevel(currentLevel);
+      await syncUserProgressToCloud(true);
+
+      pickNewTask();
+      renderTrainer();
+
+      const wantsShare = await promptLevelUpShare({
+        unlockedLevel,
+        correctCount: earnedCorrect,
+        totalCount: totalQ
+      });
+
+      if (wantsShare) {
+        await shareProjectContent({
+          title: `Уровень ${unlockedLevel} в Pareto English`,
+          text: buildLevelUpShareText(unlockedLevel),
+          url: SHARE_APP_URL
+        });
+      }
+      return;
+    }
+
+    await syncUserProgressToCloud(true);
+    alert(`Время вышло или недостаточно правильных ответов (${earnedCorrect}/${totalQ}, нужно >= ${requiredCorrect}). Вы остаетесь на текущем уровне, тренируйтесь дальше!`);
+    resetTaskPools();
+    pickNewTask();
+    renderTrainer();
+  }
+
+  async function handleAnswerResult(isCorrect, spokenEnglishText = "", customErrorHint = "") {
+    if (isAdvancingAfterSpeech) return;
+
+    const elementLevel = calculateElementLevel(totalCorrectAnswers);
+    unsyncedAnswersCount++;
+
+    if (isTestMode) {
+      testQuestionsAnswered++;
+      if (isCorrect) {
+        stopErrorSpeech();
+        testCorrectCount++;
+        sessionCorrectAnswers++;
+        const updatedCounters = await recordAnswerAttempt({
+          user: currentUser,
+          isCorrect: true,
+          countTowardCompletedTasks: true,
+          flushNow: false
+        });
+        totalCorrectAnswers = updatedCounters.correct;
+        totalIncorrectAnswers = updatedCounters.incorrect;
+        await syncUserProgressToCloud(false);
+        if (elementLevel >= 5) playSound('success');
+      } else {
+        sessionIncorrectAnswers++;
+        recordCurrentTaskError();
+        const updatedCounters = await recordAnswerAttempt({
+          user: currentUser,
+          isCorrect: false,
+          countTowardCompletedTasks: false,
+          flushNow: false
+        });
+        totalCorrectAnswers = updatedCounters.correct;
+        totalIncorrectAnswers = updatedCounters.incorrect;
+        await syncUserProgressToCloud(false);
+        if (elementLevel >= 5) playSound('error');
+      }
+
+      const totalQ = gameConfig.testQuestionCount;
+      const requiredCorrect = Math.ceil(totalQ * 0.9);
+
+      if (testQuestionsAnswered >= totalQ) {
+        if (testCorrectCount >= requiredCorrect) {
+          await finishTest(true);
+        } else {
+          await finishTest(false);
+        }
+        return;
+      }
+      sessionIndex++;
+      currentInput = "";
+      pickNewTask();
+      renderTrainer();
+      return;
+    }
+
+    if (isCorrect) {
+      stopErrorSpeech();
+      sessionCorrectAnswers++;
+    } else {
+      sessionIncorrectAnswers++;
+      recordCurrentTaskError();
+    }
+
+    const updatedCounters = await recordAnswerAttempt({
+      user: currentUser,
+      isCorrect,
+      countTowardCompletedTasks: isCorrect,
+      flushNow: false
+    });
+    totalCorrectAnswers = updatedCounters.correct;
+    totalIncorrectAnswers = updatedCounters.incorrect;
+
+    if (isCorrect) {
+      consecutiveErrors = 0;
+
+      if (elementLevel >= 1) {
+        lastFeedback = "Правильно";
+        lastFeedbackColor = "#22c55e";
+      }
+
+      const shouldSpeakEnglish =
+        isEnglishPhraseSpeechActive &&
+        elementLevel >= 5 &&
+        !isEnglishToRussian &&
+        Boolean(spokenEnglishText);
+
+      if (shouldSpeakEnglish) {
+        isAdvancingAfterSpeech = true;
+        renderTrainer();
+
+        if (elementLevel >= 6) {
+          const inputEl = document.getElementById('answer-display');
+          if (inputEl) {
+            inputEl.classList.add('success-flash');
+          }
+        }
+
+        await syncUserProgressToCloud(false);
+
+        speakCorrectAnswerAndWait(spokenEnglishText, () => {
+          isAdvancingAfterSpeech = false;
+          sessionIndex++;
+          currentInput = "";
+          pickNewTask();
+          renderTrainer();
+        });
+        return;
+      }
+
+      if (elementLevel >= 5) {
+        playSound('success');
+      }
+
+      if (elementLevel >= 6 && !isEnglishToRussian) {
+        const inputEl = document.getElementById('answer-display');
+        if (inputEl) {
+          inputEl.classList.add('success-flash');
+        }
+
+        sessionIndex++;
+        currentInput = "";
+
+        setTimeout(() => {
+          pickNewTask();
+          renderTrainer();
+        }, 300);
+
+        await syncUserProgressToCloud(false);
+        return;
+      }
+
+      sessionIndex++;
+      currentInput = "";
+      pickNewTask();
+      await syncUserProgressToCloud(false);
+      renderTrainer();
+    } else {
+      consecutiveErrors++;
+
+      if (elementLevel >= 5) {
+        playSound('error');
+      }
+
+      if (elementLevel >= 1 || customErrorHint) {
+        const phrase = customErrorHint || getWrongPhrase(consecutiveErrors);
+        lastFeedback = phrase;
+        lastFeedbackColor = "#ef4444";
+
+        if (!customErrorHint && consecutiveErrors > 1) {
+          speakErrorMessage(phrase, { enabled: isSoundEnabled });
+        }
+      }
+
+      if (elementLevel >= 6 && !isEnglishToRussian) {
+        const inputEl = document.getElementById('answer-display');
+        if (inputEl) {
+          inputEl.classList.add('shake-effect');
+          setTimeout(() => {
+            inputEl.classList.remove('shake-effect');
+          }, 400);
+        }
+      }
+
+      await syncUserProgressToCloud(false);
+      renderTrainer();
+    }
+  }
+
+  function maybeShowStartupPresentation() {
+    if (hasShownStartupPresentation) return;
+    hasShownStartupPresentation = true;
+
+    if (!isIntroHidden()) {
+      showProjectPresentation({
+        onClose: () => {
+          const inputEl = document.getElementById('answer-display');
+          preserveInputFocusAndCaret(inputEl);
+        }
+      });
+    }
+  }
+
+  function renderTrainer() {
+    if (!currentTask) {
+      pickNewTask();
+    }
+
+    syncViewportMetrics();
+    updateStyleLevel();
+    const elementLevel = calculateElementLevel(totalCorrectAnswers);
+
+    const showFeedback = elementLevel >= 1;
+    const showCounters = elementLevel >= 2;
+    const showShareButton = !isTestMode && showCounters;
+    const showTimer = elementLevel >= 3 && !isTestMode;
+    const showTestButton = elementLevel >= 4;
+    const showSoundToggle = elementLevel >= 5;
+    const showSettingsButton = Boolean(currentUser) && elementLevel >= 7;
+    const showSoftUpdateBanner = Boolean(availableUpdateVersion) && !isTestMode;
+
+    app.innerHTML = `
+      <div class="app-header">
+        ${showSoftUpdateBanner ? `
+          <div id="soft-update-banner" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: var(--ui-gap); border-radius: 8px; background: var(--accent-bg); border: 1px solid var(--accent); font-size: 12px;">
+            <span style="font-weight: 600; text-align: left; line-height: 1.25;">Доступна версия v${availableUpdateVersion}</span>
+            <button type="button" id="apply-soft-update-btn" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; background: var(--accent); color: #fff; border: none; flex-shrink: 0;">Обновить</button>
+          </div>
+        ` : ''}
+
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: var(--ui-gap); gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+            <span style="font-weight: 800; color: var(--accent); background: var(--accent-bg); padding: 2px 7px; border-radius: 6px; border: 1px solid var(--accent); white-space: nowrap; font-size: 12px;">Pareto English</span>
+            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+              ${currentUser ? (currentUser.displayName || currentUser.email) : 'Гость'} · Ур. ${currentLevel}
+            </span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+            ${!isOnline ? `
+              <span id="network-status-badge" title="Нет подключения к интернету. Прогресс сохраняется локально." style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #f59e0b; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); white-space: nowrap;">
+                <span style="width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; display: inline-block;"></span>
+                Офлайн
+              </span>
+            ` : ''}
+            ${showShareButton ? `
+              <button id="share-top-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 14px; color: inherit; padding: 2px; line-height: 1;">📤</button>
+            ` : ''}
+            ${currentUser ? `
+              <button id="logout-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Выйти</button>
+            ` : `
+              <button id="login-trigger-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Войти</button>
+            `}
+          </div>
+        </div>
+
+        <div id="timer-status-bar-container"></div>
+
+        ${showTestButton && !isTestMode ? `
+          <div style="margin-bottom: var(--ui-gap);">
+            <button id="start-test-btn" style="width: 100%; padding: clamp(7px, 1.2dvh, 10px); font-weight: bold; font-size: clamp(13px, 2dvh, 15px); cursor: pointer; border-radius: 8px;">Перейти на ${currentLevel + 1} уровень (тест)</button>
+          </div>
+        ` : ''}
+
+        <div id="category-filters-container"></div>
+
+        ${isTestMode ? `
+          <div style="margin-bottom: var(--ui-gap); background: rgba(170,59,255,0.1); padding: 6px 10px; border: 1px solid var(--accent); border-radius: 8px;">
+            <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${testQuestionsAnswered}/${gameConfig.testQuestionCount})</div>
+            <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${formatTime(testSecondsLeft)}</div>
+          </div>
+        ` : ''}
+
+        ${deferredPrompt ? `
+          <div style="margin-bottom: var(--ui-gap);">
+            <button id="install-pwa-btn" style="width: 100%; padding: 8px; font-size: 14px; font-weight: bold; cursor: pointer; border-radius: 8px;">📲 Установить приложение</button>
+          </div>
+        ` : ''}
+
+        ${isAdminUser ? `
+          <div style="margin-bottom: var(--ui-gap); text-align: center;">
+            <button id="admin-panel-btn" style="padding: 5px 12px; font-size: 12px; font-weight: bold; cursor: pointer; border-radius: 6px;">📊 Админ-панель</button>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="app-main">
+        ${!isEnglishToRussian ? `
+          <div>
+            <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
+              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${sessionCorrectAnswers}</div>
+              <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${currentTask.ru}</p>
+              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${sessionIncorrectAnswers}</div>
+            </div>
+
+            <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${currentInput}" />
+            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${lastFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px); visibility: ${showFeedback || lastFeedback ? 'visible' : 'hidden'};">${lastFeedback}</div>
+          </div>
+        ` : `
+          <div>
+            <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
+              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${sessionCorrectAnswers}</div>
+              <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${currentTask.en}</p>
+              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${sessionIncorrectAnswers}</div>
+            </div>
+
+            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; margin-bottom: var(--ui-gap); color: ${lastFeedbackColor}; line-height: 1.15; visibility: ${showFeedback ? 'visible' : 'hidden'};">${lastFeedback}</div>
+            <div id="options-container" style="display: flex; flex-direction: column; gap: clamp(6px, 1dvh, 10px);">
+              ${currentTask.options.map(opt => `
+                <button class="option-btn" style="font-weight: 600; cursor: pointer; text-align: center; border-radius: 8px;">${opt}</button>
+              `).join('')}
+            </div>
+          </div>
+        `}
+      </div>
+
+      <div class="app-footer">
+        <div id="keyboard"></div>
+      </div>
+    `;
+
+    renderTimerStatusBar({
+      containerId: 'timer-status-bar-container',
+      formattedTime: formatTime(secondsElapsed),
+      showTimer,
+      showSoundToggle,
+      isSoundEnabled,
+      showSettingsButton,
+      onToggleSound: () => {
+        isSoundEnabled = !isSoundEnabled;
+        localStorage.setItem('rkai_sound_enabled', isSoundEnabled);
+        if (!isSoundEnabled) {
+          stopErrorSpeech();
+        }
+        renderTrainer();
+      },
+      onOpenSettings: () => {
+        clearPendingAdvance();
+        stopErrorSpeech();
+        openSettingsModal({
+          user: currentUser,
+          currentLevel,
+          onBeforeOpen: () => syncUserProgressToCloud(true),
+          onToggleEnglishSpeech: (enabled) => {
+            isEnglishPhraseSpeechActive = Boolean(enabled);
+          }
+        });
+      }
+    });
+
+    renderCategoryFilters({
+      containerId: 'category-filters-container',
+      currentLevel,
+      activeCategories,
+      isTestMode,
+      onToggleCategory: handleToggleCategory
+    });
+
+    if (!isEnglishToRussian) {
+      const inputEl = document.getElementById('answer-display');
+      let refreshShift = () => {};
+
+      if (inputEl) {
+        applyCustomKeyboardInputGuards(inputEl);
+
+        if (!isAdvancingAfterSpeech) {
+          setCustomInputValueWithCaret(inputEl, currentInput, currentInput.length);
+          preserveInputFocusAndCaret(inputEl, currentInput.length);
+        }
+
+        const handleCursorMove = () => {
+          if (!isAdvancingAfterSpeech) {
+            currentInput = inputEl.value;
+            refreshShift();
+          }
+        };
+
+        inputEl.addEventListener('click', (e) => {
+          e.preventDefault();
+          if (!isAdvancingAfterSpeech) {
+            const caret = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+            setCustomInputValueWithCaret(inputEl, inputEl.value, caret);
+            preserveInputFocusAndCaret(inputEl, caret);
+            handleCursorMove();
+          }
+        });
+
+        inputEl.addEventListener('touchend', () => {
+          requestAnimationFrame(handleCursorMove);
+        });
+
+        inputEl.addEventListener('keydown', (e) => {
+          if (e.key !== 'Tab' && e.key !== 'Enter') {
+            e.preventDefault();
+          }
+        });
+      }
+
+      const kbApi = setupKeyboard({
+        level: currentLevel,
+        getInputState: () => {
+          if (!inputEl) {
+            return { value: currentInput, selectionStart: currentInput.length, selectionEnd: currentInput.length };
+          }
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          return {
+            value: inputEl.value,
+            selectionStart: start,
+            selectionEnd: end
+          };
+        },
+        onInput: (char) => {
+          if (isAdvancingAfterSpeech || !inputEl) return;
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          const val = inputEl.value;
+
+          if (val.length < MAX_INPUT_LENGTH) {
+            const nextVal = val.substring(0, start) + char + val.substring(end);
+            const nextCaret = start + 1;
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+            preserveInputFocusAndCaret(inputEl, nextCaret);
+          }
+        },
+        onBackspace: () => {
+          if (isAdvancingAfterSpeech || !inputEl) return;
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          const val = inputEl.value;
+
+          if (start !== end) {
+            const nextVal = val.substring(0, start) + val.substring(end);
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, start);
+            preserveInputFocusAndCaret(inputEl, start);
+          } else if (start > 0) {
+            const nextVal = val.substring(0, start - 1) + val.substring(start);
+            const nextCaret = start - 1;
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+            preserveInputFocusAndCaret(inputEl, nextCaret);
+          } else {
+            currentInput = val;
+            setCustomInputValueWithCaret(inputEl, val, 0);
+            preserveInputFocusAndCaret(inputEl, 0);
+          }
+        },
+        onSpace: () => {
+          if (isAdvancingAfterSpeech || !inputEl) return;
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          const val = inputEl.value;
+
+          if (val.length < MAX_INPUT_LENGTH) {
+            const nextVal = val.substring(0, start) + " " + val.substring(end);
+            const nextCaret = start + 1;
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+            preserveInputFocusAndCaret(inputEl, nextCaret);
+          }
+        },
+        onOk: async () => {
+          if (isAdvancingAfterSpeech) return;
+          if (inputEl) currentInput = inputEl.value;
+          const normalizedInput = normalizeTranslationInput(currentInput);
+
+          if (!normalizedInput) {
+            lastFeedback = "Сначала введите перевод";
+            lastFeedbackColor = "#eab308";
+            renderTrainer();
+            return;
+          }
+
+          const checkResult = evaluateTranslationAnswer(normalizedInput, currentTask.en);
+          await handleAnswerResult(
+            checkResult.isCorrect,
+            checkResult.isCorrect ? normalizedInput : "",
+            checkResult.hint
+          );
+        }
+      });
+
+      if (kbApi && typeof kbApi.refreshShiftState === 'function') {
+        refreshShift = kbApi.refreshShiftState;
+        refreshShift();
+      }
+    } else {
+      setupOptions();
+    }
+
+    setupModals({ currentLevel });
+    if (!isTestMode) startTimer();
+
+    const applySoftUpdateBtn = document.getElementById('apply-soft-update-btn');
+    if (applySoftUpdateBtn) {
+      applySoftUpdateBtn.onclick = async () => {
+        const versionToApply = availableUpdateVersion;
+        availableUpdateVersion = null;
+        clearPendingAdvance();
+        stopErrorSpeech();
+        renderTrainer();
+        resetViewportPosition();
+        await syncUserProgressToCloud(true);
+        await applyPendingAppUpdate(versionToApply);
+      };
+    }
+
+    const shareTopBtn = document.getElementById('share-top-btn');
+    if (shareTopBtn) {
+      shareTopBtn.onclick = () => {
+        shareProjectContent({
+          title: "Pareto English — самый эффективный тренажёр английского",
+          text: buildProjectShareText(),
+          url: SHARE_APP_URL
+        });
+      };
+    }
+
+    const startTestBtn = document.getElementById('start-test-btn');
+    if (startTestBtn) {
+      startTestBtn.onclick = () => {
+        const testMins = Math.floor(gameConfig.testTimeSeconds / 60);
+        const testSecs = gameConfig.testTimeSeconds % 60;
+        const timeStr = `${testMins > 0 ? testMins + ' мин. ' : ''}${testSecs > 0 ? testSecs + ' сек.' : ''}`;
+
+        if (confirm(`Вы переходите в режим тестирования на уровень ${currentLevel + 1}. Вам нужно ответить на ${gameConfig.testQuestionCount} вопросов за ${timeStr} (по схеме 7 рус-анг / 3 англ-рус). Начать?`)) {
+          startTestMode();
+        }
+      };
+    }
+
+    const installBtn = document.getElementById('install-pwa-btn');
+    if (installBtn) {
+      installBtn.onclick = async () => {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        if (outcome === 'accepted') {
+          console.log('Пользователь установил PWA');
+        }
+        deferredPrompt = null;
+        renderTrainer();
+      };
+    }
+
+    const adminBtn = document.getElementById('admin-panel-btn');
+    if (adminBtn) {
+      adminBtn.onclick = () => openAdminPanel();
+    }
+
+    const loginTriggerBtn = document.getElementById('login-trigger-btn');
+    if (loginTriggerBtn) {
+      loginTriggerBtn.onclick = async () => {
+        try {
+          await signInWithPopup(auth, googleProvider);
+        } catch (error) {
+          alert("Ошибка входа: " + error.message);
+        }
+      };
+    }
+
+    const logoutBtn = document.getElementById('logout-btn');
+    if (logoutBtn) {
+      logoutBtn.onclick = async () => {
+        await syncUserProgressToCloud(true);
+        if (userUnsubscribe) {
+          userUnsubscribe();
+          userUnsubscribe = null;
+        }
+        resetAllLevelsAndCountersForLogout();
+        renderTrainer();
+        try {
+          await signOut(auth);
+        } catch (error) {
+          alert("Ошибка выхода: " + error.message);
+        }
+      };
+    }
+
+    maybeShowStartupPresentation();
+  }
+
+  function setupOptions() {
+    const optionButtons = document.querySelectorAll('.option-btn');
+    optionButtons.forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (isAdvancingAfterSpeech) return;
+        const isCorrect = btn.textContent.trim() === currentTask.correct;
+        await handleAnswerResult(isCorrect);
+      });
+    });
+  }
+});
+=== FILE: ./src/utils/answerChecker.js ===
+// src/utils/answerChecker.js
+
+const IRREGULAR_CONTRACTIONS_TO_FULL = [
+  { pattern: /\bwon't\b/g, replacement: 'will not' },
+  { pattern: /\bcan't\b/g, replacement: 'cannot' },
+  { pattern: /\bcan not\b/g, replacement: 'cannot' },
+  { pattern: /\bshan't\b/g, replacement: 'shall not' },
+  { pattern: /\blet's\b/g, replacement: 'let us' }
+];
+
+const REGULAR_CONTRACTION_RULES = [
+  // Отрицательные стяжения вида don't / doesn't / didn't / isn't / aren't / wasn't / weren't / haven't / hasn't / hadn't / wouldn't / couldn't / shouldn't / mustn't
+  { pattern: /\b([a-z]+)n't\b/g, replacement: '$1 not' },
+  // Личные местоимения + be / will / have / would
+  { pattern: /\bi'm\b/g, replacement: 'i am' },
+  { pattern: /\b(he|she|it)'s\b/g, replacement: '$1 is' },
+  { pattern: /\b(we|you|they)'re\b/g, replacement: '$1 are' },
+  { pattern: /\b([a-z]+)'ll\b/g, replacement: '$1 will' },
+  { pattern: /\b([a-z]+)'ve\b/g, replacement: '$1 have' },
+  { pattern: /\b([a-z]+)'d\b/g, replacement: '$1 would' }
+];
+
+/**
+ * Убирает лишние пробелы, унифицирует апострофы и убирает случайную точку в конце.
+ */
+export function normalizeTranslationInput(rawText) {
+  return String(rawText ?? '')
+    .replace(/[\u2018\u2019`´]/g, "'")
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/\s*'\s*/g, "'")
+    .replace(/\s*\?\s*/g, '?')
+    .replace(/\.+$/g, '')
+    .trim();
 }
 
 /**
- * Проверяет, открыто ли сейчас конкретное окно (или любое окно, если id не передан).
+ * Приводит английскую фразу к каноническому виду для сравнения:
+ * разворачивает сокращения (don't -> do not, won't -> will not, doesn't -> does not и т.д.)
+ * и нормализует пробелы и регистр.
  */
-export function isOverlayOpen(id) {
-  if (!id) return overlayStack.length > 0;
-  return overlayStack.some(item => item.id === id);
+export function canonicalizeEnglishPhrase(rawText) {
+  let normalized = normalizeTranslationInput(rawText).toLowerCase();
+
+  for (const rule of IRREGULAR_CONTRACTIONS_TO_FULL) {
+    normalized = normalized.replace(rule.pattern, rule.replacement);
+  }
+
+  for (const rule of REGULAR_CONTRACTION_RULES) {
+    normalized = normalized.replace(rule.pattern, rule.replacement);
+  }
+
+  return normalized.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Проверяет, что если в эталонном ответе есть местоимение "I",
+ * то в вводе пользователя все отдельные токены "i" написаны с заглавной буквы "I".
+ */
+export function hasValidPronounCapitalization(userInput, expectedAnswer) {
+  const normalizedUser = normalizeTranslationInput(userInput);
+  const normalizedExpected = normalizeTranslationInput(expectedAnswer);
+
+  const expectedHasPronounI = /\bI\b/.test(normalizedExpected);
+  if (!expectedHasPronounI) {
+    return true;
+  }
+
+  // Ищем все отдельные слова i / I в обоих регистрах (флаг 'gi')
+  const userPronounMatches = normalizedUser.match(/\bi\b/gi) || [];
+  if (userPronounMatches.length === 0) {
+    return false;
+  }
+
+  return userPronounMatches.every((token) => token === 'I');
+}
+
+/**
+ * Полная проверка ответа пользователя с возвратом результата и опциональной подсказки.
+ */
+export function evaluateTranslationAnswer(userInput, expectedAnswer) {
+  const normalizedUser = normalizeTranslationInput(userInput);
+  const normalizedExpected = normalizeTranslationInput(expectedAnswer);
+
+  if (!normalizedUser || !normalizedExpected) {
+    return { isCorrect: false, hint: '' };
+  }
+
+  const canonicalUser = canonicalizeEnglishPhrase(normalizedUser);
+  const canonicalExpected = canonicalizeEnglishPhrase(normalizedExpected);
+
+  if (canonicalUser !== canonicalExpected) {
+    return { isCorrect: false, hint: '' };
+  }
+
+  if (!hasValidPronounCapitalization(normalizedUser, normalizedExpected)) {
+    return {
+      isCorrect: false,
+      hint: 'Местоимение «I» в английском всегда пишется с большой буквы'
+    };
+  }
+
+  return { isCorrect: true, hint: '' };
+}
+
+/**
+ * Булева обёртка для обратной совместимости.
+ */
+export function isTranslationAnswerCorrect(userInput, expectedAnswer) {
+  return evaluateTranslationAnswer(userInput, expectedAnswer).isCorrect;
+}
+=== FILE: ./src/components/timerStatusBar.js ===
+// src/components/timerStatusBar.js
+
+export function renderTimerStatusBar({
+  containerId,
+  formattedTime,
+  showTimer,
+  showSoundToggle,
+  isSoundEnabled,
+  showSettingsButton,
+  onToggleSound,
+  onOpenSettings
+}) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  container.innerHTML = `
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--ui-gap); gap: 8px;">
+      <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 14px; font-size: 14px; font-weight: 600; cursor: pointer;">Слова</button>
+
+      <div style="display: flex; align-items: center; justify-content: center; gap: 10px;">
+        <button
+          type="button"
+          id="sound-toggle-btn"
+          style="
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-size: 16px;
+            padding: 2px;
+            line-height: 1;
+            visibility: ${showSoundToggle ? 'visible' : 'hidden'};
+          "
+          title="Вкл/Выкл звук"
+          aria-label="Вкл/Выкл звук"
+        >
+          ${isSoundEnabled ? '🔊' : '🔇'}
+        </button>
+
+        <div
+          id="timer-display"
+          style="
+            font-size: 14px;
+            font-weight: bold;
+            min-width: 42px;
+            text-align: center;
+            visibility: ${showTimer ? 'visible' : 'hidden'};
+          "
+        >
+          ${formattedTime}
+        </div>
+
+        <button
+          type="button"
+          id="settings-btn"
+          style="
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-size: 16px;
+            padding: 2px;
+            line-height: 1;
+            visibility: ${showSettingsButton ? 'visible' : 'hidden'};
+          "
+          title="Настройки"
+          aria-label="Настройки"
+        >
+          ⚙️
+        </button>
+      </div>
+
+      <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 14px; font-size: 14px; font-weight: 600; cursor: pointer;">Правила</button>
+    </div>
+  `;
+
+  const soundBtn = container.querySelector('#sound-toggle-btn');
+  if (soundBtn && typeof onToggleSound === 'function') {
+    soundBtn.onclick = onToggleSound;
+  }
+
+  const settingsBtn = container.querySelector('#settings-btn');
+  if (settingsBtn && typeof onOpenSettings === 'function') {
+    settingsBtn.onclick = onOpenSettings;
+  }
+}
+=== FILE: ./src/style.css ===
+:root {
+  --text: #6b6375;
+  --text-h: #08060d;
+  --bg: #fff;
+  --border: #e5e4e7;
+  --code-bg: #f4f3ec;
+  --accent: #aa3bff;
+  --accent-bg: rgba(170, 59, 255, 0.1);
+  --accent-border: rgba(170, 59, 255, 0.5);
+  --social-bg: rgba(244, 243, 236, 0.5);
+  --shadow:
+    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+
+  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
+
+  font: 18px/145% var(--sans);
+  letter-spacing: 0.18px;
+  color-scheme: light dark;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  @media (max-width: 1024px) {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #9ca3af;
+    --text-h: #f3f4f6;
+    --bg: #16171d;
+    --border: #2e303a;
+    --code-bg: #1f2028;
+    --accent: #c084fc;
+    --accent-bg: rgba(192, 132, 252, 0.15);
+    --accent-border: rgba(192, 132, 252, 0.5);
+    --social-bg: rgba(47, 48, 58, 0.5);
+    --shadow:
+      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+  }
+
+  #social .button-icon {
+    filter: invert(1) brightness(2);
+  }
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2 {
+  font-family: var(--heading);
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+h1 {
+  font-size: 56px;
+  letter-spacing: -1.68px;
+  margin: 32px 0;
+  @media (max-width: 1024px) {
+    font-size: 36px;
+    margin: 20px 0;
+  }
+}
+h2 {
+  font-size: 24px;
+  line-height: 118%;
+  letter-spacing: -0.24px;
+  margin: 0 0 8px;
+  @media (max-width: 1024px) {
+    font-size: 20px;
+  }
+}
+p {
+  margin: 0;
+}
+
+code,
+.counter {
+  font-family: var(--mono);
+  display: inline-flex;
+  border-radius: 4px;
+  color: var(--text-h);
+}
+
+code {
+  font-size: 15px;
+  line-height: 135%;
+  padding: 4px 8px;
+  background: var(--code-bg);
+}
+
+.counter {
+  font-size: 16px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 2px solid transparent;
+  transition: border-color 0.3s;
+  margin-bottom: 24px;
+
+  &:hover {
+    border-color: var(--accent-border);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.hero {
+  position: relative;
+
+  .base,
+  .framework,
+  .vite {
+    inset-inline: 0;
+    margin: 0 auto;
+  }
+
+  .base {
+    width: 170px;
+    position: relative;
+    z-index: 0;
+  }
+
+  .framework,
+  .vite {
+    position: absolute;
+  }
+
+  .framework {
+    z-index: 1;
+    top: 34px;
+    height: 28px;
+    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
+      scale(1.4);
+  }
+
+  .vite {
+    z-index: 0;
+    top: 107px;
+    height: 26px;
+    width: auto;
+    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
+      scale(0.8);
+  }
+}
+
+#app {
+  width: 1126px;
+  max-width: 100%;
+  margin: 0 auto;
+  text-align: center;
+  border-inline: 1px solid var(--border);
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+#center {
+  display: flex;
+  flex-direction: column;
+  gap: 25px;
+  place-content: center;
+  place-items: center;
+  flex-grow: 1;
+
+  @media (max-width: 1024px) {
+    padding: 32px 20px 24px;
+    gap: 18px;
+  }
+}
+
+#next-steps {
+  display: flex;
+  border-top: 1px solid var(--border);
+  text-align: left;
+
+  & > div {
+    flex: 1 1 0;
+    padding: 32px;
+    @media (max-width: 1024px) {
+      padding: 24px 20px;
+    }
+  }
+
+  .icon {
+    margin-bottom: 16px;
+    width: 22px;
+    height: 22px;
+  }
+
+  @media (max-width: 1024px) {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+#docs {
+  border-right: 1px solid var(--border);
+
+  @media (max-width: 1024px) {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+#next-steps ul {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  gap: 8px;
+  margin: 32px 0 0;
+
+  .logo {
+    height: 18px;
+  }
+
+  a {
+    color: var(--text-h);
+    font-size: 16px;
+    border-radius: 6px;
+    background: var(--social-bg);
+    display: flex;
+    padding: 6px 12px;
+    align-items: center;
+    gap: 8px;
+    text-decoration: none;
+    transition: box-shadow 0.3s;
+
+    &:hover {
+      box-shadow: var(--shadow);
+    }
+    .button-icon {
+      height: 18px;
+      width: 18px;
+    }
+  }
+
+  @media (max-width: 1024px) {
+    margin-top: 20px;
+    flex-wrap: wrap;
+    justify-content: center;
+
+    li {
+      flex: 1 1 calc(50% - 8px);
+    }
+
+    a {
+      width: 100%;
+      justify-content: center;
+      box-sizing: border-box;
+    }
+  }
+}
+
+#spacer {
+  height: 88px;
+  border-top: 1px solid var(--border);
+  @media (max-width: 1024px) {
+    height: 48px;
+  }
+}
+
+.ticks {
+  position: relative;
+  width: 100%;
+
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    top: -4.5px;
+    border: 5px solid transparent;
+  }
+
+  &::before {
+    left: 0;
+    border-left-color: var(--border);
+  }
+  &::after {
+    right: 0;
+    border-right-color: var(--border);
+  }
 }

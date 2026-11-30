@@ -1701,6 +1701,7 @@ function renderSettingsMenu(user) {
   const enSpeechEnabled = isEnglishPhraseSpeechEnabled();
         <button type="button" id="st-close-btn" class="st-btn-icon">✕ Закрыть</button>
             <input type="checkbox" id="st-en-speech-toggle" ${enSpeechEnabled ? 'checked' : ''} />
+        <button type="button" id="st-open-how-to-learn-btn" class="st-menu-item">
         <button type="button" id="st-open-teachers-btn" class="st-menu-item">
         <button type="button" id="st-open-about-btn" class="st-menu-item">
         <button type="button" id="st-open-stats-btn" class="st-menu-item">
@@ -1872,6 +1873,29 @@ export function renderCategoryFilters({
         const isActive = activeCategories.includes(btn.id);
             class="cat-filter-btn" 
       const cat = btn.getAttribute('data-cat');
+=== ./src/components/howToLearnModal.js ===
+const HOW_TO_LEARN_MODAL_ID = 'how-to-learn-modal';
+const HOW_TO_LEARN_STYLE_ID = 'how-to-learn-modal-styles';
+const HOW_TO_LEARN_OVERLAY_KEY = 'how-to-learn-modal';
+export const HOW_TO_LEARN_SECTION_TITLE = 'Как обучаться?';
+export const HOW_TO_LEARN_SECTIONS = Object.freeze([
+function escapeHtml(text) {
+function ensureHowToLearnStyles() {
+  const style = document.createElement('style');
+function getHowToLearnModalElement() {
+  let modal = document.getElementById(HOW_TO_LEARN_MODAL_ID);
+function hideHowToLearnModalDom() {
+  const modal = document.getElementById(HOW_TO_LEARN_MODAL_ID);
+export function isHowToLearnModalOpen() {
+  const modal = document.getElementById(HOW_TO_LEARN_MODAL_ID);
+export function closeHowToLearnModal() {
+export function openHowToLearnModal() {
+  const wasAlreadyOpen = isHowToLearnModalOpen();
+  const modal = getHowToLearnModalElement();
+  const sectionsHtml = HOW_TO_LEARN_SECTIONS.map((section) => {
+    const paragraphsHtml = section.paragraphs
+        <button type="button" id="htl-close-btn" class="htl-btn-icon">✕ Закрыть</button>
+  const closeBtn = modal.querySelector('#htl-close-btn');
 === ./src/components/simpleHint.js ===
 const HINT_MODAL_ID = 'simple-hint-modal';
 const HINT_STYLE_ID = 'simple-hint-styles';
