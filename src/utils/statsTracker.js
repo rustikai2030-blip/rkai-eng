@@ -5,6 +5,11 @@ import { db } from "../firebase.js";
 const LOCAL_STATS_PREFIX = 'rkai_daily_stats_';
 const LOCAL_COUNTERS_PREFIX = 'rkai_counters_';
 
+// Накопленные в памяти дельты дневной статистики по ключу `${uid}_${dateKey}`
+const pendingDailyDeltas = new Map();
+// Кэш флага загрузки полной статистики из Firestore в рамках текущей сессии
+const loadedStatsUids = new Set();
+
 export function getScopeKey(user) {
   return user && user.uid ? `user_${user.uid}` : 'guest';
 }
@@ -101,11 +106,59 @@ export function saveLocalCounters(user, { correct = 0, incorrect = 0 }) {
   }
 }
 
+function queueDailyCloudDelta(uid, dateKey, tasksDelta, secondsDelta) {
+  if (!uid) return;
+  const safeTasks = Math.max(0, Number(tasksDelta) || 0);
+  const safeSeconds = Math.max(0, Number(secondsDelta) || 0);
+  if (safeTasks <= 0 && safeSeconds <= 0) return;
+
+  const mapKey = `${uid}::${dateKey}`;
+  const existing = pendingDailyDeltas.get(mapKey) || { uid, dateKey, tasks: 0, seconds: 0 };
+  existing.tasks += safeTasks;
+  existing.seconds += safeSeconds;
+  pendingDailyDeltas.set(mapKey, existing);
+}
+
+/**
+ * Отправляет все накопленные в памяти дельты дневной статистики в Firestore одним пакетом.
+ */
+export async function flushPendingDailyStats(user) {
+  if (!user || !user.uid) return;
+
+  const entriesToFlush = [];
+  pendingDailyDeltas.forEach((item, mapKey) => {
+    if (item.uid === user.uid && (item.tasks > 0 || item.seconds > 0)) {
+      entriesToFlush.push({ mapKey, ...item });
+    }
+  });
+
+  if (entriesToFlush.length === 0) return;
+
+  for (const entry of entriesToFlush) {
+    pendingDailyDeltas.delete(entry.mapKey);
+    try {
+      const dayDocRef = doc(db, "users", user.uid, "dailyStats", entry.dateKey);
+      const payload = {
+        date: entry.dateKey,
+        updatedAt: serverTimestamp()
+      };
+      if (entry.tasks > 0) payload.tasks = increment(entry.tasks);
+      if (entry.seconds > 0) payload.seconds = increment(entry.seconds);
+
+      await setDoc(dayDocRef, payload, { merge: true });
+    } catch (err) {
+      // Возвращаем неотправленную дельту обратно в очередь до следующей попытки
+      queueDailyCloudDelta(user.uid, entry.dateKey, entry.tasks, entry.seconds);
+      console.warn("Не удалось синхронизировать дневную статистику с Firestore:", err.message);
+    }
+  }
+}
+
 /**
  * Единая запись результата ответа:
- * обновляет счётчики правильных/неправильных ответов и дневную статистику выполненных заданий
+ * обновляет локальные счётчики и ставит дневную статистику в пакетную очередь синхронизации
  */
-export async function recordAnswerAttempt({ user, isCorrect, countTowardCompletedTasks = true }) {
+export async function recordAnswerAttempt({ user, isCorrect, countTowardCompletedTasks = true, flushNow = false }) {
   const prev = getLocalCounters(user);
   const nextCounters = isCorrect
     ? { correct: prev.correct + 1, incorrect: prev.incorrect }
@@ -114,16 +167,16 @@ export async function recordAnswerAttempt({ user, isCorrect, countTowardComplete
   saveLocalCounters(user, nextCounters);
 
   if (isCorrect && countTowardCompletedTasks) {
-    await recordDailyProgress({ user, tasksDelta: 1, secondsDelta: 0 });
+    await recordDailyProgress({ user, tasksDelta: 1, secondsDelta: 0, flushNow });
   }
 
   return nextCounters;
 }
 
 /**
- * Записывает прогресс за текущий день (выполненные задания и/или секунды) локально и в Firestore
+ * Записывает прогресс за текущий день локально сразу, а в Firestore — через очередь (или сразу при flushNow = true)
  */
-export async function recordDailyProgress({ user, tasksDelta = 0, secondsDelta = 0 }) {
+export async function recordDailyProgress({ user, tasksDelta = 0, secondsDelta = 0, flushNow = false }) {
   if (tasksDelta <= 0 && secondsDelta <= 0) return;
 
   const dateKey = getLocalDateKey();
@@ -138,27 +191,26 @@ export async function recordDailyProgress({ user, tasksDelta = 0, secondsDelta =
 
   if (!user) return;
 
-  try {
-    const dayDocRef = doc(db, "users", user.uid, "dailyStats", dateKey);
-    const payload = {
-      date: dateKey,
-      updatedAt: serverTimestamp()
-    };
-    if (tasksDelta > 0) payload.tasks = increment(tasksDelta);
-    if (secondsDelta > 0) payload.seconds = increment(secondsDelta);
+  queueDailyCloudDelta(user.uid, dateKey, tasksDelta, secondsDelta);
 
-    await setDoc(dayDocRef, payload, { merge: true });
-  } catch (err) {
-    console.warn("Не удалось синхронизировать дневную статистику с Firestore:", err.message);
+  if (flushNow) {
+    await flushPendingDailyStats(user);
   }
 }
 
 /**
- * Загружает статистику пользователя из Firestore (если авторизован) или из localStorage
+ * Загружает статистику пользователя из Firestore (1 раз за сессию) или из localStorage
  */
-export async function loadFullUserStats(user) {
+export async function loadFullUserStats(user, forceRefresh = false) {
   if (!user) {
     return { ...getLocalDailyStats(null) };
+  }
+
+  // Сначала сбрасываем локальную очередь в облако, чтобы данные были актуальны
+  await flushPendingDailyStats(user);
+
+  if (!forceRefresh && loadedStatsUids.has(user.uid)) {
+    return { ...getLocalDailyStats(user) };
   }
 
   try {
@@ -174,7 +226,18 @@ export async function loadFullUserStats(user) {
       };
     });
 
+    // Подмешиваем возможные ещё не ушедшие локальные дельты, чтобы не потерять прогресс при офлайне
+    const localMap = getLocalDailyStats(user);
+    Object.entries(localMap).forEach(([dateKey, localVal]) => {
+      const cloudVal = cloudMap[dateKey] || { tasks: 0, seconds: 0 };
+      cloudMap[dateKey] = {
+        tasks: Math.max(cloudVal.tasks, Number(localVal?.tasks) || 0),
+        seconds: Math.max(cloudVal.seconds, Number(localVal?.seconds) || 0)
+      };
+    });
+
     saveLocalDailyStats(user, cloudMap);
+    loadedStatsUids.add(user.uid);
     return cloudMap;
   } catch (err) {
     console.warn("Ошибка загрузки статистики из Firestore, используются локальные данные:", err.message);
@@ -195,6 +258,13 @@ export async function resetUserStatsAndCounters(uid) {
   }
 
   if (!uid) return;
+
+  loadedStatsUids.delete(uid);
+  Array.from(pendingDailyDeltas.keys()).forEach((mapKey) => {
+    if (mapKey.startsWith(`${uid}::`)) {
+      pendingDailyDeltas.delete(mapKey);
+    }
+  });
 
   try {
     const statsColRef = collection(db, "users", uid, "dailyStats");

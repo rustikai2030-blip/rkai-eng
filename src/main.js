@@ -17,6 +17,7 @@ import { promptLevelUpShare } from './components/levelUpShareModal.js';
 import {
   recordDailyProgress,
   recordAnswerAttempt,
+  flushPendingDailyStats,
   getLocalCounters,
   saveLocalCounters
 } from './utils/statsTracker.js';
@@ -71,9 +72,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let totalCorrectAnswers = initialCounters.correct;
   let totalIncorrectAnswers = initialCounters.incorrect;
 
-  // Накопленные в текущей сессии ошибки для отправки в Firestore
+  // Накопленные в текущей сессии ошибки и несинхронизированные ответы для пакетной отправки в Firestore
   let pendingCategoryErrors = {};
   let pendingDirectionErrors = { ruEn: 0, enRu: 0 };
+  let unsyncedAnswersCount = 0;
+  const CLOUD_SYNC_BATCH_SIZE = 10;
 
   let sessionIndex = 0;
   let currentLevel = 1;
@@ -197,6 +200,7 @@ document.addEventListener('DOMContentLoaded', () => {
     totalIncorrectAnswers = resetState.totalIncorrectAnswers;
     pendingCategoryErrors = {};
     pendingDirectionErrors = { ruEn: 0, enRu: 0 };
+    unsyncedAnswersCount = 0;
     sessionIndex = resetState.sessionIndex;
     consecutiveErrors = resetState.consecutiveErrors;
     currentInput = resetState.currentInput;
@@ -315,6 +319,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (online) {
       checkAndApplyRemoteVersion(true);
+      syncUserProgressToCloud(true);
     }
   });
 
@@ -352,14 +357,14 @@ document.addEventListener('DOMContentLoaded', () => {
     renderTrainer();
   });
 
-  function flushSessionTime() {
+  function flushSessionTime(flushCloudNow = false) {
     const deltaSeconds = secondsElapsed - lastSyncedSeconds;
     if (deltaSeconds <= 0) return 0;
     lastSyncedSeconds = secondsElapsed;
 
-    recordDailyProgress({ user: currentUser, secondsDelta: deltaSeconds });
+    recordDailyProgress({ user: currentUser, secondsDelta: deltaSeconds, flushNow: flushCloudNow });
 
-    if (currentUser) {
+    if (currentUser && isNetworkOnline()) {
       const userRef = doc(db, "users", currentUser.uid);
       updateDoc(userRef, {
         totalTimeSpent: increment(deltaSeconds),
@@ -372,14 +377,14 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('beforeunload', () => {
     clearPendingAdvance();
     stopErrorSpeech();
-    flushSessionTime();
+    syncUserProgressToCloud(true);
   });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       clearPendingAdvance();
       stopErrorSpeech();
-      flushSessionTime();
+      syncUserProgressToCloud(true);
     } else if (document.visibilityState === 'visible') {
       resetViewportPosition();
       checkAndApplyRemoteVersion(true);
@@ -431,7 +436,11 @@ document.addEventListener('DOMContentLoaded', () => {
     pendingDirectionErrors = { ruEn: 0, enRu: 0 };
   }
 
-  async function syncUserProgressToCloud() {
+  /**
+   * Локально сохраняет прогресс всегда, а в Firestore отправляет пакетами
+   * (раз в CLOUD_SYNC_BATCH_SIZE ответов или немедленно при forceCloud = true).
+   */
+  async function syncUserProgressToCloud(forceCloud = false) {
     updateStyleLevel();
     saveLocalCounters(currentUser, {
       correct: totalCorrectAnswers,
@@ -444,16 +453,33 @@ document.addEventListener('DOMContentLoaded', () => {
       await recordDailyProgress({
         user: currentUser,
         tasksDelta: 0,
-        secondsDelta: deltaSeconds
+        secondsDelta: deltaSeconds,
+        flushNow: false
       });
     }
 
-    if (!currentUser) return;
+    if (!currentUser || !isNetworkOnline()) return;
+
+    const hasPendingData =
+      unsyncedAnswersCount > 0 ||
+      deltaSeconds > 0 ||
+      Object.keys(pendingCategoryErrors).length > 0 ||
+      pendingDirectionErrors.ruEn > 0 ||
+      pendingDirectionErrors.enRu > 0;
+
+    if (!forceCloud && unsyncedAnswersCount < CLOUD_SYNC_BATCH_SIZE) {
+      return;
+    }
+
+    if (!forceCloud && !hasPendingData) {
+      return;
+    }
+
     try {
       const userRef = doc(db, "users", currentUser.uid);
       const errorIncrements = buildErrorIncrementPayload();
 
-      await setDoc(userRef, {
+      const updatePayload = {
         uid: currentUser.uid,
         email: currentUser.email || "anonymous",
         displayName: currentUser.displayName || "",
@@ -461,14 +487,19 @@ document.addEventListener('DOMContentLoaded', () => {
         totalCorrect: totalCorrectAnswers,
         totalIncorrect: totalIncorrectAnswers,
         currentLessonLevel: currentLevel,
-        totalTimeSpent: increment(deltaSeconds > 0 ? deltaSeconds : 0),
-        lastActive: serverTimestamp()
-      }, { merge: true });
+        lastActive: serverTimestamp(),
+        ...errorIncrements
+      };
 
-      if (Object.keys(errorIncrements).length > 0) {
-        await updateDoc(userRef, errorIncrements);
-        clearPendingErrorCounters();
+      if (deltaSeconds > 0) {
+        updatePayload.totalTimeSpent = increment(deltaSeconds);
       }
+
+      await setDoc(userRef, updatePayload, { merge: true });
+      await flushPendingDailyStats(currentUser);
+
+      clearPendingErrorCounters();
+      unsyncedAnswersCount = 0;
     } catch (error) {
       console.error("Ошибка сохранения данных:", error);
     }
@@ -502,8 +533,10 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       } else {
         const data = docSnap.data();
-        totalCorrectAnswers = Number(data.totalCorrect) || 0;
-        totalIncorrectAnswers = Number(data.totalIncorrect) || 0;
+        const localCounters = getLocalCounters(user);
+        // Берём максимум между облаком и локальным кэшем, чтобы не потерять офлайн-прогресс
+        totalCorrectAnswers = Math.max(Number(data.totalCorrect) || 0, localCounters.correct);
+        totalIncorrectAnswers = Math.max(Number(data.totalIncorrect) || 0, localCounters.incorrect);
         saveLocalCounters(user, {
           correct: totalCorrectAnswers,
           incorrect: totalIncorrectAnswers
@@ -631,7 +664,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const unlockedLevel = currentLevel + 1;
       currentLevel = unlockedLevel;
       syncCategoriesWithLevel(currentLevel);
-      await syncUserProgressToCloud();
+      await syncUserProgressToCloud(true);
 
       pickNewTask();
       renderTrainer();
@@ -652,6 +685,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    await syncUserProgressToCloud(true);
     alert(`Время вышло или недостаточно правильных ответов (${earnedCorrect}/${totalQ}, нужно >= ${requiredCorrect}). Вы остаетесь на текущем уровне, тренируйтесь дальше!`);
     resetTaskPools();
     pickNewTask();
@@ -662,6 +696,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isAdvancingAfterSpeech) return;
 
     const elementLevel = calculateElementLevel(totalCorrectAnswers);
+    unsyncedAnswersCount++;
 
     if (isTestMode) {
       testQuestionsAnswered++;
@@ -672,11 +707,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const updatedCounters = await recordAnswerAttempt({
           user: currentUser,
           isCorrect: true,
-          countTowardCompletedTasks: true
+          countTowardCompletedTasks: true,
+          flushNow: false
         });
         totalCorrectAnswers = updatedCounters.correct;
         totalIncorrectAnswers = updatedCounters.incorrect;
-        await syncUserProgressToCloud();
+        await syncUserProgressToCloud(false);
         if (elementLevel >= 5) playSound('success');
       } else {
         sessionIncorrectAnswers++;
@@ -684,11 +720,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const updatedCounters = await recordAnswerAttempt({
           user: currentUser,
           isCorrect: false,
-          countTowardCompletedTasks: false
+          countTowardCompletedTasks: false,
+          flushNow: false
         });
         totalCorrectAnswers = updatedCounters.correct;
         totalIncorrectAnswers = updatedCounters.incorrect;
-        await syncUserProgressToCloud();
+        await syncUserProgressToCloud(false);
         if (elementLevel >= 5) playSound('error');
       }
 
@@ -721,7 +758,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const updatedCounters = await recordAnswerAttempt({
       user: currentUser,
       isCorrect,
-      countTowardCompletedTasks: isCorrect
+      countTowardCompletedTasks: isCorrect,
+      flushNow: false
     });
     totalCorrectAnswers = updatedCounters.correct;
     totalIncorrectAnswers = updatedCounters.incorrect;
@@ -751,7 +789,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
 
-        await syncUserProgressToCloud();
+        await syncUserProgressToCloud(false);
 
         speakCorrectAnswerAndWait(spokenEnglishText, () => {
           isAdvancingAfterSpeech = false;
@@ -781,14 +819,14 @@ document.addEventListener('DOMContentLoaded', () => {
           renderTrainer();
         }, 300);
 
-        await syncUserProgressToCloud();
+        await syncUserProgressToCloud(false);
         return;
       }
 
       sessionIndex++;
       currentInput = "";
       pickNewTask();
-      await syncUserProgressToCloud();
+      await syncUserProgressToCloud(false);
       renderTrainer();
     } else {
       consecutiveErrors++;
@@ -817,7 +855,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
 
-      await syncUserProgressToCloud();
+      await syncUserProgressToCloud(false);
       renderTrainer();
     }
   }
@@ -974,7 +1012,7 @@ document.addEventListener('DOMContentLoaded', () => {
         openSettingsModal({
           user: currentUser,
           currentLevel,
-          onBeforeOpen: () => flushSessionTime(),
+          onBeforeOpen: () => syncUserProgressToCloud(true),
           onToggleEnglishSpeech: (enabled) => {
             isEnglishPhraseSpeechActive = Boolean(enabled);
           }
@@ -1136,8 +1174,7 @@ document.addEventListener('DOMContentLoaded', () => {
         stopErrorSpeech();
         renderTrainer();
         resetViewportPosition();
-        flushSessionTime();
-        await syncUserProgressToCloud();
+        await syncUserProgressToCloud(true);
         await applyPendingAppUpdate(versionToApply);
       };
     }
@@ -1199,7 +1236,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const logoutBtn = document.getElementById('logout-btn');
     if (logoutBtn) {
       logoutBtn.onclick = async () => {
-        flushSessionTime();
+        await syncUserProgressToCloud(true);
         if (userUnsubscribe) {
           userUnsubscribe();
           userUnsubscribe = null;
