@@ -300,10 +300,27 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    window.addEventListener('load', async () => {
+      try {
+        const reg = await navigator.serviceWorker.register('/sw.js');
+        await reg.update();
+      } catch (_) {}
+    });
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'SW_UPDATED') {
+        checkAndApplyRemoteVersion(true);
+      }
     });
   }
+
+  // Защита от зависания на битом чанке после свежего деплоя
+  window.addEventListener('error', (event) => {
+    const isAssetError = event?.target && (event.target.tagName === 'SCRIPT' || event.target.tagName === 'LINK');
+    if (isAssetError) {
+      checkAndApplyRemoteVersion(true);
+    }
+  }, true);
 
   subscribeNetworkStatus((online) => {
     if (isOnline === online) return;
@@ -380,13 +397,19 @@ document.addEventListener('DOMContentLoaded', () => {
     syncUserProgressToCloud(true);
   });
 
-  document.addEventListener('visibilitychange', () => {
+  document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'hidden') {
       clearPendingAdvance();
       stopErrorSpeech();
       syncUserProgressToCloud(true);
     } else if (document.visibilityState === 'visible') {
       resetViewportPosition();
+      if ('serviceWorker' in navigator) {
+        try {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.update()));
+        } catch (_) {}
+      }
       checkAndApplyRemoteVersion(true);
     }
   });

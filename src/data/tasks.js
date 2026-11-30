@@ -79,12 +79,12 @@ function getNextTaskFromPool(poolType, sourcePool) {
       shuffledRuEnPool = shuffleArray(sourcePool);
     }
     return shuffledRuEnPool.pop();
-  } else {
-    if (shuffledEnRuPool.length === 0) {
-      shuffledEnRuPool = shuffleArray(sourcePool);
-    }
-    return shuffledEnRuPool.pop();
   }
+
+  if (shuffledEnRuPool.length === 0) {
+    shuffledEnRuPool = shuffleArray(sourcePool);
+  }
+  return shuffledEnRuPool.pop();
 }
 
 export function getCyclicTask(sessionIndex, levelTasks, activeCategories = null) {

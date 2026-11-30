@@ -1539,7 +1539,7 @@
       "type": "image/png",
       "purpose": "maskable"
 === ./public/sw.js ===
-const CACHE_VERSION = 6;
+const CACHE_VERSION = 7;
 const CACHE_NAME = `eng-rkai-cache-v${CACHE_VERSION}`;
 const CORE_ASSETS = [
 function isCacheableResponse(response) {
@@ -1553,8 +1553,7 @@ async function putInCache(request, response) {
           const cachedIndex = await caches.match("/index.html");
           const cachedRoot = await caches.match("/");
       const cachedResponse = await caches.match(request);
-      const networkPromise = fetch(request)
-      const freshResponse = await networkPromise;
+        const networkResponse = await fetch(request);
 === ./src/data/levels/level5.js ===
 export const level5KeyboardRows = [
 export const level5Words = [
@@ -2070,6 +2069,8 @@ export function calculateElementLevel(totalCorrect) {
   let totalIncorrectAnswers = initialCounters.incorrect;
   let pendingCategoryErrors = {};
   let pendingDirectionErrors = { ruEn: 0, enRu: 0 };
+  let unsyncedAnswersCount = 0;
+  const CLOUD_SYNC_BATCH_SIZE = 10;
   let sessionIndex = 0;
   let currentLevel = 1;
   let activeCategories = ['statement'];
@@ -2128,7 +2129,7 @@ export function calculateElementLevel(totalCorrect) {
     const savedCaret = prevInput ? prevInput.selectionStart : null;
         const nextInput = document.getElementById('answer-display');
     const nextInput = document.getElementById('answer-display');
-  function flushSessionTime() {
+  function flushSessionTime(flushCloudNow = false) {
     const deltaSeconds = secondsElapsed - lastSyncedSeconds;
       const userRef = doc(db, "users", currentUser.uid);
   function updateStyleLevel() {
@@ -2142,15 +2143,18 @@ export function calculateElementLevel(totalCorrect) {
   function buildErrorIncrementPayload() {
     const payload = {};
   function clearPendingErrorCounters() {
-  async function syncUserProgressToCloud() {
+  async function syncUserProgressToCloud(forceCloud = false) {
     const deltaSeconds = secondsElapsed - lastSyncedSeconds;
+    const hasPendingData =
       const userRef = doc(db, "users", currentUser.uid);
       const errorIncrements = buildErrorIncrementPayload();
+      const updatePayload = {
   async function initUserProfile(user) {
       const userRef = doc(db, "users", user.uid);
       const docSnap = await getDoc(userRef);
         const localCounters = getLocalCounters(user);
         const data = docSnap.data();
+        const localCounters = getLocalCounters(user);
         const extraFields = {
       const userRef = doc(db, "users", user.uid);
           const data = docSnap.data();
@@ -2365,6 +2369,8 @@ export function stopErrorSpeech() {
 === ./src/utils/statsTracker.js ===
 const LOCAL_STATS_PREFIX = 'rkai_daily_stats_';
 const LOCAL_COUNTERS_PREFIX = 'rkai_counters_';
+const pendingDailyDeltas = new Map();
+const loadedStatsUids = new Set();
 export function getScopeKey(user) {
 function getLocalCountersKey(user) {
 function getLocalStatsKey(user) {
@@ -2386,17 +2392,25 @@ export function getLocalCounters(user) {
     const parsed = JSON.parse(raw);
 export function saveLocalCounters(user, { correct = 0, incorrect = 0 }) {
     const normalized = {
+function queueDailyCloudDelta(uid, dateKey, tasksDelta, secondsDelta) {
+  const safeTasks = Math.max(0, Number(tasksDelta) || 0);
+  const safeSeconds = Math.max(0, Number(secondsDelta) || 0);
+  const mapKey = `${uid}::${dateKey}`;
+  const existing = pendingDailyDeltas.get(mapKey) || { uid, dateKey, tasks: 0, seconds: 0 };
+  const entriesToFlush = [];
+      const dayDocRef = doc(db, "users", user.uid, "dailyStats", entry.dateKey);
+      const payload = {
   const prev = getLocalCounters(user);
   const nextCounters = isCorrect
   const dateKey = getLocalDateKey();
   const localStats = getLocalDailyStats(user);
   const currentDay = localStats[dateKey] || { tasks: 0, seconds: 0 };
-    const dayDocRef = doc(db, "users", user.uid, "dailyStats", dateKey);
-    const payload = {
     const statsColRef = collection(db, "users", user.uid, "dailyStats");
     const snapshot = await getDocs(statsColRef);
     const cloudMap = {};
       const data = docSnap.data();
+    const localMap = getLocalDailyStats(user);
+      const cloudVal = cloudMap[dateKey] || { tasks: 0, seconds: 0 };
     const statsColRef = collection(db, "users", uid, "dailyStats");
     const snapshot = await getDocs(statsColRef);
     const deletions = [];
@@ -2508,12 +2522,18 @@ export function subscribeNetworkStatus(callback) {
 const SETTINGS_DOC_PATH = ["settings", "game"];
 const LOCAL_APPLIED_VERSION_KEY = "rkai_applied_app_version";
 const ATTEMPTED_VERSION_GUARD_KEY = "rkai_update_attempted_ver";
+const VERSION_CHECK_CACHE_KEY = "rkai_last_remote_ver_check";
+const VERSION_CHECK_TTL_MS = 30000;
 let pendingUpdateVersion = null;
 let isApplyingUpdate = false;
 let unsubscribeVersionListener = null;
 const updateListeners = new Set();
 function normalizeVersion(val, fallback = 1) {
   const num = Number(val);
+function readCachedRemoteVersion() {
+    const raw = sessionStorage.getItem(VERSION_CHECK_CACHE_KEY);
+    const parsed = JSON.parse(raw);
+function writeCachedRemoteVersion(ver) {
 export function getLocalAppliedVersion() {
   const raw = localStorage.getItem(LOCAL_APPLIED_VERSION_KEY);
 export function setLocalAppliedVersion(version) {
@@ -2525,10 +2545,11 @@ function registerAvailableVersion(remoteVersion) {
   const safeRemote = normalizeVersion(remoteVersion, 0);
   const localVersion = getLocalAppliedVersion();
   const attemptedInSession = normalizeVersion(
+    const cachedVer = readCachedRemoteVersion();
     const ref = doc(db, ...SETTINGS_DOC_PATH);
     const snap = await getDoc(ref);
       const ver = normalizeVersion(snap.data().appVersion, 0);
-  const currentRemote = await fetchRemoteAppVersion();
+  const currentRemote = await fetchRemoteAppVersion(true);
   const currentLocal = getLocalAppliedVersion();
   const nextVersion = Math.max(currentRemote, currentLocal) + 1;
   const ref = doc(db, ...SETTINGS_DOC_PATH);
@@ -2541,7 +2562,7 @@ async function waitForWorkerActivation(reg, timeoutMs = 1500) {
   const targetVer = normalizeVersion(
       const registrations = await navigator.serviceWorker.getRegistrations();
   const safeVer = normalizeVersion(targetVersion, getLocalAppliedVersion());
-  const remoteVersion = await fetchRemoteAppVersion();
+  const remoteVersion = await fetchRemoteAppVersion(!forceCheck ? false : false);
 export function startRemoteVersionWatcher() {
     const ref = doc(db, ...SETTINGS_DOC_PATH);
       const remoteVersion = normalizeVersion(snap.data().appVersion, 0);
@@ -2587,6 +2608,19 @@ export function setupCounter(element) {
       "target": "eng-site",
       "public": "dist",
       "ignore": [
+      "headers": [
+          "source": "/sw.js",
+          "headers": [
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
+          "source": "/@(index.html|manifest.json)",
+          "headers": [
+              "key": "Cache-Control",
+              "value": "no-cache, must-revalidate"
+          "source": "**/*.@(js|css|woff2|png|jpg|jpeg|webp|svg|ico)",
+          "headers": [
+              "key": "Cache-Control",
+              "value": "public, max-age=31536000, immutable"
       "rewrites": [
           "source": "**",
           "destination": "/index.html"
