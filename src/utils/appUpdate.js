@@ -5,6 +5,8 @@ import { db } from "../firebase.js";
 const SETTINGS_DOC_PATH = ["settings", "game"];
 const LOCAL_APPLIED_VERSION_KEY = "rkai_applied_app_version";
 const ATTEMPTED_VERSION_GUARD_KEY = "rkai_update_attempted_ver";
+const VERSION_CHECK_CACHE_KEY = "rkai_last_remote_ver_check";
+const VERSION_CHECK_TTL_MS = 30000;
 
 let pendingUpdateVersion = null;
 let isApplyingUpdate = false;
@@ -14,6 +16,28 @@ const updateListeners = new Set();
 function normalizeVersion(val, fallback = 1) {
   const num = Number(val);
   return Number.isFinite(num) && num > 0 ? Math.floor(num) : fallback;
+}
+
+function readCachedRemoteVersion() {
+  try {
+    const raw = sessionStorage.getItem(VERSION_CHECK_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.ts !== "number") return null;
+    if (Date.now() - parsed.ts > VERSION_CHECK_TTL_MS) return null;
+    return normalizeVersion(parsed.ver, 0) || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeCachedRemoteVersion(ver) {
+  try {
+    sessionStorage.setItem(
+      VERSION_CHECK_CACHE_KEY,
+      JSON.stringify({ ver: normalizeVersion(ver, 1), ts: Date.now() })
+    );
+  } catch (_) {}
 }
 
 export function getLocalAppliedVersion() {
@@ -51,13 +75,14 @@ function registerAvailableVersion(remoteVersion) {
   const safeRemote = normalizeVersion(remoteVersion, 0);
   if (!safeRemote) return false;
 
+  writeCachedRemoteVersion(safeRemote);
+
   const localVersion = getLocalAppliedVersion();
   const attemptedInSession = normalizeVersion(
     sessionStorage.getItem(ATTEMPTED_VERSION_GUARD_KEY),
     0
   );
 
-  // Если уже пытались обновиться до этой версии в текущей сессии — не триггерим повторно
   if (safeRemote <= localVersion || safeRemote === attemptedInSession) {
     return false;
   }
@@ -69,9 +94,14 @@ function registerAvailableVersion(remoteVersion) {
   return true;
 }
 
-export async function fetchRemoteAppVersion() {
+export async function fetchRemoteAppVersion(forceNetwork = false) {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return getLocalAppliedVersion();
+  }
+
+  if (!forceNetwork) {
+    const cachedVer = readCachedRemoteVersion();
+    if (cachedVer) return cachedVer;
   }
 
   try {
@@ -79,7 +109,10 @@ export async function fetchRemoteAppVersion() {
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const ver = normalizeVersion(snap.data().appVersion, 0);
-      if (ver > 0) return ver;
+      if (ver > 0) {
+        writeCachedRemoteVersion(ver);
+        return ver;
+      }
     }
   } catch (err) {
     console.warn("Не удалось получить версию приложения из Firestore:", err.message);
@@ -91,7 +124,7 @@ export async function fetchRemoteAppVersion() {
  * Админ-действие: повышает версию приложения в Firestore для оповещения клиентов.
  */
 export async function triggerForceAppUpdateForAllUsers() {
-  const currentRemote = await fetchRemoteAppVersion();
+  const currentRemote = await fetchRemoteAppVersion(true);
   const currentLocal = getLocalAppliedVersion();
   const nextVersion = Math.max(currentRemote, currentLocal) + 1;
 
@@ -105,6 +138,7 @@ export async function triggerForceAppUpdateForAllUsers() {
     { merge: true }
   );
 
+  writeCachedRemoteVersion(nextVersion);
   setLocalAppliedVersion(nextVersion);
   pendingUpdateVersion = null;
   notifyUpdateListeners();
@@ -135,9 +169,7 @@ async function waitForWorkerActivation(reg, timeoutMs = 1500) {
 }
 
 /**
- * Мягко активирует новый Service Worker и перезагружает страницу один раз,
- * сохраняя текущий кэш на случай нестабильной мобильной сети.
- * Данные прогресса (localStorage / Firestore) не удаляются.
+ * Мягко активирует новый Service Worker и перезагружает страницу один раз.
  */
 export async function applyPendingAppUpdate(explicitVersion = null) {
   if (isApplyingUpdate) return;
@@ -148,10 +180,10 @@ export async function applyPendingAppUpdate(explicitVersion = null) {
     1
   );
 
-  // Фиксируем версию и одноразовую метку попытки до перезагрузки, чтобы избежать цикла
   setLocalAppliedVersion(targetVer);
   try {
     sessionStorage.setItem(ATTEMPTED_VERSION_GUARD_KEY, String(targetVer));
+    sessionStorage.removeItem(VERSION_CHECK_CACHE_KEY);
   } catch (_) {}
 
   pendingUpdateVersion = null;
@@ -193,7 +225,7 @@ export async function checkAndApplyRemoteVersion(forceCheck = false) {
   if (!forceCheck && document.visibilityState === "hidden") return false;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
 
-  const remoteVersion = await fetchRemoteAppVersion();
+  const remoteVersion = await fetchRemoteAppVersion(!forceCheck ? false : false);
   return registerAvailableVersion(remoteVersion);
 }
 

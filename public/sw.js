@@ -1,5 +1,5 @@
 // public/sw.js
-const CACHE_VERSION = 6;
+const CACHE_VERSION = 7;
 const CACHE_NAME = `eng-rkai-cache-v${CACHE_VERSION}`;
 
 const CORE_ASSETS = [
@@ -72,8 +72,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Навигационные запросы (включая URL с параметрами вроде ?_v=...):
-  // Сначала пробуем сеть, при офлайне возвращаем кэшированный index.html
+  // Навигационные запросы: сеть с актуальным HTML, при офлайне — кэш
   if (request.mode === "navigate" || url.pathname === "/" || url.pathname.endsWith(".html")) {
     event.respondWith(
       (async () => {
@@ -107,35 +106,26 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Статические ассеты (JS, CSS, шрифты, иконки, картинки):
-  // Cache First + фоновое обновление при наличии сети
+  // Статические ассеты: строго Cache First, в сеть идём только при промахе кэша
   event.respondWith(
     (async () => {
       const cachedResponse = await caches.match(request);
-
-      const networkPromise = fetch(request)
-        .then(async (networkResponse) => {
-          if (isCacheableResponse(networkResponse)) {
-            await putInCache(request, networkResponse);
-          }
-          return networkResponse;
-        })
-        .catch(() => null);
-
       if (cachedResponse) {
-        event.waitUntil(networkPromise);
         return cachedResponse;
       }
 
-      const freshResponse = await networkPromise;
-      if (freshResponse) {
-        return freshResponse;
+      try {
+        const networkResponse = await fetch(request);
+        if (isCacheableResponse(networkResponse)) {
+          await putInCache(request, networkResponse);
+        }
+        return networkResponse;
+      } catch (_) {
+        return new Response("", {
+          status: 504,
+          statusText: "Gateway Timeout"
+        });
       }
-
-      return new Response("", {
-        status: 504,
-        statusText: "Gateway Timeout"
-      });
     })()
   );
 });

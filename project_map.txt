@@ -1539,14 +1539,22 @@
       "type": "image/png",
       "purpose": "maskable"
 === ./public/sw.js ===
-const CACHE_VERSION = 5;
+const CACHE_VERSION = 6;
 const CACHE_NAME = `eng-rkai-cache-v${CACHE_VERSION}`;
 const CORE_ASSETS = [
+function isCacheableResponse(response) {
+async function putInCache(request, response) {
+    const cache = await caches.open(CACHE_NAME);
+        const cache = await caches.open(CACHE_NAME);
       const keys = await caches.keys();
   const url = new URL(request.url);
-            const copy = response.clone();
-      const networkFetch = fetch(request)
-            const copy = response.clone();
+          const networkResponse = await fetch(request);
+          const cachedExact = await caches.match(request);
+          const cachedIndex = await caches.match("/index.html");
+          const cachedRoot = await caches.match("/");
+      const cachedResponse = await caches.match(request);
+      const networkPromise = fetch(request)
+      const freshResponse = await networkPromise;
 === ./src/data/levels/level5.js ===
 export const level5KeyboardRows = [
 export const level5Words = [
@@ -2082,6 +2090,7 @@ export function calculateElementLevel(totalCorrect) {
   let deferredPrompt = null;
   let hasShownStartupPresentation = false;
   let availableUpdateVersion = null;
+  let isOnline = isNetworkOnline();
   let isTestMode = false;
   let testQuestionsAnswered = 0;
   let testCorrectCount = 0;
@@ -2110,6 +2119,9 @@ export function calculateElementLevel(totalCorrect) {
     let finished = false;
     const finishOnce = () => {
     const estimatedMs = Math.min(3500, Math.max(1400, spokenText.length * 95 + 600));
+    const prevInput = document.getElementById('answer-display');
+    const savedCaret = prevInput ? prevInput.selectionStart : null;
+    const nextInput = document.getElementById('answer-display');
     const nextVer = ver || null;
     const wasBannerShown = Boolean(availableUpdateVersion);
     const prevInput = document.getElementById('answer-display');
@@ -2188,6 +2200,7 @@ export function calculateElementLevel(totalCorrect) {
     const showSoftUpdateBanner = Boolean(availableUpdateVersion) && !isTestMode;
           <div id="soft-update-banner" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: var(--ui-gap); border-radius: 8px; background: var(--accent-bg); border: 1px solid var(--accent); font-size: 12px;">
             <button type="button" id="apply-soft-update-btn" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; background: var(--accent); color: #fff; border: none; flex-shrink: 0;">Обновить</button>
+              <span id="network-status-badge" title="Нет подключения к интернету. Прогресс сохраняется локально." style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #f59e0b; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); white-space: nowrap;">
               <button id="share-top-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 14px; color: inherit; padding: 2px; line-height: 1;">📤</button>
               <button id="logout-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Выйти</button>
               <button id="login-trigger-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Войти</button>
@@ -2481,6 +2494,16 @@ export function evaluateTranslationAnswer(userInput, expectedAnswer) {
 export function isTranslationAnswerCorrect(userInput, expectedAnswer) {
 === ./src/utils/sessionReset.js ===
 export function buildGuestResetState({ defaultTestSeconds = 120, resetGuestStorage = true } = {}) {
+=== ./src/utils/networkStatus.js ===
+const listeners = new Set();
+let isInitialized = false;
+let currentOnlineState = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
+function notifyListeners() {
+function handleOnline() {
+function handleOffline() {
+function ensureInitialized() {
+export function isNetworkOnline() {
+export function subscribeNetworkStatus(callback) {
 === ./src/utils/appUpdate.js ===
 const SETTINGS_DOC_PATH = ["settings", "game"];
 const LOCAL_APPLIED_VERSION_KEY = "rkai_applied_app_version";
@@ -2517,8 +2540,6 @@ async function waitForWorkerActivation(reg, timeoutMs = 1500) {
     const timer = setTimeout(finish, timeoutMs);
   const targetVer = normalizeVersion(
       const registrations = await navigator.serviceWorker.getRegistrations();
-      const cacheKeys = await caches.keys();
-  const url = new URL(window.location.href);
   const safeVer = normalizeVersion(targetVersion, getLocalAppliedVersion());
   const remoteVersion = await fetchRemoteAppVersion();
 export function startRemoteVersionWatcher() {
