@@ -70,6 +70,10 @@ function registerAvailableVersion(remoteVersion) {
 }
 
 export async function fetchRemoteAppVersion() {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return getLocalAppliedVersion();
+  }
+
   try {
     const ref = doc(db, ...SETTINGS_DOC_PATH);
     const snap = await getDoc(ref);
@@ -131,7 +135,8 @@ async function waitForWorkerActivation(reg, timeoutMs = 1500) {
 }
 
 /**
- * Мягко активирует новый Service Worker, очищает кэши файлов PWA и перезагружает страницу один раз.
+ * Мягко активирует новый Service Worker и перезагружает страницу один раз,
+ * сохраняя текущий кэш на случай нестабильной мобильной сети.
  * Данные прогресса (localStorage / Firestore) не удаляются.
  */
 export async function applyPendingAppUpdate(explicitVersion = null) {
@@ -167,18 +172,7 @@ export async function applyPendingAppUpdate(explicitVersion = null) {
     console.warn("Ошибка обновления Service Worker:", err);
   }
 
-  try {
-    if ("caches" in window) {
-      const cacheKeys = await caches.keys();
-      await Promise.all(cacheKeys.map((key) => caches.delete(key)));
-    }
-  } catch (err) {
-    console.warn("Ошибка очистки Cache Storage:", err);
-  }
-
-  const url = new URL(window.location.href);
-  url.searchParams.set("_v", String(targetVer));
-  window.location.replace(url.toString());
+  window.location.reload();
 }
 
 /**
@@ -197,6 +191,7 @@ export async function performHardPwaRefresh(targetVersion) {
 export async function checkAndApplyRemoteVersion(forceCheck = false) {
   if (isApplyingUpdate) return false;
   if (!forceCheck && document.visibilityState === "hidden") return false;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
 
   const remoteVersion = await fetchRemoteAppVersion();
   return registerAvailableVersion(remoteVersion);

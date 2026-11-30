@@ -1777,7 +1777,7 @@ function filterAndRenderUsers(searchTerm) {
   const term = searchTerm.toLowerCase().trim();
   const filtered = allUsers.filter(u => 
   let html = `<h3 style="font-size: 18px; font-weight: 700; color: #1e293b; margin-bottom: 12px;">Список пользователей (${filtered.length})</h3>`;
-    const regDate = user.lastLogin?.toDate ? user.lastLogin.toDate().toLocaleDateString('ru-RU') : 'Недавно';
+    const m = formatUserMetricsSummary(user);
     const statusText = user.isAdmin ? 'Администратор' : 'Активен';
       const uid = card.getAttribute('data-uid');
 async function openUserProfileView(uid) {
@@ -1790,34 +1790,20 @@ async function openUserProfileView(uid) {
     const docSnap = await getDoc(userDocRef);
     const userData = docSnap.data();
     const isAdmin = !!userData.isAdmin;
+    const m = formatUserMetricsSummary(userData);
+    const catErrorsHtml = m.categoryErrors.length > 0
         <button id="toggle-admin-role-btn" style="background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
         <button id="reset-user-counter-btn" style="background: #f59e0b; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
         <button id="delete-user-data-btn" style="background: #ffffff; color: #ef4444; border: 2px solid #fca5a5; padding: 12px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;">
 async function renderAnalyticsTab() {
   const contentContainer = document.getElementById('admin-tab-content');
-      <canvas id="analytics-chart" style="width: 100%; height: 220px; max-height: 220px;"></canvas>
     const usersSnap = await getDocs(collection(db, "users"));
-    const dauMap = {};
-      const data = docSnap.data();
-        const dStr = data.lastLogin.toDate().toISOString().split('T')[0];
-    const labels = [];
-    const regData = [];
-    const dauData = [];
-      const d = new Date();
-      const mStr = String(d.getMonth() + 1).padStart(2, '0');
-      const dayStr = String(d.getDate()).padStart(2, '0');
-      const isoStr = d.toISOString().split('T')[0];
+    const usersList = [];
+    const summary = computeAdminAnalytics(usersList, 12);
+    const levelsHtml = summary.levelsDistribution.length > 0
+    const errorCatsHtml = summary.topErrorCategories.length > 0
+        <canvas id="analytics-chart" style="width: 100%; height: 210px; display: block;"></canvas>
     const canvas = document.getElementById('analytics-chart');
-      const ctx = canvas.getContext('2d');
-      const w = canvas.width = canvas.parentElement.clientWidth - 30;
-      const h = canvas.height = 200;
-      const stepX = (w - 50) / (labels.length - 1);
-        const x = 45 + idx * stepX;
-        const val = dauData[idx];
-        const y = 94 - val * 35;
-        const x = 45 + idx * stepX;
-        const val = dauData[idx];
-        const y = 94 - val * 35;
 === ./src/components/keyboard.js ===
 function shouldAutoCapitalize(getInputState) {
   const state = getInputState();
@@ -2074,6 +2060,8 @@ export function calculateElementLevel(totalCorrect) {
   const initialCounters = getLocalCounters(null);
   let totalCorrectAnswers = initialCounters.correct;
   let totalIncorrectAnswers = initialCounters.incorrect;
+  let pendingCategoryErrors = {};
+  let pendingDirectionErrors = { ruEn: 0, enRu: 0 };
   let sessionIndex = 0;
   let currentLevel = 1;
   let activeCategories = ['statement'];
@@ -2137,14 +2125,21 @@ export function calculateElementLevel(totalCorrect) {
     const phrases = getWrongPhrases();
     const lvl = Math.min(Math.max(errorsCount, 1), 5);
     const list = phrases[lvl] || phrases[1];
+  function recordCurrentTaskError() {
+    const cat = currentTask?.category || 'unknown';
+  function buildErrorIncrementPayload() {
+    const payload = {};
+  function clearPendingErrorCounters() {
   async function syncUserProgressToCloud() {
     const deltaSeconds = secondsElapsed - lastSyncedSeconds;
       const userRef = doc(db, "users", currentUser.uid);
+      const errorIncrements = buildErrorIncrementPayload();
   async function initUserProfile(user) {
       const userRef = doc(db, "users", user.uid);
       const docSnap = await getDoc(userRef);
         const localCounters = getLocalCounters(user);
         const data = docSnap.data();
+        const extraFields = {
       const userRef = doc(db, "users", user.uid);
           const data = docSnap.data();
           const newAdminStatus = !!data.isAdmin;
@@ -2246,6 +2241,96 @@ export function calculateElementLevel(totalCorrect) {
   function setupOptions() {
     const optionButtons = document.querySelectorAll('.option-btn');
         const isCorrect = btn.textContent.trim() === currentTask.correct;
+=== ./src/utils/adminStats.js ===
+const CATEGORY_LABELS = {
+function extractDate(rawVal) {
+    const d = rawVal.toDate();
+    const d = new Date(rawVal);
+    const d = new Date(rawVal);
+export function formatUserMetricsSummary(userData = {}) {
+  const correct = Math.max(0, Number(userData.totalCorrect) || 0);
+  const incorrect = Math.max(0, Number(userData.totalIncorrect) || 0);
+  const totalAnswers = correct + incorrect;
+  const accuracyPercent = totalAnswers > 0
+  const level = Math.max(1, Number(userData.currentLessonLevel) || 1);
+  const timeFormatted = formatStatsDuration(userData.totalTimeSpent || 0);
+  const byCategoryRaw = userData.errorStats?.byCategory || {};
+  const categoryErrors = Object.entries(byCategoryRaw)
+  const byDirectionRaw = userData.errorStats?.byDirection || {};
+  const ruEnErrors = Math.max(0, Number(byDirectionRaw.ruEn) || 0);
+  const enRuErrors = Math.max(0, Number(byDirectionRaw.enRu) || 0);
+  const regDateObj = extractDate(userData.createdAt);
+  const regDateFormatted = regDateObj ? regDateObj.toLocaleDateString('ru-RU') : '—';
+  const lastActiveObj = extractDate(userData.lastActive) || extractDate(userData.lastLogin);
+  const lastActiveFormatted = lastActiveObj ? lastActiveObj.toLocaleDateString('ru-RU') : '—';
+export function computeAdminAnalytics(usersList = [], daysCount = 12) {
+  const safeUsers = Array.isArray(usersList) ? usersList : [];
+  const totalUsers = safeUsers.length;
+  const now = new Date();
+  const todayKey = getLocalDateKey(now);
+  const sevenDaysAgo = new Date(now);
+  const sevenDaysAgoKey = getLocalDateKey(sevenDaysAgo);
+  let totalCorrect = 0;
+  let totalIncorrect = 0;
+  let totalSeconds = 0;
+  let active7dCount = 0;
+  const dauByDay = {};
+  const regByDay = {};
+  const levelCounts = {};
+  const aggCategoryErrors = {};
+    const correct = Math.max(0, Number(user.totalCorrect) || 0);
+    const incorrect = Math.max(0, Number(user.totalIncorrect) || 0);
+    const seconds = Math.max(0, Number(user.totalTimeSpent) || 0);
+    const level = Math.max(1, Number(user.currentLessonLevel) || 1);
+    const byCategoryRaw = user.errorStats?.byCategory || {};
+      const n = Math.max(0, Number(cnt) || 0);
+    const activityDate = extractDate(user.lastActive) || extractDate(user.lastLogin);
+      const actKey = getLocalDateKey(activityDate);
+    const regDate = extractDate(user.createdAt) || extractDate(user.lastLogin);
+      const regKey = getLocalDateKey(regDate);
+  const totalAnswers = totalCorrect + totalIncorrect;
+  const accuracyPercent = totalAnswers > 0
+  const labels = [];
+  const dauSeries = [];
+  const regSeries = [];
+  const safeDays = Math.max(3, Math.min(60, Number(daysCount) || 12));
+    const d = new Date(now);
+    const mStr = String(d.getMonth() + 1).padStart(2, '0');
+    const dayStr = String(d.getDate()).padStart(2, '0');
+    const key = getLocalDateKey(d);
+  const levelsDistribution = Object.keys(levelCounts)
+  const topErrorCategories = Object.entries(aggCategoryErrors)
+function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
+  const count = values.length;
+  const stepX = count > 1 ? plotWidth / (count - 1) : 0;
+  const getPoint = (idx, val) => {
+    const x = count > 1 ? plotLeft + idx * stepX : plotLeft + plotWidth / 2;
+    const ratio = maxY > 0 ? Math.max(0, Math.min(1, val / maxY)) : 0;
+    const y = plotTop + plotHeight - ratio * plotHeight;
+    const pt = getPoint(idx, val);
+    const pt = getPoint(idx, val);
+export function renderAnalyticsChart(canvas, series = {}) {
+  const ctx = canvas.getContext('2d');
+  const labels = Array.isArray(series.labels) ? series.labels : [];
+  const dauSeries = Array.isArray(series.dauSeries) ? series.dauSeries : [];
+  const regSeries = Array.isArray(series.regSeries) ? series.regSeries : [];
+  const parentWidth = canvas.parentElement ? canvas.parentElement.clientWidth - 24 : 320;
+  const w = canvas.width = Math.max(260, parentWidth);
+  const h = canvas.height = 210;
+  const padLeft = 34;
+  const padRight = 14;
+  const padTop = 16;
+  const padBottom = 34;
+  const plotWidth = Math.max(40, w - padLeft - padRight);
+  const plotHeight = Math.max(40, h - padTop - padBottom);
+  const rawMax = Math.max(0, ...dauSeries, ...regSeries);
+  const gridSteps = 4;
+  const stepUnit = rawMax <= gridSteps ? 1 : Math.ceil(rawMax / gridSteps);
+  const maxY = stepUnit * gridSteps;
+    const val = s * stepUnit;
+    const y = padTop + plotHeight - (val / maxY) * plotHeight;
+    const stepX = labels.length > 1 ? plotWidth / (labels.length - 1) : 0;
+      const x = labels.length > 1 ? padLeft + idx * stepX : padLeft + plotWidth / 2;
 === ./src/utils/speechFeedback.js ===
 const EN_PHRASE_SPEECH_STORAGE_KEY = 'rkai_en_phrase_speech_enabled';
 export function isEnglishPhraseSpeechEnabled() {
