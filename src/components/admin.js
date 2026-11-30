@@ -5,6 +5,11 @@ import { gameConfig, saveGameSettings } from "../config/gameConfig.js";
 import { getWrongPhrases, saveWrongPhrases, initialWrongPhrases } from "../data/wrongPhrases.js";
 import { resetUserStatsAndCounters } from "../utils/statsTracker.js";
 import {
+  computeAdminAnalytics,
+  renderAnalyticsChart,
+  formatUserMetricsSummary
+} from "../utils/adminStats.js";
+import {
   getLocalAppliedVersion,
   triggerForceAppUpdateForAllUsers,
   performHardPwaRefresh
@@ -325,14 +330,17 @@ function filterAndRenderUsers(searchTerm) {
   html += `<div style="display: flex; flex-direction: column; gap: 10px;">`;
 
   filtered.forEach((user) => {
-    const regDate = user.lastLogin?.toDate ? user.lastLogin.toDate().toLocaleDateString('ru-RU') : 'Недавно';
+    const m = formatUserMetricsSummary(user);
     const statusText = user.isAdmin ? 'Администратор' : 'Активен';
 
     html += `
       <div class="user-card-item" data-uid="${user.uid}" style="border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; background: #ffffff; cursor: pointer; transition: all 0.2s ease;">
         <div style="font-weight: 700; font-size: 16px; color: #0f172a; word-break: break-all;">${user.email || 'Без email'}</div>
         <div style="font-size: 12px; color: #94a3b8; margin: 4px 0;">UID: ${user.uid}</div>
-        <div style="font-size: 13px; color: #64748b;">Зарегистрирован: ${regDate} | ${statusText}</div>
+        <div style="font-size: 13px; color: #0284c7; font-weight: 600; margin: 4px 0;">
+          Ур. ${m.level} · Верно: ${m.correct} (${m.accuracyPercent}%) · Время: ${m.timeFormatted}
+        </div>
+        <div style="font-size: 12px; color: #64748b;">Активность: ${m.lastActiveFormatted} | ${statusText}</div>
       </div>
     `;
   });
@@ -392,10 +400,30 @@ async function openUserProfileView(uid) {
 
     const userData = docSnap.data();
     const isAdmin = !!userData.isAdmin;
+    const m = formatUserMetricsSummary(userData);
+
+    const catErrorsHtml = m.categoryErrors.length > 0
+      ? m.categoryErrors.map(c => `<span style="display: inline-block; background: #fee2e2; color: #991b1b; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 600;">${c.label}: ${c.count}</span>`).join(' ')
+      : `<span style="font-size: 12px; color: #64748b;">Нет зафиксированных ошибок по категориям</span>`;
 
     document.getElementById('user-details-card').innerHTML = `
-      <div style="font-size: 16px; font-weight: 600; color: #1e293b; margin-bottom: 15px;">
+      <div style="font-size: 16px; font-weight: 600; color: #1e293b; margin-bottom: 12px;">
         Статус: <span style="color: ${isAdmin ? '#16a34a' : '#475569'};">${isAdmin ? 'Администратор' : 'Обычный пользователь'}</span>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; font-size: 13px; color: #334155;">
+        <div><b>Уровень:</b> ${m.level}</div>
+        <div><b>Точность:</b> ${m.accuracyPercent}%</div>
+        <div><b>Верно:</b> ${m.correct}</div>
+        <div><b>Ошибок:</b> ${m.incorrect}</div>
+        <div><b>Время:</b> ${m.timeFormatted}</div>
+        <div><b>Регистрация:</b> ${m.regDateFormatted}</div>
+      </div>
+
+      <div style="margin-bottom: 16px; padding-top: 10px; border-top: 1px solid #e2e8f0;">
+        <div style="font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 6px;">Ошибки по типам заданий:</div>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">${catErrorsHtml}</div>
+        <div style="font-size: 12px; color: #64748b;">Направления ошибок: Рус→Англ (${m.ruEnErrors}), Англ→Рус (${m.enRuErrors})</div>
       </div>
 
       <div style="display: flex; flex-direction: column; gap: 12px;">
@@ -428,7 +456,13 @@ async function openUserProfileView(uid) {
     document.getElementById('reset-user-counter-btn').onclick = async () => {
       if (confirm("Вы действительно хотите обнулить счётчик пройденных заданий и сбросить уровень?")) {
         try {
-          await updateDoc(userDocRef, { totalCorrect: 0, totalIncorrect: 0, userLevel: 0, secondsElapsed: 0 });
+          await updateDoc(userDocRef, {
+            totalCorrect: 0,
+            totalIncorrect: 0,
+            currentLessonLevel: 1,
+            totalTimeSpent: 0,
+            errorStats: {}
+          });
           await resetUserStatsAndCounters(uid);
           alert("Прогресс и статистика сброшены!");
           openUserProfileView(uid);
@@ -461,109 +495,88 @@ async function renderAnalyticsTab() {
   if (!contentContainer) return;
 
   contentContainer.innerHTML = `
-    <div style="background: #fef9c3; border: 1px solid #fde047; padding: 14px; border-radius: 12px; font-size: 13px; color: #854d0e; margin-bottom: 20px; line-height: 1.4;">
-      <b>Внимание:</b> Расчет DAU происходит на клиенте и может быть медленным при большом количестве пользователей.
-    </div>
-
-    <div style="display: flex; gap: 15px; justify-content: center; margin-bottom: 15px; font-size: 12px; font-weight: 600;">
-      <div style="display: flex; align-items: center; gap: 6px;">
-        <span style="display: inline-block; width: 16px; height: 10px; border: 2px solid #38bdf8; background: #e0f2fe;"></span> Новые регистрации
-      </div>
-      <div style="display: flex; align-items: center; gap: 6px;">
-        <span style="display: inline-block; width: 16px; height: 10px; border: 2px solid #22c55e; background: #dcfce7;"></span> Активные пользователи (DAU)
-      </div>
-    </div>
-
-    <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 15px; text-align: center;">
-      <canvas id="analytics-chart" style="width: 100%; height: 220px; max-height: 220px;"></canvas>
-    </div>
+    <p style="text-align: center; color: #64748b; padding: 20px 0;">Расчёт аналитики...</p>
   `;
 
   try {
     const usersSnap = await getDocs(collection(db, "users"));
-    const dauMap = {};
-
-    usersSnap.forEach(docSnap => {
-      const data = docSnap.data();
-      if (data.lastLogin?.toDate) {
-        const dStr = data.lastLogin.toDate().toISOString().split('T')[0];
-        dauMap[dStr] = (dauMap[dStr] || 0) + 1;
-      }
+    const usersList = [];
+    usersSnap.forEach((docSnap) => {
+      usersList.push({ id: docSnap.id, ...docSnap.data() });
     });
 
-    const labels = [];
-    const regData = [];
-    const dauData = [];
+    const summary = computeAdminAnalytics(usersList, 12);
 
-    for (let i = 11; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const mStr = String(d.getMonth() + 1).padStart(2, '0');
-      const dayStr = String(d.getDate()).padStart(2, '0');
-      labels.push(`${mStr}-${dayStr}`);
+    const levelsHtml = summary.levelsDistribution.length > 0
+      ? summary.levelsDistribution.map(item => `
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; font-size: 14px;">
+            <span style="font-weight: 600; color: #1e293b;">Уровень ${item.level}</span>
+            <span style="font-weight: 700; color: #0284c7;">${item.count} чел.</span>
+          </div>
+        `).join('')
+      : `<div style="font-size: 13px; color: #94a3b8;">Нет данных по уровням</div>`;
 
-      const isoStr = d.toISOString().split('T')[0];
-      dauData.push(dauMap[isoStr] || 0);
-      regData.push(i === 0 ? 1 : 0);
-    }
+    const errorCatsHtml = summary.topErrorCategories.length > 0
+      ? summary.topErrorCategories.map(item => `
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 10px; font-size: 14px;">
+            <span style="font-weight: 600; color: #881337;">${item.label}</span>
+            <span style="font-weight: 700; color: #e11d48;">${item.count} ошибок</span>
+          </div>
+        `).join('')
+      : `<div style="font-size: 13px; color: #94a3b8;">Ошибок по категориям пока не зафиксировано</div>`;
+
+    contentContainer.innerHTML = `
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;">
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
+          <div style="font-size: 22px; font-weight: 800; color: #0f172a;">${summary.totalUsers}</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Всего пользователей</div>
+        </div>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
+          <div style="font-size: 22px; font-weight: 800; color: #16a34a;">${summary.active7dCount}</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Активных за 7 дней</div>
+        </div>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
+          <div style="font-size: 22px; font-weight: 800; color: #0284c7;">${summary.accuracyPercent}%</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Точность ответов</div>
+        </div>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
+          <div style="font-size: 20px; font-weight: 800; color: #0f172a;">${summary.totalTimeFormatted}</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Суммарное время</div>
+        </div>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 16px;">
+        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Динамика за 12 дней</div>
+        <div style="display: flex; gap: 16px; justify-content: center; margin-bottom: 12px; font-size: 12px; font-weight: 600;">
+          <div style="display: flex; align-items: center; gap: 6px; color: #334155;">
+            <span style="display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #22c55e;"></span> Активные (DAU)
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px; color: #334155;">
+            <span style="display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #38bdf8;"></span> Новые пользователи
+          </div>
+        </div>
+        <canvas id="analytics-chart" style="width: 100%; height: 210px; display: block;"></canvas>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 16px;">
+        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Распределение по уровням</div>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          ${levelsHtml}
+        </div>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px;">
+        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Ошибки по типам заданий</div>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          ${errorCatsHtml}
+        </div>
+      </div>
+    `;
 
     const canvas = document.getElementById('analytics-chart');
-    if (canvas) {
-      const ctx = canvas.getContext('2d');
-      const w = canvas.width = canvas.parentElement.clientWidth - 30;
-      const h = canvas.height = 200;
-
-      ctx.clearRect(0, 0, w, h);
-
-      ctx.strokeStyle = '#f1f5f9';
-      ctx.lineWidth = 1;
-      for (let y = 20; y < h - 30; y += 35) {
-        ctx.beginPath();
-        ctx.moveTo(35, y);
-        ctx.lineTo(w - 10, y);
-        ctx.stroke();
-      }
-
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px sans-serif';
-      ctx.fillText('1,0', 10, 24);
-      ctx.fillText('0,5', 10, 59);
-      ctx.fillText('0', 17, 94);
-
-      const stepX = (w - 50) / (labels.length - 1);
-
-      ctx.strokeStyle = '#22c55e';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      labels.forEach((lbl, idx) => {
-        const x = 45 + idx * stepX;
-        const val = dauData[idx];
-        const y = 94 - val * 35;
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
-
-      labels.forEach((lbl, idx) => {
-        const x = 45 + idx * stepX;
-        const val = dauData[idx];
-        const y = 94 - val * 35;
-        ctx.fillStyle = '#22c55e';
-        ctx.beginPath();
-        ctx.arc(x, y, 4, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.save();
-        ctx.translate(x, h - 10);
-        ctx.rotate(-Math.PI / 4);
-        ctx.fillStyle = '#64748b';
-        ctx.font = '9px sans-serif';
-        ctx.fillText(lbl, -10, 0);
-        ctx.restore();
-      });
-    }
-
+    renderAnalyticsChart(canvas, summary.series);
   } catch (err) {
     console.error("Ошибка загрузки аналитики:", err);
+    contentContainer.innerHTML = `<p style="color: #ef4444; text-align: center;">Ошибка загрузки аналитики: ${err.message}</p>`;
   }
 }

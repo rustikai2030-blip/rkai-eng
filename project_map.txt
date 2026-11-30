@@ -1671,6 +1671,7 @@ function renderSettingsMenu(user) {
         <button type="button" id="st-open-teachers-btn" class="st-menu-item">
         <button type="button" id="st-open-about-btn" class="st-menu-item">
         <button type="button" id="st-open-stats-btn" class="st-menu-item">
+        <button type="button" id="st-open-feedback-btn" class="st-menu-item">
   const speechToggle = modal.querySelector('#st-en-speech-toggle');
       const nextEnabled = setEnglishPhraseSpeechEnabled(e.target.checked);
     const now = new Date();
@@ -2002,6 +2003,55 @@ export function openHelpGuideModal() {
   const modalContent = document.getElementById('modal-content');
   const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
   const reopenIntroBtn = document.getElementById('reopen-intro-btn');
+=== ./src/components/feedbackModal.js ===
+const FEEDBACK_MODAL_ID = 'feedback-modal';
+const FEEDBACK_STYLE_ID = 'feedback-modal-styles';
+const FEEDBACK_OVERLAY_KEY = 'feedback-modal';
+export const FEEDBACK_TARGET_EMAIL = 'rustikai2030@gmail.com';
+export const FEEDBACK_SECTION_TITLE = 'Ошибки и идеи';
+function escapeHtml(text) {
+function ensureFeedbackStyles() {
+  const style = document.createElement('style');
+function getFeedbackModalElement() {
+  let modal = document.getElementById(FEEDBACK_MODAL_ID);
+function hideFeedbackModalDom() {
+  const modal = document.getElementById(FEEDBACK_MODAL_ID);
+export function isFeedbackModalOpen() {
+  const modal = document.getElementById(FEEDBACK_MODAL_ID);
+export function closeFeedbackModal() {
+function buildDeviceInfoBlock(user) {
+  const lines = [];
+function buildMailPayload({ topicLabel, messageText, includeDeviceInfo, user }) {
+  const subject = `[Pareto English] ${topicLabel}`;
+  const parts = [messageText.trim()];
+    const meta = buildDeviceInfoBlock(user);
+async function copyToClipboard(text) {
+    const textarea = document.createElement('textarea');
+    const ok = document.execCommand('copy');
+export function openFeedbackModal({ user = null } = {}) {
+  const wasAlreadyOpen = isFeedbackModalOpen();
+  const modal = getFeedbackModalElement();
+  let selectedTopic = 'Ошибка';
+        <button type="button" id="fb-close-btn" class="fb-btn-icon">✕ Закрыть</button>
+            id="fb-message-input"
+            class="fb-textarea"
+          <input type="checkbox" id="fb-include-meta" checked />
+          <button type="button" id="fb-send-btn" class="fb-primary-btn">
+          <button type="button" id="fb-copy-btn" class="fb-secondary-btn">
+        <div id="fb-status-msg" class="fb-status" role="status" aria-live="polite"></div>
+  const closeBtn = modal.querySelector('#fb-close-btn');
+  const topicButtons = modal.querySelectorAll('.fb-topic-btn');
+  const messageInput = modal.querySelector('#fb-message-input');
+  const includeMetaCheckbox = modal.querySelector('#fb-include-meta');
+  const sendBtn = modal.querySelector('#fb-send-btn');
+  const copyBtn = modal.querySelector('#fb-copy-btn');
+  const statusEl = modal.querySelector('#fb-status-msg');
+  const setStatus = (msg, isError = false) => {
+    const text = messageInput.value.trim();
+    const mailtoUrl =
+    const text = messageInput.value.trim();
+    const fullCopyText = `Кому: ${FEEDBACK_TARGET_EMAIL}\nТема: ${subject}\n\n${body}`;
+    const copied = await copyToClipboard(fullCopyText);
 === ./src/config/gameConfig.js ===
 export const DEFAULT_GAME_CONFIG = Object.freeze({
 export const gameConfig = {

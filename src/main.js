@@ -67,6 +67,10 @@ document.addEventListener('DOMContentLoaded', () => {
   let totalCorrectAnswers = initialCounters.correct;
   let totalIncorrectAnswers = initialCounters.incorrect;
 
+  // Накопленные в текущей сессии ошибки для отправки в Firestore
+  let pendingCategoryErrors = {};
+  let pendingDirectionErrors = { ruEn: 0, enRu: 0 };
+
   let sessionIndex = 0;
   let currentLevel = 1;
   let activeCategories = ['statement'];
@@ -186,6 +190,8 @@ document.addEventListener('DOMContentLoaded', () => {
     sessionIncorrectAnswers = resetState.sessionIncorrectAnswers;
     totalCorrectAnswers = resetState.totalCorrectAnswers;
     totalIncorrectAnswers = resetState.totalIncorrectAnswers;
+    pendingCategoryErrors = {};
+    pendingDirectionErrors = { ruEn: 0, enRu: 0 };
     sessionIndex = resetState.sessionIndex;
     consecutiveErrors = resetState.consecutiveErrors;
     currentInput = resetState.currentInput;
@@ -290,7 +296,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Подписка на мягкое уведомление о новой версии без сдвига экрана и потери фокуса
   onUpdateAvailable((ver) => {
     const nextVer = ver || null;
     if (availableUpdateVersion === nextVer) return;
@@ -316,7 +321,6 @@ document.addEventListener('DOMContentLoaded', () => {
     preserveInputFocusAndCaret(nextInput, savedCaret);
   });
 
-  // Проверка доступной версии при старте и при возврате в приложение
   checkAndApplyRemoteVersion(true);
   startRemoteVersionWatcher();
 
@@ -373,6 +377,38 @@ document.addEventListener('DOMContentLoaded', () => {
     return list[Math.floor(Math.random() * list.length)];
   }
 
+  function recordCurrentTaskError() {
+    const cat = currentTask?.category || 'unknown';
+    pendingCategoryErrors[cat] = (pendingCategoryErrors[cat] || 0) + 1;
+
+    if (isEnglishToRussian) {
+      pendingDirectionErrors.enRu = (pendingDirectionErrors.enRu || 0) + 1;
+    } else {
+      pendingDirectionErrors.ruEn = (pendingDirectionErrors.ruEn || 0) + 1;
+    }
+  }
+
+  function buildErrorIncrementPayload() {
+    const payload = {};
+    Object.entries(pendingCategoryErrors).forEach(([cat, cnt]) => {
+      if (cnt > 0) {
+        payload[`errorStats.byCategory.${cat}`] = increment(cnt);
+      }
+    });
+    if (pendingDirectionErrors.ruEn > 0) {
+      payload['errorStats.byDirection.ruEn'] = increment(pendingDirectionErrors.ruEn);
+    }
+    if (pendingDirectionErrors.enRu > 0) {
+      payload['errorStats.byDirection.enRu'] = increment(pendingDirectionErrors.enRu);
+    }
+    return payload;
+  }
+
+  function clearPendingErrorCounters() {
+    pendingCategoryErrors = {};
+    pendingDirectionErrors = { ruEn: 0, enRu: 0 };
+  }
+
   async function syncUserProgressToCloud() {
     updateStyleLevel();
     saveLocalCounters(currentUser, {
@@ -393,6 +429,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!currentUser) return;
     try {
       const userRef = doc(db, "users", currentUser.uid);
+      const errorIncrements = buildErrorIncrementPayload();
 
       await setDoc(userRef, {
         uid: currentUser.uid,
@@ -405,6 +442,11 @@ document.addEventListener('DOMContentLoaded', () => {
         totalTimeSpent: increment(deltaSeconds > 0 ? deltaSeconds : 0),
         lastActive: serverTimestamp()
       }, { merge: true });
+
+      if (Object.keys(errorIncrements).length > 0) {
+        await updateDoc(userRef, errorIncrements);
+        clearPendingErrorCounters();
+      }
     } catch (error) {
       console.error("Ошибка сохранения данных:", error);
     }
@@ -432,7 +474,9 @@ document.addEventListener('DOMContentLoaded', () => {
           totalIncorrect: totalIncorrectAnswers,
           visitCount: 1,
           totalTimeSpent: 0,
-          lastLogin: serverTimestamp()
+          createdAt: serverTimestamp(),
+          lastLogin: serverTimestamp(),
+          lastActive: serverTimestamp()
         });
       } else {
         const data = docSnap.data();
@@ -448,12 +492,17 @@ document.addEventListener('DOMContentLoaded', () => {
         pickNewTask();
 
         updateStyleLevel();
-        await setDoc(userRef, {
+        const extraFields = {
           lastLogin: serverTimestamp(),
+          lastActive: serverTimestamp(),
           visitCount: increment(1),
           totalCorrect: totalCorrectAnswers,
           totalIncorrect: totalIncorrectAnswers
-        }, { merge: true });
+        };
+        if (!data.createdAt) {
+          extraFields.createdAt = data.lastLogin || serverTimestamp();
+        }
+        await setDoc(userRef, extraFields, { merge: true });
       }
     } catch (error) {
       console.error("Ошибка инициализации профиля:", error);
@@ -609,6 +658,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (elementLevel >= 5) playSound('success');
       } else {
         sessionIncorrectAnswers++;
+        recordCurrentTaskError();
         const updatedCounters = await recordAnswerAttempt({
           user: currentUser,
           isCorrect: false,
@@ -643,12 +693,13 @@ document.addEventListener('DOMContentLoaded', () => {
       sessionCorrectAnswers++;
     } else {
       sessionIncorrectAnswers++;
+      recordCurrentTaskError();
     }
 
     const updatedCounters = await recordAnswerAttempt({
       user: currentUser,
       isCorrect,
-      countTowardCompletedTasks: true
+      countTowardCompletedTasks: isCorrect
     });
     totalCorrectAnswers = updatedCounters.correct;
     totalIncorrectAnswers = updatedCounters.incorrect;
