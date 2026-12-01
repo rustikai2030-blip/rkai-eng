@@ -14,6 +14,7 @@ import {
   triggerForceAppUpdateForAllUsers,
   performHardPwaRefresh
 } from "../utils/appUpdate.js";
+import { escapeHtml, escapeAttr, sanitizePlainText } from "../utils/security.js";
 
 let allUsers = [];
 let currentActiveTab = 'users';
@@ -79,7 +80,7 @@ function renderAdminMainView() {
 
   document.querySelectorAll('.admin-tab-btn').forEach(btn => {
     btn.onclick = (e) => {
-      currentActiveTab = e.target.getAttribute('data-tab');
+      currentActiveTab = e.currentTarget.getAttribute('data-tab');
       renderAdminMainView();
     };
   });
@@ -127,7 +128,7 @@ function renderPhrasesTab() {
     list.forEach((phrase, index) => {
       html += `
         <div style="display: flex; gap: 8px; align-items: center;">
-          <input type="text" data-level="${lvl}" data-index="${index}" class="phrase-input-item" value="${phrase}" style="flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 14px;" />
+          <input type="text" data-level="${lvl}" data-index="${index}" class="phrase-input-item" value="${escapeAttr(phrase)}" style="flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 14px;" />
           <button data-level="${lvl}" data-index="${index}" class="delete-phrase-btn" style="background: #ef4444; color: #fff; border: none; padding: 8px 12px; border-radius: 8px; font-size: 13px; cursor: pointer;">✕</button>
         </div>
       `;
@@ -150,6 +151,7 @@ function renderPhrasesTab() {
     btn.onclick = () => {
       const lvl = btn.getAttribute('data-level');
       const idx = parseInt(btn.getAttribute('data-index'), 10);
+      if (!Array.isArray(phrases[lvl]) || idx < 0 || idx >= phrases[lvl].length) return;
       phrases[lvl].splice(idx, 1);
       saveWrongPhrases(phrases);
       renderPhrasesTab();
@@ -160,8 +162,9 @@ function renderPhrasesTab() {
     btn.onclick = () => {
       const lvl = btn.getAttribute('data-level');
       const input = document.getElementById(`new-phrase-lvl-${lvl}`);
-      const val = input.value.trim();
+      const val = sanitizePlainText(input.value, 200).trim();
       if (val) {
+        if (!Array.isArray(phrases[lvl])) phrases[lvl] = [];
         phrases[lvl].push(val);
         saveWrongPhrases(phrases);
         renderPhrasesTab();
@@ -173,8 +176,8 @@ function renderPhrasesTab() {
     input.onchange = () => {
       const lvl = input.getAttribute('data-level');
       const idx = parseInt(input.getAttribute('data-index'), 10);
-      const val = input.value.trim();
-      if (val) {
+      const val = sanitizePlainText(input.value, 200).trim();
+      if (val && Array.isArray(phrases[lvl]) && idx >= 0 && idx < phrases[lvl].length) {
         phrases[lvl][idx] = val;
         saveWrongPhrases(phrases);
       }
@@ -199,7 +202,7 @@ async function renderSettingsTab() {
     <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px; margin-bottom: 16px;">
       <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 8px;">Обновление PWA на устройствах</h3>
       <p style="font-size: 13px; color: #475569; margin: 0 0 12px 0; line-height: 1.45;">
-        Текущая версия сборки на этом устройстве: <b>v${activeVer}</b>.<br>
+        Текущая версия сборки на этом устройстве: <b>v${escapeHtml(activeVer)}</b>.<br>
         Нажмите кнопку после публикации нового релиза, чтобы сбросить кэши и принудительно обновить файлы у пользователей.
       </p>
       <button id="force-update-all-btn" style="width: 100%; background: #0284c7; color: #ffffff; border: none; padding: 13px; border-radius: 25px; font-size: 15px; font-weight: 700; cursor: pointer;">
@@ -212,27 +215,27 @@ async function renderSettingsTab() {
       
       <div style="margin-bottom: 15px;">
         <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Шаг ответов для смены уровня стиля:</label>
-        <input type="number" id="setting-style-step-input" value="${gameConfig.stepPerStyleLevel}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+        <input type="number" id="setting-style-step-input" value="${escapeAttr(gameConfig.stepPerStyleLevel)}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
       </div>
 
       <div style="margin-bottom: 15px;">
         <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Шаг ответов для появления элементов интерфейса:</label>
-        <input type="number" id="setting-element-step-input" value="${gameConfig.stepPerElementLevel}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+        <input type="number" id="setting-element-step-input" value="${escapeAttr(gameConfig.stepPerElementLevel)}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
       </div>
 
       <div style="margin-bottom: 15px;">
         <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Количество вопросов в тесте:</label>
-        <input type="number" id="setting-test-q-count" value="${gameConfig.testQuestionCount}" min="1" max="200" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+        <input type="number" id="setting-test-q-count" value="${escapeAttr(gameConfig.testQuestionCount)}" min="1" max="200" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
       </div>
 
       <div style="margin-bottom: 15px;">
         <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Время теста (в секундах):</label>
-        <input type="number" id="setting-test-time" value="${gameConfig.testTimeSeconds}" min="10" max="3600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+        <input type="number" id="setting-test-time" value="${escapeAttr(gameConfig.testTimeSeconds)}" min="10" max="3600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
       </div>
 
       <div style="margin-bottom: 20px;">
         <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Порог отсечения пауз для готовности (в секундах):</label>
-        <input type="number" id="setting-pause-threshold-sec" value="${gameConfig.readinessPauseThresholdSeconds}" min="5" max="600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+        <input type="number" id="setting-pause-threshold-sec" value="${escapeAttr(gameConfig.readinessPauseThresholdSeconds)}" min="5" max="600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
       </div>
 
       <button id="save-settings-btn" style="width: 100%; background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">Сохранить настройки</button>
@@ -248,7 +251,7 @@ async function renderSettingsTab() {
       alert(`Выпущена версия v${nextVersion}. Сейчас устройство обновит кэш и перезагрузится.`);
       await performHardPwaRefresh(nextVersion);
     } catch (err) {
-      alert("Ошибка запуска обновления: " + err.message);
+      alert("Ошибка запуска обновления: " + (err?.message || err));
     }
   };
 
@@ -281,7 +284,7 @@ async function renderSettingsTab() {
 
       alert("Настройки успешно сохранены!");
     } catch (err) {
-      alert("Ошибка сохранения: " + err.message);
+      alert("Ошибка сохранения: " + (err?.message || err));
     }
   };
 }
@@ -317,7 +320,7 @@ async function renderUsersTab() {
     console.error("Ошибка при загрузке пользователей:", error);
     const container = document.getElementById('admin-users-container');
     if (container) {
-      container.innerHTML = `<p style="color: #ef4444; text-align: center;">Ошибка загрузки: ${error.message}</p>`;
+      container.innerHTML = `<p style="color: #ef4444; text-align: center;">Ошибка загрузки: ${escapeHtml(error?.message || error)}</p>`;
     }
   }
 }
@@ -326,10 +329,10 @@ function filterAndRenderUsers(searchTerm) {
   const container = document.getElementById('admin-users-container');
   if (!container) return;
 
-  const term = searchTerm.toLowerCase().trim();
-  const filtered = allUsers.filter(u => 
-    (u.email && u.email.toLowerCase().includes(term)) || 
-    (u.uid && u.uid.toLowerCase().includes(term))
+  const term = String(searchTerm || '').toLowerCase().trim();
+  const filtered = allUsers.filter(u =>
+    (u.email && String(u.email).toLowerCase().includes(term)) ||
+    (u.uid && String(u.uid).toLowerCase().includes(term))
   );
 
   let html = `<h3 style="font-size: 18px; font-weight: 700; color: #1e293b; margin-bottom: 12px;">Список пользователей (${filtered.length})</h3>`;
@@ -345,15 +348,16 @@ function filterAndRenderUsers(searchTerm) {
   filtered.forEach((user) => {
     const m = formatUserMetricsSummary(user);
     const statusText = user.isAdmin ? 'Администратор' : 'Активен';
+    const uidVal = String(user.uid || user.id || '');
 
     html += `
-      <div class="user-card-item" data-uid="${user.uid}" style="border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; background: #ffffff; cursor: pointer; transition: all 0.2s ease;">
-        <div style="font-weight: 700; font-size: 16px; color: #0f172a; word-break: break-all;">${user.email || 'Без email'}</div>
-        <div style="font-size: 12px; color: #94a3b8; margin: 4px 0;">UID: ${user.uid}</div>
+      <div class="user-card-item" data-uid="${escapeAttr(uidVal)}" style="border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; background: #ffffff; cursor: pointer; transition: all 0.2s ease;">
+        <div style="font-weight: 700; font-size: 16px; color: #0f172a; word-break: break-all;">${escapeHtml(user.email || 'Без email')}</div>
+        <div style="font-size: 12px; color: #94a3b8; margin: 4px 0;">UID: ${escapeHtml(uidVal)}</div>
         <div style="font-size: 13px; color: #0284c7; font-weight: 600; margin: 4px 0;">
-          Ур. ${m.level} · Верно: ${m.correct} (${m.accuracyPercent}%) · Время: ${m.timeFormatted}
+          Ур. ${escapeHtml(m.level)} · Верно: ${escapeHtml(m.correct)} (${escapeHtml(m.accuracyPercent)}%) · Время: ${escapeHtml(m.timeFormatted)}
         </div>
-        <div style="font-size: 12px; color: #64748b;">Активность: ${m.lastActiveFormatted} | ${statusText}</div>
+        <div style="font-size: 12px; color: #64748b;">Активность: ${escapeHtml(m.lastActiveFormatted)} | ${escapeHtml(statusText)}</div>
       </div>
     `;
   });
@@ -364,7 +368,7 @@ function filterAndRenderUsers(searchTerm) {
   document.querySelectorAll('.user-card-item').forEach(card => {
     card.addEventListener('click', () => {
       const uid = card.getAttribute('data-uid');
-      openUserProfileView(uid);
+      if (uid) openUserProfileView(uid);
     });
   });
 }
@@ -384,7 +388,7 @@ async function openUserProfileView(uid) {
 
       <div style="margin-bottom: 20px;">
         <h2 style="font-size: 20px; font-weight: 700; margin: 0 0 5px 0; color: #0f172a;">Профиль:</h2>
-        <div style="font-size: 15px; color: #334155; word-break: break-all; font-weight: 600;">${uid}</div>
+        <div style="font-size: 15px; color: #334155; word-break: break-all; font-weight: 600;">${escapeHtml(uid)}</div>
       </div>
 
       <div id="user-details-card" style="background: #f8fafc; border-radius: 16px; border: 1px solid #f1f5f9; padding: 18px; margin-bottom: 20px;">
@@ -416,7 +420,7 @@ async function openUserProfileView(uid) {
     const m = formatUserMetricsSummary(userData);
 
     const catErrorsHtml = m.categoryErrors.length > 0
-      ? m.categoryErrors.map(c => `<span style="display: inline-block; background: #fee2e2; color: #991b1b; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 600;">${c.label}: ${c.count}</span>`).join(' ')
+      ? m.categoryErrors.map(c => `<span style="display: inline-block; background: #fee2e2; color: #991b1b; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 600;">${escapeHtml(c.label)}: ${escapeHtml(c.count)}</span>`).join(' ')
       : `<span style="font-size: 12px; color: #64748b;">Нет зафиксированных ошибок по категориям</span>`;
 
     document.getElementById('user-details-card').innerHTML = `
@@ -425,18 +429,18 @@ async function openUserProfileView(uid) {
       </div>
 
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; font-size: 13px; color: #334155;">
-        <div><b>Уровень:</b> ${m.level}</div>
-        <div><b>Точность:</b> ${m.accuracyPercent}%</div>
-        <div><b>Верно:</b> ${m.correct}</div>
-        <div><b>Ошибок:</b> ${m.incorrect}</div>
-        <div><b>Время:</b> ${m.timeFormatted}</div>
-        <div><b>Регистрация:</b> ${m.regDateFormatted}</div>
+        <div><b>Уровень:</b> ${escapeHtml(m.level)}</div>
+        <div><b>Точность:</b> ${escapeHtml(m.accuracyPercent)}%</div>
+        <div><b>Верно:</b> ${escapeHtml(m.correct)}</div>
+        <div><b>Ошибок:</b> ${escapeHtml(m.incorrect)}</div>
+        <div><b>Время:</b> ${escapeHtml(m.timeFormatted)}</div>
+        <div><b>Регистрация:</b> ${escapeHtml(m.regDateFormatted)}</div>
       </div>
 
       <div style="margin-bottom: 16px; padding-top: 10px; border-top: 1px solid #e2e8f0;">
         <div style="font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 6px;">Ошибки по типам заданий:</div>
         <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">${catErrorsHtml}</div>
-        <div style="font-size: 12px; color: #64748b;">Направления ошибок: Рус→Англ (${m.ruEnErrors}), Англ→Рус (${m.enRuErrors})</div>
+        <div style="font-size: 12px; color: #64748b;">Направления ошибок: Рус→Англ (${escapeHtml(m.ruEnErrors)}), Англ→Рус (${escapeHtml(m.enRuErrors)})</div>
       </div>
 
       <div style="display: flex; flex-direction: column; gap: 12px;">
@@ -462,7 +466,7 @@ async function openUserProfileView(uid) {
         alert(isAdmin ? "Права администратора сняты." : "Пользователь назначен администратором!");
         openUserProfileView(uid);
       } catch (err) {
-        alert("Ошибка изменения роли: " + err.message);
+        alert("Ошибка изменения роли: " + (err?.message || err));
       }
     };
 
@@ -480,7 +484,7 @@ async function openUserProfileView(uid) {
           alert("Прогресс и статистика сброшены!");
           openUserProfileView(uid);
         } catch (err) {
-          alert("Ошибка обнуления: " + err.message);
+          alert("Ошибка обнуления: " + (err?.message || err));
         }
       }
     };
@@ -493,7 +497,7 @@ async function openUserProfileView(uid) {
           alert("Пользователь успешно удален.");
           renderAdminMainView();
         } catch (err) {
-          alert("Ошибка удаления: " + err.message);
+          alert("Ошибка удаления: " + (err?.message || err));
         }
       }
     };
@@ -523,8 +527,8 @@ async function renderAnalyticsTab() {
     const levelsHtml = summary.levelsDistribution.length > 0
       ? summary.levelsDistribution.map(item => `
           <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; font-size: 14px;">
-            <span style="font-weight: 600; color: #1e293b;">Уровень ${item.level}</span>
-            <span style="font-weight: 700; color: #0284c7;">${item.count} чел.</span>
+            <span style="font-weight: 600; color: #1e293b;">Уровень ${escapeHtml(item.level)}</span>
+            <span style="font-weight: 700; color: #0284c7;">${escapeHtml(item.count)} чел.</span>
           </div>
         `).join('')
       : `<div style="font-size: 13px; color: #94a3b8;">Нет данных по уровням</div>`;
@@ -532,8 +536,8 @@ async function renderAnalyticsTab() {
     const errorCatsHtml = summary.topErrorCategories.length > 0
       ? summary.topErrorCategories.map(item => `
           <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 10px; font-size: 14px;">
-            <span style="font-weight: 600; color: #881337;">${item.label}</span>
-            <span style="font-weight: 700; color: #e11d48;">${item.count} ошибок</span>
+            <span style="font-weight: 600; color: #881337;">${escapeHtml(item.label)}</span>
+            <span style="font-weight: 700; color: #e11d48;">${escapeHtml(item.count)} ошибок</span>
           </div>
         `).join('')
       : `<div style="font-size: 13px; color: #94a3b8;">Ошибок по категориям пока не зафиксировано</div>`;
@@ -541,19 +545,19 @@ async function renderAnalyticsTab() {
     contentContainer.innerHTML = `
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;">
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
-          <div style="font-size: 22px; font-weight: 800; color: #0f172a;">${summary.totalUsers}</div>
+          <div style="font-size: 22px; font-weight: 800; color: #0f172a;">${escapeHtml(summary.totalUsers)}</div>
           <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Всего пользователей</div>
         </div>
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
-          <div style="font-size: 22px; font-weight: 800; color: #16a34a;">${summary.active7dCount}</div>
+          <div style="font-size: 22px; font-weight: 800; color: #16a34a;">${escapeHtml(summary.active7dCount)}</div>
           <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Активных за 7 дней</div>
         </div>
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
-          <div style="font-size: 22px; font-weight: 800; color: #0284c7;">${summary.accuracyPercent}%</div>
+          <div style="font-size: 22px; font-weight: 800; color: #0284c7;">${escapeHtml(summary.accuracyPercent)}%</div>
           <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Точность ответов</div>
         </div>
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
-          <div style="font-size: 20px; font-weight: 800; color: #0f172a;">${summary.totalTimeFormatted}</div>
+          <div style="font-size: 20px; font-weight: 800; color: #0f172a;">${escapeHtml(summary.totalTimeFormatted)}</div>
           <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Суммарное время</div>
         </div>
       </div>
@@ -590,6 +594,6 @@ async function renderAnalyticsTab() {
     renderAnalyticsChart(canvas, summary.series);
   } catch (err) {
     console.error("Ошибка загрузки аналитики:", err);
-    contentContainer.innerHTML = `<p style="color: #ef4444; text-align: center;">Ошибка загрузки аналитики: ${err.message}</p>`;
+    contentContainer.innerHTML = `<p style="color: #ef4444; text-align: center;">Ошибка загрузки аналитики: ${escapeHtml(err?.message || err)}</p>`;
   }
 }

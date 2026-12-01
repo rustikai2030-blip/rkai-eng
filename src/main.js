@@ -78,6 +78,7 @@ import {
   isNetworkOnline,
   subscribeNetworkStatus
 } from './utils/networkStatus.js';
+import { escapeHtml, escapeAttr, toSafeNonNegativeInt } from './utils/security.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   const app = document.querySelector('#app');
@@ -116,16 +117,13 @@ document.addEventListener('DOMContentLoaded', () => {
     persistCurrentReadiness();
   }
 
-  // Счётчики ТОЛЬКО для текущей сессии (начинаются с 0 при открытии приложения)
   let sessionCorrectAnswers = 0;
   let sessionIncorrectAnswers = 0;
 
-  // Накопленные счётчики для уровней эволюции и синхронизации со статистикой/Firestore
   const initialCounters = getLocalCounters(null);
   let totalCorrectAnswers = initialCounters.correct;
   let totalIncorrectAnswers = initialCounters.incorrect;
 
-  // Накопленные в текущей сессии ошибки и несинхронизированные ответы для пакетной отправки в Firestore
   let pendingCategoryErrors = {};
   let pendingDirectionErrors = { ruEn: 0, enRu: 0 };
   let unsyncedAnswersCount = 0;
@@ -166,7 +164,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const MAX_INPUT_LENGTH = 35;
 
-  // Прогреваем список голосов браузера, если он подгружается асинхронно
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.getVoices();
     window.speechSynthesis.onvoiceschanged = () => {
@@ -314,11 +311,13 @@ document.addEventListener('DOMContentLoaded', () => {
     renderTrainer();
   }
 
-  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+  const audioCtx = AudioCtxClass ? new AudioCtxClass() : null;
+
   function playSound(type) {
-    if (!isSoundEnabled) return;
+    if (!isSoundEnabled || !audioCtx) return;
     if (audioCtx.state === 'suspended') {
-      audioCtx.resume();
+      audioCtx.resume().catch(() => {});
     }
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
@@ -611,17 +610,17 @@ document.addEventListener('DOMContentLoaded', () => {
       const updatePayload = {
         uid: currentUser.uid,
         email: currentUser.email || "anonymous",
-        displayName: currentUser.displayName || "",
-        photoURL: currentUser.photoURL || "",
-        totalCorrect: totalCorrectAnswers,
-        totalIncorrect: totalIncorrectAnswers,
-        currentLessonLevel: currentLevel,
+        displayName: String(currentUser.displayName || "").slice(0, 120),
+        photoURL: String(currentUser.photoURL || "").slice(0, 500),
+        totalCorrect: toSafeNonNegativeInt(totalCorrectAnswers, 0),
+        totalIncorrect: toSafeNonNegativeInt(totalIncorrectAnswers, 0),
+        currentLessonLevel: Math.max(1, toSafeNonNegativeInt(currentLevel, 1)),
         lastActive: serverTimestamp(),
         ...errorIncrements
       };
 
       if (deltaSeconds > 0) {
-        updatePayload.totalTimeSpent = increment(deltaSeconds);
+        updatePayload.totalTimeSpent = increment(toSafeNonNegativeInt(deltaSeconds, 0));
       }
 
       await setDoc(userRef, updatePayload, { merge: true });
@@ -642,8 +641,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (!docSnap.exists()) {
         const localCounters = getLocalCounters(user);
-        totalCorrectAnswers = localCounters.correct;
-        totalIncorrectAnswers = localCounters.incorrect;
+        totalCorrectAnswers = toSafeNonNegativeInt(localCounters.correct, 0);
+        totalIncorrectAnswers = toSafeNonNegativeInt(localCounters.incorrect, 0);
         await ensureLevelLoaded(1, { preloadDictionaryHistory: true });
         currentLevel = 1;
         syncCategoriesWithLevel(1, user);
@@ -652,8 +651,8 @@ document.addEventListener('DOMContentLoaded', () => {
         await setDoc(userRef, {
           uid: user.uid,
           email: user.email || "anonymous",
-          displayName: user.displayName || "",
-          photoURL: user.photoURL || "",
+          displayName: String(user.displayName || "").slice(0, 120),
+          photoURL: String(user.photoURL || "").slice(0, 500),
           isAdmin: false,
           currentLessonLevel: 1,
           totalCorrect: totalCorrectAnswers,
@@ -667,14 +666,20 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         const data = docSnap.data();
         const localCounters = getLocalCounters(user);
-        totalCorrectAnswers = Math.max(Number(data.totalCorrect) || 0, localCounters.correct);
-        totalIncorrectAnswers = Math.max(Number(data.totalIncorrect) || 0, localCounters.incorrect);
+        totalCorrectAnswers = Math.max(
+          toSafeNonNegativeInt(data.totalCorrect, 0),
+          toSafeNonNegativeInt(localCounters.correct, 0)
+        );
+        totalIncorrectAnswers = Math.max(
+          toSafeNonNegativeInt(data.totalIncorrect, 0),
+          toSafeNonNegativeInt(localCounters.incorrect, 0)
+        );
         saveLocalCounters(user, {
           correct: totalCorrectAnswers,
           incorrect: totalIncorrectAnswers
         });
 
-        currentLevel = data.currentLessonLevel || 1;
+        currentLevel = Math.max(1, toSafeNonNegativeInt(data.currentLessonLevel, 1));
         await ensureLevelLoaded(currentLevel, { preloadDictionaryHistory: true });
         syncCategoriesWithLevel(currentLevel, user);
         syncReadinessForContext(user, currentLevel);
@@ -742,8 +747,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function formatTime(totalSeconds) {
-    const mins = Math.floor(totalSeconds / 60);
-    const secs = totalSeconds % 60;
+    const safeSec = toSafeNonNegativeInt(totalSeconds, 0);
+    const mins = Math.floor(safeSec / 60);
+    const secs = safeSec % 60;
     return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
   }
 
@@ -1060,11 +1066,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const showSoftUpdateBanner = Boolean(availableUpdateVersion) && !isTestMode;
     const hasPrevTask = hasCompletedTasksHistory();
 
+    const userLabelHtml = currentUser
+      ? escapeHtml(currentUser.displayName || currentUser.email || 'Пользователь')
+      : 'Гость';
+    const safeFeedbackColor = lastFeedbackColor === '#22c55e' || lastFeedbackColor === '#ef4444' || lastFeedbackColor === '#eab308'
+      ? lastFeedbackColor
+      : 'inherit';
+
     app.innerHTML = `
       <div class="app-header">
         ${showSoftUpdateBanner ? `
           <div id="soft-update-banner" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: var(--ui-gap); border-radius: 8px; background: var(--accent-bg); border: 1px solid var(--accent); font-size: 12px;">
-            <span style="font-weight: 600; text-align: left; line-height: 1.25;">Доступна версия v${availableUpdateVersion}</span>
+            <span style="font-weight: 600; text-align: left; line-height: 1.25;">Доступна версия v${escapeHtml(availableUpdateVersion)}</span>
             <button type="button" id="apply-soft-update-btn" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; background: var(--accent); color: #fff; border: none; flex-shrink: 0;">Обновить</button>
           </div>
         ` : ''}
@@ -1073,7 +1086,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
             <span style="font-weight: 800; color: var(--accent); background: var(--accent-bg); padding: 2px 7px; border-radius: 6px; border: 1px solid var(--accent); white-space: nowrap; font-size: 12px;">Pareto English</span>
             <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-              ${currentUser ? (currentUser.displayName || currentUser.email) : 'Гость'} · Ур. ${currentLevel}
+              ${userLabelHtml} · Ур. ${escapeHtml(currentLevel)}
             </span>
           </div>
           <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
@@ -1098,7 +1111,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         ${showTestButton && !isTestMode ? `
           <div style="margin-bottom: var(--ui-gap);">
-            <button id="start-test-btn" style="width: 100%; padding: clamp(7px, 1.2dvh, 10px); font-weight: bold; font-size: clamp(13px, 2dvh, 15px); cursor: pointer; border-radius: 8px;">Перейти на ${currentLevel + 1} уровень (тест)</button>
+            <button id="start-test-btn" style="width: 100%; padding: clamp(7px, 1.2dvh, 10px); font-weight: bold; font-size: clamp(13px, 2dvh, 15px); cursor: pointer; border-radius: 8px;">Перейти на ${escapeHtml(currentLevel + 1)} уровень (тест)</button>
           </div>
         ` : ''}
 
@@ -1106,8 +1119,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         ${isTestMode ? `
           <div style="margin-bottom: var(--ui-gap); background: rgba(170,59,255,0.1); padding: 6px 10px; border: 1px solid var(--accent); border-radius: 8px;">
-            <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${testQuestionsAnswered}/${gameConfig.testQuestionCount})</div>
-            <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${formatTime(testSecondsLeft)}</div>
+            <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${escapeHtml(testQuestionsAnswered)}/${escapeHtml(gameConfig.testQuestionCount)})</div>
+            <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${escapeHtml(formatTime(testSecondsLeft))}</div>
           </div>
         ` : ''}
 
@@ -1128,26 +1141,26 @@ document.addEventListener('DOMContentLoaded', () => {
         ${!isEnglishToRussian ? `
           <div>
             <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${sessionCorrectAnswers}</div>
-              <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${currentTask.ru}</p>
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${sessionIncorrectAnswers}</div>
+              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionCorrectAnswers)}</div>
+              <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${escapeHtml(currentTask?.ru || '')}</p>
+              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionIncorrectAnswers)}</div>
             </div>
 
-            <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${currentInput}" />
-            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${lastFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px); visibility: ${showFeedback || lastFeedback ? 'visible' : 'hidden'};">${lastFeedback}</div>
+            <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${escapeAttr(currentInput)}" />
+            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${safeFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px); visibility: ${showFeedback || lastFeedback ? 'visible' : 'hidden'};">${escapeHtml(lastFeedback)}</div>
           </div>
         ` : `
           <div>
             <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${sessionCorrectAnswers}</div>
-              <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${currentTask.en}</p>
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${sessionIncorrectAnswers}</div>
+              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionCorrectAnswers)}</div>
+              <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${escapeHtml(currentTask?.en || '')}</p>
+              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionIncorrectAnswers)}</div>
             </div>
 
-            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; margin-bottom: var(--ui-gap); color: ${lastFeedbackColor}; line-height: 1.15; visibility: ${showFeedback ? 'visible' : 'hidden'};">${lastFeedback}</div>
+            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; margin-bottom: var(--ui-gap); color: ${safeFeedbackColor}; line-height: 1.15; visibility: ${showFeedback ? 'visible' : 'hidden'};">${escapeHtml(lastFeedback)}</div>
             <div id="options-container" style="display: flex; flex-direction: column; gap: clamp(6px, 1dvh, 10px);">
-              ${currentTask.options.map(opt => `
-                <button class="option-btn" style="font-weight: 600; cursor: pointer; text-align: center; border-radius: 8px;">${opt}</button>
+              ${(Array.isArray(currentTask?.options) ? currentTask.options : []).map(opt => `
+                <button class="option-btn" style="font-weight: 600; cursor: pointer; text-align: center; border-radius: 8px;">${escapeHtml(opt)}</button>
               `).join('')}
             </div>
           </div>
@@ -1461,7 +1474,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
           await signInWithPopup(auth, googleProvider);
         } catch (error) {
-          alert("Ошибка входа: " + error.message);
+          alert("Ошибка входа: " + (error?.message || error));
         }
       };
     }
@@ -1479,7 +1492,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
           await signOut(auth);
         } catch (error) {
-          alert("Ошибка выхода: " + error.message);
+          alert("Ошибка выхода: " + (error?.message || error));
         }
       };
     }

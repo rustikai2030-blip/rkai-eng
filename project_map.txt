@@ -2182,6 +2182,7 @@ export function calculateElementLevel(totalCorrect) {
   let lastFeedbackColor = "";
   let isAdvancingAfterSpeech = false;
   let advanceTimeoutId = null;
+  let activeCaretHandle = null;
   let secondsElapsed = 0;
   let lastSyncedSeconds = 0;
   let timerInterval = null;
@@ -2200,8 +2201,9 @@ export function calculateElementLevel(totalCorrect) {
   let isSoundEnabled = localStorage.getItem('rkai_sound_enabled') !== 'false';
   let isEnglishPhraseSpeechActive = isEnglishPhraseSpeechEnabled();
   const MAX_INPUT_LENGTH = 35;
+  function destroyActiveCaretHandle() {
   function resetViewportPosition() {
-  function preserveInputFocusAndCaret(inputEl, fallbackCaret = null) {
+  function syncInputWithoutAutoCaret(inputEl, fallbackCaret = null) {
     const caretPos = typeof fallbackCaret === 'number'
   function clearPendingAdvance() {
   function stopTestTimerIfRunning() {
@@ -2337,11 +2339,8 @@ export function calculateElementLevel(totalCorrect) {
             const inputEl = document.getElementById('answer-display');
       const inputEl = document.getElementById('answer-display');
       let refreshShift = () => {};
-        const placeCaretAtClientX = (clientX) => {
+        const placeCaretAtClientXByTouch = (clientX) => {
           const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
-        const syncCaretFromSelection = () => {
-          const start = typeof inputEl.selectionStart === 'number'
-          const end = typeof inputEl.selectionEnd === 'number'
         let touchStartPoint = null;
         let touchMoved = false;
           const touch = e.touches[0];
@@ -2584,6 +2583,7 @@ function drawFallbackMark(ctx, cx, cy, size, strokeColor = BRAND_BLUE_PRIMARY) {
   const splashUrl = await generateIosSplashDataUrl(width, height, dpr, '/icon-512.png');
   let linkEl = document.querySelector('link[rel="apple-touch-startup-image"]');
 === ./src/utils/caretHandle.js ===
+const BLINK_INTERVAL_MS = 530;
 export function resolveCaretViewportX(inputEl, caretIndex) {
   const text = String(inputEl.value ?? '');
   const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, text.length));
@@ -2599,35 +2599,46 @@ export function resolveCaretViewportX(inputEl, caretIndex) {
   let contentStartX = rect.left + paddingLeft - scrollLeft;
 export function attachCaretDragHandle(inputEl, options = {}) {
   let manualCaretIndex = null;
+  let isTouchActivated = false;
   let isDragging = false;
   let activePointerId = null;
+  let blinkTimerId = null;
+  let blinkVisible = true;
   const overlayEl = document.createElement('div');
   const blinkBarEl = document.createElement('div');
   const handleEl = document.createElement('div');
+  const stopBlinkLoop = () => {
+  const applyBlinkOpacity = () => {
+  const startBlinkLoop = (resetToVisible = true) => {
   const getCurrentCaretIndex = () => {
     const len = String(inputEl.value ?? '').length;
     const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : len;
     const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-  const setCaretIndex = (nextIndex) => {
-    const len = String(inputEl.value ?? '').length;
-    const clamped = Math.max(0, Math.min(Number(nextIndex) || 0, len));
   const syncBlinkHeight = () => {
     const style = window.getComputedStyle(inputEl);
     const fontSize = parseFloat(style.fontSize) || 18;
     const barHeight = Math.max(18, Math.min(34, Math.round(fontSize * 1.15)));
-  const updatePosition = (explicitCaret = null) => {
+  const hideOverlay = () => {
+  const updatePosition = (explicitCaret = null, shouldRestartBlink = false) => {
     const inputRect = inputEl.getBoundingClientRect();
     const caretIdx = typeof explicitCaret === 'number'
     const viewportCaretX = resolveCaretViewportX(inputEl, caretIdx);
     const minViewportX = inputRect.left + 4;
     const maxViewportX = inputRect.right - 4;
     const clampedViewportX = Math.max(minViewportX, Math.min(viewportCaretX, maxViewportX));
+    const verticalCenterY = inputRect.top + inputRect.height / 2;
+  const setCaretIndex = (nextIndex, shouldRestartBlink = true) => {
+    const len = String(inputEl.value ?? '').length;
+    const clamped = Math.max(0, Math.min(Number(nextIndex) || 0, len));
+  const activateByTouch = (explicitCaret = null) => {
+    const targetCaret = typeof explicitCaret === 'number' ? explicitCaret : getCurrentCaretIndex();
+  const deactivate = () => {
   const applyCaretFromClientX = (clientX) => {
     const nextIndex = resolveCaretIndexFromPoint(inputEl, clientX);
   const onHandlePointerDown = (e) => {
   const onDocumentPointerMove = (e) => {
   const stopDragging = (e) => {
-  const onInputScrollOrKey = () => {
+  const onInputScrollOrResize = () => {
   let resizeObserver = null;
 === ./src/utils/testReadiness.js ===
 const DEFAULT_MAX_ACTIVE_QUESTION_MS = 25000; // Порог паузы отвлечения по умолчанию (25 сек)

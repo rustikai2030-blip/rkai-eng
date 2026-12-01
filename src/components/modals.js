@@ -3,6 +3,7 @@ import { getDictionaryForLevel, ensureLevelLoaded } from '../levels/registry.js'
 import { helpGuideHtml, showProjectPresentation } from './onboarding.js';
 import { openSimpleHint } from './simpleHint.js';
 import { speakEnglishWord, stopErrorSpeech } from '../utils/speechFeedback.js';
+import { escapeHtml, escapeAttr } from '../utils/security.js';
 import {
   registerOverlayOpen,
   closeOverlayByUi,
@@ -13,14 +14,17 @@ const MAIN_MODAL_OVERLAY_KEY = 'main-modal';
 let activeLessonLevel = 1;
 
 function renderDictionaryWordRow(wordItem) {
-  const noteHtml = wordItem.note
-    ? `<span style="font-size: 12px; font-weight: 500; color: #93c5fd; background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(96, 165, 250, 0.35); padding: 2px 8px; border-radius: 999px; white-space: nowrap;">${wordItem.note}</span>`
+  const safeEnAttr = escapeAttr(wordItem?.en || '');
+  const safeEnHtml = escapeHtml(wordItem?.en || '');
+  const safeRuHtml = escapeHtml(wordItem?.ru || '');
+  const safeNoteHtml = wordItem?.note
+    ? `<span style="font-size: 12px; font-weight: 500; color: #93c5fd; background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(96, 165, 250, 0.35); padding: 2px 8px; border-radius: 999px; white-space: nowrap;">${escapeHtml(wordItem.note)}</span>`
     : '';
 
   return `
     <div
       class="dict-word-row"
-      data-en="${wordItem.en}"
+      data-en="${safeEnAttr}"
       role="button"
       tabindex="0"
       style="
@@ -39,10 +43,10 @@ function renderDictionaryWordRow(wordItem) {
     >
       <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0;">
         <span style="font-size: 16px; opacity: 0.85;">🔊</span>
-        <span style="color: #60a5fa; font-size: 20px; font-weight: 800;">${wordItem.en}</span>
-        ${noteHtml}
+        <span style="color: #60a5fa; font-size: 20px; font-weight: 800;">${safeEnHtml}</span>
+        ${safeNoteHtml}
       </div>
-      <span style="color: #94a3b8; font-size: 17px; font-weight: 600; text-align: right; margin-left: auto;">${wordItem.ru}</span>
+      <span style="color: #94a3b8; font-size: 17px; font-weight: 600; text-align: right; margin-left: auto;">${safeRuHtml}</span>
     </div>
   `;
 }
@@ -52,7 +56,7 @@ function renderDictionarySectionDivider(labelText = 'Ранее изученны
     <div style="margin: 8px 0 4px;">
       <div style="border-top: 3px solid #64748b; margin-bottom: 8px;"></div>
       <div style="font-size: 12px; font-weight: 700; color: #94a3b8; letter-spacing: 0.04em; text-transform: uppercase;">
-        ${labelText}
+        ${escapeHtml(labelText)}
       </div>
     </div>
   `;
@@ -126,7 +130,7 @@ export function setupModals({ currentLevel = 1 } = {}) {
 
   function openModal(titleText, contentHtml) {
     const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
-    modalTitle.textContent = titleText;
+    modalTitle.textContent = String(titleText ?? '');
     modalContent.innerHTML = contentHtml;
     modal.style.display = 'block';
     modal.scrollTop = 0;
