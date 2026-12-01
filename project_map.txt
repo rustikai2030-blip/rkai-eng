@@ -1867,11 +1867,15 @@ export function setupKeyboard({ level = 1, rows, getInputState, onInput, onBacks
           const char = key;
             const charToAdd = isUpperCaseActive() ? char.toUpperCase() : char;
 === ./src/components/categoryFilters.js ===
+const LEVEL_CATEGORY_BUTTONS = Object.freeze([
+export function getCategoryButtonsForLevel(level = 1) {
+  const safeLevel = Math.max(1, Number(level) || 1);
 export function renderCategoryFilters({
   const container = document.getElementById(containerId);
-  const buttons = [];
-        const isActive = activeCategories.includes(btn.id);
-            class="cat-filter-btn" 
+  const buttons = getCategoryButtonsForLevel(currentLevel);
+  const activeList = Array.isArray(activeCategories) ? activeCategories : [];
+        const isActive = activeList.includes(btn.id);
+            class="cat-filter-btn"
       const cat = btn.getAttribute('data-cat');
 === ./src/components/howToLearnModal.js ===
 const HOW_TO_LEARN_MODAL_ID = 'how-to-learn-modal';
@@ -2153,7 +2157,7 @@ export function calculateElementLevel(totalCorrect) {
   const CLOUD_SYNC_BATCH_SIZE = 10;
   let sessionIndex = 0;
   let currentLevel = 1;
-  let activeCategories = ['statement'];
+  let activeCategories = loadSavedCategoriesForLevel(null, 1, ['statement']);
   let consecutiveErrors = 0;
   let currentTask = null;
   let isEnglishToRussian = false;
@@ -2186,12 +2190,16 @@ export function calculateElementLevel(totalCorrect) {
   function clearPendingAdvance() {
   function stopTestTimerIfRunning() {
   function getAvailableCategoriesForLevel(lvl) {
-  function syncCategoriesWithLevel(lvl) {
+  function applyCategoriesForLevel(lvl, user = currentUser, preferredCategories = null) {
+    const available = getAvailableCategoriesForLevel(lvl);
+    const resolved = Array.isArray(preferredCategories)
+  function syncCategoriesWithLevel(lvl, user = currentUser) {
   function resetAllLevelsAndCountersForLogout() {
     const resetState = buildGuestResetState({
   function handleToggleCategory(cat) {
     const available = getAvailableCategoriesForLevel(currentLevel);
-      const next = activeCategories.filter(c => c !== cat);
+    const currentValid = normalizeCategoriesForLevel(activeCategories, available);
+      const filtered = currentValid.filter(c => c !== cat);
   const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   function playSound(type) {
     const osc = audioCtx.createOscillator();
@@ -2548,6 +2556,29 @@ function drawFallbackMark(ctx, cx, cy, size, strokeColor = BRAND_BLUE_PRIMARY) {
   const dpr = Math.min(window.devicePixelRatio || 2, 3);
   const splashUrl = await generateIosSplashDataUrl(width, height, dpr, '/icon-512.png');
   let linkEl = document.querySelector('link[rel="apple-touch-startup-image"]');
+=== ./src/utils/categoryPreferences.js ===
+const STORAGE_KEY_PREFIX = 'rkai_active_categories_';
+export const ALL_TASK_CATEGORIES = Object.freeze(['statement', 'negative', 'question']);
+function getStorageKey(user = null) {
+function readStorageMap(user = null) {
+    const raw = localStorage.getItem(getStorageKey(user));
+    const parsed = JSON.parse(raw);
+function writeStorageMap(user = null, mapObj = {}) {
+export function normalizeCategoriesForLevel(categories, availableCategories) {
+  const available = Array.isArray(availableCategories) && availableCategories.length > 0
+  const rawList = Array.isArray(categories) ? categories : [];
+  const filtered = available.filter((cat) => rawList.includes(cat));
+export function loadSavedCategoriesForLevel(user = null, level = 1, availableCategories = ['statement']) {
+  const available = Array.isArray(availableCategories) && availableCategories.length > 0
+  const mapObj = readStorageMap(user);
+  const levelKey = String(Math.max(1, Number(level) || 1));
+  const savedForLevel = mapObj[levelKey];
+export function saveCategoriesForLevel(user = null, level = 1, categories = [], availableCategories = ['statement']) {
+  const available = Array.isArray(availableCategories) && availableCategories.length > 0
+  const normalized = normalizeCategoriesForLevel(categories, available);
+  const mapObj = readStorageMap(user);
+  const levelKey = String(Math.max(1, Number(level) || 1));
+export function clearSavedCategories(user = null) {
 === ./src/utils/overlayStack.js ===
 const overlayStack = [];
 let isPopstateListening = false;

@@ -9,6 +9,8 @@ export function renderTimerStatusBar({
   showSettingsButton,
   showPreviousTaskButton = false,
   hasPreviousTask = false,
+  readiness = null,
+  showReadiness = false,
   onToggleSound,
   onOpenSettings,
   onOpenPreviousTask
@@ -18,84 +20,109 @@ export function renderTimerStatusBar({
 
   const isPrevInteractive = showPreviousTaskButton && hasPreviousTask;
 
+  const readinessPercent = readiness ? readiness.percent : 0;
+  const readinessStatus = readiness ? readiness.status : 'collecting';
+  const readinessHint = readiness ? readiness.hint : '';
+  const readinessTitle = readiness
+    ? `${readiness.label} (${readiness.hint}, ср. темп: ${readiness.avgActiveSeconds}с; паузы отвлечения исключены)`
+    : 'Индикатор готовности к тесту';
+
   container.innerHTML = `
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--ui-gap); gap: 6px; width: 100%; min-width: 0; box-sizing: border-box;">
-      <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
-        <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;">Слова</button>
-        <button
-          type="button"
-          id="prev-task-btn"
-          ${isPrevInteractive ? '' : 'disabled'}
-          title="Посмотреть предыдущее задание"
-          aria-label="Посмотреть предыдущее задание"
-          style="
-            padding: clamp(6px, 1.1dvh, 9px) 8px;
-            font-size: 15px;
-            font-weight: 700;
-            line-height: 1;
-            cursor: ${isPrevInteractive ? 'pointer' : 'default'};
-            opacity: ${hasPreviousTask ? '1' : '0.45'};
-            visibility: ${showPreviousTaskButton ? 'visible' : 'hidden'};
-            border-radius: 6px;
-            white-space: nowrap;
-          "
-        >
-          ↩
-        </button>
-      </div>
-
-      <div style="display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; flex: 1 1 auto;">
-        <button
-          type="button"
-          id="sound-toggle-btn"
-          style="
-            background: none;
-            border: none;
-            cursor: pointer;
-            font-size: 15px;
-            padding: 2px;
-            line-height: 1;
-            visibility: ${showSoundToggle ? 'visible' : 'hidden'};
-          "
-          title="Вкл/Выкл звук"
-          aria-label="Вкл/Выкл звук"
-        >
-          ${isSoundEnabled ? '🔊' : '🔇'}
-        </button>
-
-        <div
-          id="timer-display"
-          style="
-            font-size: 13px;
-            font-weight: bold;
-            min-width: 36px;
-            text-align: center;
-            visibility: ${showTimer ? 'visible' : 'hidden'};
-          "
-        >
-          ${formattedTime}
+    <div style="display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--ui-gap); width: 100%; min-width: 0; box-sizing: border-box;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; min-width: 0; box-sizing: border-box;">
+        <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+          <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;">Слова</button>
+          <button
+            type="button"
+            id="prev-task-btn"
+            ${isPrevInteractive ? '' : 'disabled'}
+            title="Посмотреть предыдущее задание"
+            aria-label="Посмотреть предыдущее задание"
+            style="
+              padding: clamp(6px, 1.1dvh, 9px) 8px;
+              font-size: 15px;
+              font-weight: 700;
+              line-height: 1;
+              cursor: ${isPrevInteractive ? 'pointer' : 'default'};
+              opacity: ${hasPreviousTask ? '1' : '0.45'};
+              visibility: ${showPreviousTaskButton ? 'visible' : 'hidden'};
+              border-radius: 6px;
+              white-space: nowrap;
+            "
+          >
+            ↩
+          </button>
         </div>
 
-        <button
-          type="button"
-          id="settings-btn"
-          style="
-            background: none;
-            border: none;
-            cursor: pointer;
-            font-size: 15px;
-            padding: 2px;
-            line-height: 1;
-            visibility: ${showSettingsButton ? 'visible' : 'hidden'};
-          "
-          title="Настройки"
-          aria-label="Настройки"
-        >
-          ⚙️
-        </button>
+        <div style="display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; flex: 1 1 auto;">
+          <button
+            type="button"
+            id="sound-toggle-btn"
+            style="
+              background: none;
+              border: none;
+              cursor: pointer;
+              font-size: 15px;
+              padding: 2px;
+              line-height: 1;
+              visibility: ${showSoundToggle ? 'visible' : 'hidden'};
+            "
+            title="Вкл/Выкл звук"
+            aria-label="Вкл/Выкл звук"
+          >
+            ${isSoundEnabled ? '🔊' : '🔇'}
+          </button>
+
+          <div
+            id="timer-display"
+            style="
+              font-size: 13px;
+              font-weight: bold;
+              min-width: 36px;
+              text-align: center;
+              visibility: ${showTimer ? 'visible' : 'hidden'};
+            "
+          >
+            ${formattedTime}
+          </div>
+
+          <button
+            type="button"
+            id="settings-btn"
+            style="
+              background: none;
+              border: none;
+              cursor: pointer;
+              font-size: 15px;
+              padding: 2px;
+              line-height: 1;
+              visibility: ${showSettingsButton ? 'visible' : 'hidden'};
+            "
+            title="Настройки"
+            aria-label="Настройки"
+          >
+            ⚙️
+          </button>
+        </div>
+
+        <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>
       </div>
 
-      <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>
+      ${showReadiness ? `
+        <div
+          id="test-readiness-indicator"
+          class="readiness-box readiness-${readinessStatus}"
+          title="${readinessTitle}"
+        >
+          <div class="readiness-header">
+            <span class="readiness-label">Готовность к тесту: <strong>${readinessPercent}%</strong></span>
+            <span class="readiness-hint">${readinessHint}</span>
+          </div>
+          <div class="readiness-track" aria-hidden="true">
+            <div class="readiness-fill" style="width: ${readinessPercent}%;"></div>
+          </div>
+        </div>
+      ` : ''}
     </div>
   `;
 

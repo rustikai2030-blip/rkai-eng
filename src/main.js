@@ -15,6 +15,7 @@ import { isIntroHidden, showProjectPresentation } from './components/onboarding.
 import { openSettingsModal } from './components/settingsModal.js';
 import { openPreviousTaskModal } from './components/previousTaskModal.js';
 import { promptLevelUpShare } from './components/levelUpShareModal.js';
+import { createReadinessTracker } from './utils/testReadiness.js';
 import {
   recordCompletedTask,
   hasCompletedTasksHistory,
@@ -73,6 +74,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const app = document.querySelector('#app');
   initViewportAdaptation();
   applyDynamicSplashScreen().catch(() => {});
+
+  const readinessTracker = createReadinessTracker({
+    windowSize: gameConfig.readinessWindowSize,
+    passThresholdRatio: gameConfig.testPassThreshold
+  });
 
   // Счётчики ТОЛЬКО для текущей сессии (начинаются с 0 при открытии приложения)
   let sessionCorrectAnswers = 0;
@@ -205,6 +211,7 @@ document.addEventListener('DOMContentLoaded', () => {
     stopErrorSpeech();
     stopTestTimerIfRunning();
     clearCompletedTasksHistory();
+    readinessTracker.reset();
 
     const resetState = buildGuestResetState({
       defaultTestSeconds: gameConfig.testTimeSeconds,
@@ -339,7 +346,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Защита от зависания на битом чанке после свежего деплоя
   window.addEventListener('error', (event) => {
     const isAssetError = event?.target && (event.target.tagName === 'SCRIPT' || event.target.tagName === 'LINK');
     if (isAssetError) {
@@ -422,12 +428,22 @@ document.addEventListener('DOMContentLoaded', () => {
     syncUserProgressToCloud(true);
   });
 
+  window.addEventListener('blur', () => {
+    readinessTracker.handleAwayStart(Date.now());
+  });
+
+  window.addEventListener('focus', () => {
+    readinessTracker.handleAwayEnd(Date.now());
+  });
+
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'hidden') {
+      readinessTracker.handleAwayStart(Date.now());
       clearPendingAdvance();
       stopErrorSpeech();
       syncUserProgressToCloud(true);
     } else if (document.visibilityState === 'visible') {
+      readinessTracker.handleAwayEnd(Date.now());
       resetViewportPosition();
       if ('serviceWorker' in navigator) {
         try {
@@ -484,10 +500,6 @@ document.addEventListener('DOMContentLoaded', () => {
     pendingDirectionErrors = { ruEn: 0, enRu: 0 };
   }
 
-  /**
-   * Сохраняет принятое задание в историю сессии, чтобы пользователь мог
-   * внимательно посмотреть вопрос и принятый ответ на следующем шаге.
-   */
   function saveAcceptedTaskToSessionHistory(acceptedAnswerText) {
     if (!currentTask) return;
 
@@ -507,10 +519,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  /**
-   * Локально сохраняет прогресс всегда, а в Firestore отправляет пакетами
-   * (раз в CLOUD_SYNC_BATCH_SIZE ответов или немедленно при forceCloud = true).
-   */
   async function syncUserProgressToCloud(forceCloud = false) {
     updateStyleLevel();
     saveLocalCounters(currentUser, {
@@ -608,7 +616,6 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         const data = docSnap.data();
         const localCounters = getLocalCounters(user);
-        // Берём максимум между облаком и локальным кэшем, чтобы не потерять офлайн-прогресс
         totalCorrectAnswers = Math.max(Number(data.totalCorrect) || 0, localCounters.correct);
         totalIncorrectAnswers = Math.max(Number(data.totalIncorrect) || 0, localCounters.incorrect);
         saveLocalCounters(user, {
@@ -676,6 +683,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const result = getCyclicTask(sessionIndex, tasks, categoriesToUse);
     currentTask = result.task;
     isEnglishToRussian = result.isEnglishToRussian;
+    readinessTracker.beginQuestion(Date.now());
   }
 
   function formatTime(totalSeconds) {
@@ -732,10 +740,11 @@ document.addEventListener('DOMContentLoaded', () => {
     currentInput = "";
 
     const totalQ = gameConfig.testQuestionCount;
-    const requiredCorrect = Math.ceil(totalQ * 0.9);
+    const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
     const earnedCorrect = testCorrectCount;
 
     if (passed && earnedCorrect >= requiredCorrect) {
+      readinessTracker.reset();
       const unlockedLevel = currentLevel + 1;
       await ensureLevelLoaded(unlockedLevel, { preloadDictionaryHistory: true });
       currentLevel = unlockedLevel;
@@ -776,6 +785,10 @@ document.addEventListener('DOMContentLoaded', () => {
   ) {
     if (isAdvancingAfterSpeech) return;
 
+    if (!isTestMode) {
+      readinessTracker.recordAttempt(isCorrect, Date.now());
+    }
+
     const elementLevel = calculateElementLevel(totalCorrectAnswers);
     unsyncedAnswersCount++;
 
@@ -814,7 +827,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       const totalQ = gameConfig.testQuestionCount;
-      const requiredCorrect = Math.ceil(totalQ * 0.9);
+      const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
 
       if (testQuestionsAnswered >= totalQ) {
         if (testCorrectCount >= requiredCorrect) {
@@ -975,6 +988,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const showShareButton = !isTestMode && showCounters;
     const showTimer = elementLevel >= 3 && !isTestMode;
     const showTestButton = elementLevel >= 4;
+    const showReadiness = showTestButton && !isTestMode;
+    const readinessData = showReadiness ? readinessTracker.getReadiness() : null;
     const showSoundToggle = elementLevel >= 5;
     const showSettingsButton = Boolean(currentUser) && elementLevel >= 7;
     const showPreviousTaskButton = elementLevel >= gameConfig.maxElementLevel;
@@ -1089,6 +1104,8 @@ document.addEventListener('DOMContentLoaded', () => {
       showSettingsButton,
       showPreviousTaskButton,
       hasPreviousTask: hasPrevTask,
+      readiness: readinessData,
+      showReadiness,
       onToggleSound: () => {
         isSoundEnabled = !isSoundEnabled;
         localStorage.setItem('rkai_sound_enabled', isSoundEnabled);

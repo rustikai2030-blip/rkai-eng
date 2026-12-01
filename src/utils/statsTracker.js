@@ -147,7 +147,6 @@ export async function flushPendingDailyStats(user) {
 
       await setDoc(dayDocRef, payload, { merge: true });
     } catch (err) {
-      // Возвращаем неотправленную дельту обратно в очередь до следующей попытки
       queueDailyCloudDelta(user.uid, entry.dateKey, entry.tasks, entry.seconds);
       console.warn("Не удалось синхронизировать дневную статистику с Firestore:", err.message);
     }
@@ -206,7 +205,6 @@ export async function loadFullUserStats(user, forceRefresh = false) {
     return { ...getLocalDailyStats(null) };
   }
 
-  // Сначала сбрасываем локальную очередь в облако, чтобы данные были актуальны
   await flushPendingDailyStats(user);
 
   if (!forceRefresh && loadedStatsUids.has(user.uid)) {
@@ -226,7 +224,6 @@ export async function loadFullUserStats(user, forceRefresh = false) {
       };
     });
 
-    // Подмешиваем возможные ещё не ушедшие локальные дельты, чтобы не потерять прогресс при офлайне
     const localMap = getLocalDailyStats(user);
     Object.entries(localMap).forEach(([dateKey, localVal]) => {
       const cloudVal = cloudMap[dateKey] || { tasks: 0, seconds: 0 };

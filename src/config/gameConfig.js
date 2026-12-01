@@ -7,6 +7,8 @@ export const DEFAULT_GAME_CONFIG = Object.freeze({
   stepPerElementLevel: 5,
   testQuestionCount: 30,
   testTimeSeconds: 120,
+  testPassThreshold: 0.9,
+  readinessWindowSize: 20,
   maxElementLevel: 7
 });
 

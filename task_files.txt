@@ -11,7 +11,7 @@ import { getWrongPhrases } from './data/wrongPhrases.js';
 import { setupKeyboard } from './components/keyboard.js';
 import { setupModals } from './components/modals.js';
 import { openAdminPanel } from './components/admin.js';
-import { renderCategoryFilters } from './components/categoryFilters.js';
+import { renderCategoryFilters, getCategoryButtonsForLevel } from './components/categoryFilters.js';
 import { renderTimerStatusBar } from './components/timerStatusBar.js';
 import { isIntroHidden, showProjectPresentation } from './components/onboarding.js';
 import { openSettingsModal } from './components/settingsModal.js';
@@ -58,6 +58,11 @@ import {
 } from './utils/share.js';
 import { buildGuestResetState } from './utils/sessionReset.js';
 import {
+  loadSavedCategoriesForLevel,
+  saveCategoriesForLevel,
+  normalizeCategoriesForLevel
+} from './utils/categoryPreferences.js';
+import {
   normalizeTranslationInput,
   evaluateTranslationAnswer
 } from './utils/answerChecker.js';
@@ -88,7 +93,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let sessionIndex = 0;
   let currentLevel = 1;
-  let activeCategories = ['statement'];
+  let activeCategories = loadSavedCategoriesForLevel(null, 1, ['statement']);
   let consecutiveErrors = 0;
   let currentTask = null;
   let isEnglishToRussian = false;
@@ -179,14 +184,22 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function getAvailableCategoriesForLevel(lvl) {
-    if (lvl >= 3) return ['question', 'statement', 'negative'];
-    if (lvl === 2) return ['statement', 'negative'];
-    return ['statement'];
+    return getCategoryButtonsForLevel(lvl).map((item) => item.id);
   }
 
-  function syncCategoriesWithLevel(lvl) {
-    activeCategories = getAvailableCategoriesForLevel(lvl);
+  function applyCategoriesForLevel(lvl, user = currentUser, preferredCategories = null) {
+    const available = getAvailableCategoriesForLevel(lvl);
+    const resolved = Array.isArray(preferredCategories)
+      ? normalizeCategoriesForLevel(preferredCategories, available)
+      : loadSavedCategoriesForLevel(user, lvl, available);
+
+    activeCategories = saveCategoriesForLevel(user, lvl, resolved, available);
     resetTaskPools();
+    return activeCategories;
+  }
+
+  function syncCategoriesWithLevel(lvl, user = currentUser) {
+    return applyCategoriesForLevel(lvl, user, null);
   }
 
   function resetAllLevelsAndCountersForLogout() {
@@ -221,7 +234,7 @@ document.addEventListener('DOMContentLoaded', () => {
     testQuestionsAnswered = resetState.testQuestionsAnswered;
     testCorrectCount = resetState.testCorrectCount;
     testSecondsLeft = resetState.testSecondsLeft;
-    activeCategories = resetState.activeCategories;
+    activeCategories = applyCategoriesForLevel(currentLevel, null, resetState.activeCategories);
 
     updateStyleLevel();
     pickNewTask();
@@ -232,14 +245,19 @@ document.addEventListener('DOMContentLoaded', () => {
     clearPendingAdvance();
     stopErrorSpeech();
     const available = getAvailableCategoriesForLevel(currentLevel);
+    if (!available.includes(cat)) return;
 
-    if (activeCategories.includes(cat)) {
-      const next = activeCategories.filter(c => c !== cat);
-      activeCategories = next.length > 0 ? next : [...available];
+    const currentValid = normalizeCategoriesForLevel(activeCategories, available);
+    let nextCategories;
+
+    if (currentValid.includes(cat)) {
+      const filtered = currentValid.filter(c => c !== cat);
+      nextCategories = filtered.length > 0 ? filtered : [...available];
     } else {
-      activeCategories = [...activeCategories, cat];
+      nextCategories = [...currentValid, cat];
     }
 
+    activeCategories = saveCategoriesForLevel(currentUser, currentLevel, nextCategories, available);
     resetTaskPools();
     currentInput = "";
     lastFeedback = "";
@@ -571,7 +589,9 @@ document.addEventListener('DOMContentLoaded', () => {
         totalCorrectAnswers = localCounters.correct;
         totalIncorrectAnswers = localCounters.incorrect;
         await ensureLevelLoaded(1, { preloadDictionaryHistory: true });
-        syncCategoriesWithLevel(1);
+        currentLevel = 1;
+        syncCategoriesWithLevel(1, user);
+        pickNewTask();
         await setDoc(userRef, {
           uid: user.uid,
           email: user.email || "anonymous",
@@ -600,7 +620,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         currentLevel = data.currentLessonLevel || 1;
         await ensureLevelLoaded(currentLevel, { preloadDictionaryHistory: true });
-        syncCategoriesWithLevel(currentLevel);
+        syncCategoriesWithLevel(currentLevel, user);
         pickNewTask();
 
         updateStyleLevel();
@@ -721,7 +741,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const unlockedLevel = currentLevel + 1;
       await ensureLevelLoaded(unlockedLevel, { preloadDictionaryHistory: true });
       currentLevel = unlockedLevel;
-      syncCategoriesWithLevel(currentLevel);
+      syncCategoriesWithLevel(currentLevel, currentUser);
       await syncUserProgressToCloud(true);
 
       pickNewTask();
@@ -1351,107 +1371,802 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
-=== FILE: ./src/components/categoryFilters.js ===
-// src/components/categoryFilters.js
+=== FILE: ./src/components/timerStatusBar.js ===
+// src/components/timerStatusBar.js
 
-export function renderCategoryFilters({
+export function renderTimerStatusBar({
   containerId,
-  currentLevel,
-  activeCategories,
-  isTestMode,
-  onToggleCategory
+  formattedTime,
+  showTimer,
+  showSoundToggle,
+  isSoundEnabled,
+  showSettingsButton,
+  showPreviousTaskButton = false,
+  hasPreviousTask = false,
+  onToggleSound,
+  onOpenSettings,
+  onOpenPreviousTask
 }) {
   const container = document.getElementById(containerId);
   if (!container) return;
 
-  if (isTestMode) {
-    container.innerHTML = '';
-    return;
-  }
-
-  const buttons = [];
-
-  if (currentLevel >= 3) {
-    buttons.push({ id: 'question', label: 'Вопрос' });
-  }
-
-  buttons.push({ id: 'statement', label: 'Утверждение' });
-
-  if (currentLevel >= 2) {
-    buttons.push({ id: 'negative', label: 'Отрицание' });
-  }
+  const isPrevInteractive = showPreviousTaskButton && hasPreviousTask;
 
   container.innerHTML = `
-    <div style="display: flex; justify-content: center; gap: 6px; margin-bottom: var(--ui-gap, 8px);">
-      ${buttons.map(btn => {
-        const isActive = activeCategories.includes(btn.id);
-        return `
-          <button 
-            class="cat-filter-btn" 
-            data-cat="${btn.id}" 
-            style="
-              flex: 1;
-              padding: clamp(6px, 1.1dvh, 9px) 4px;
-              font-size: clamp(12px, 1.9dvh, 14px);
-              font-weight: 700;
-              cursor: pointer;
-              border-radius: var(--border-radius, 8px);
-              background: ${isActive ? 'var(--accent, #38bdf8)' : 'var(--btn-bg, transparent)'};
-              color: ${isActive ? '#ffffff' : 'inherit'};
-              border: 2px solid ${isActive ? 'var(--accent, #38bdf8)' : 'var(--btn-border, currentColor)'};
-              opacity: ${isActive ? '1' : '0.55'};
-              transition: all 0.2s ease;
-            "
-          >
-            ${btn.label}
-          </button>
-        `;
-      }).join('')}
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--ui-gap); gap: 6px; width: 100%; min-width: 0; box-sizing: border-box;">
+      <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+        <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;">Слова</button>
+        <button
+          type="button"
+          id="prev-task-btn"
+          ${isPrevInteractive ? '' : 'disabled'}
+          title="Посмотреть предыдущее задание"
+          aria-label="Посмотреть предыдущее задание"
+          style="
+            padding: clamp(6px, 1.1dvh, 9px) 8px;
+            font-size: 15px;
+            font-weight: 700;
+            line-height: 1;
+            cursor: ${isPrevInteractive ? 'pointer' : 'default'};
+            opacity: ${hasPreviousTask ? '1' : '0.45'};
+            visibility: ${showPreviousTaskButton ? 'visible' : 'hidden'};
+            border-radius: 6px;
+            white-space: nowrap;
+          "
+        >
+          ↩
+        </button>
+      </div>
+
+      <div style="display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; flex: 1 1 auto;">
+        <button
+          type="button"
+          id="sound-toggle-btn"
+          style="
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-size: 15px;
+            padding: 2px;
+            line-height: 1;
+            visibility: ${showSoundToggle ? 'visible' : 'hidden'};
+          "
+          title="Вкл/Выкл звук"
+          aria-label="Вкл/Выкл звук"
+        >
+          ${isSoundEnabled ? '🔊' : '🔇'}
+        </button>
+
+        <div
+          id="timer-display"
+          style="
+            font-size: 13px;
+            font-weight: bold;
+            min-width: 36px;
+            text-align: center;
+            visibility: ${showTimer ? 'visible' : 'hidden'};
+          "
+        >
+          ${formattedTime}
+        </div>
+
+        <button
+          type="button"
+          id="settings-btn"
+          style="
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-size: 15px;
+            padding: 2px;
+            line-height: 1;
+            visibility: ${showSettingsButton ? 'visible' : 'hidden'};
+          "
+          title="Настройки"
+          aria-label="Настройки"
+        >
+          ⚙️
+        </button>
+      </div>
+
+      <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>
     </div>
   `;
 
-  container.querySelectorAll('.cat-filter-btn').forEach(btn => {
-    btn.onclick = () => {
-      const cat = btn.getAttribute('data-cat');
-      onToggleCategory(cat);
-    };
-  });
-}
-=== FILE: ./src/utils/sessionReset.js ===
-// src/utils/sessionReset.js
-import { saveLocalCounters } from './statsTracker.js';
-import { resetTaskPools } from '../data/tasks.js';
-
-/**
- * Формирует чистое начальное состояние уровней, счётчиков и сессии
- * при выходе из аккаунта (переходе в гостевой режим).
- */
-export function buildGuestResetState({ defaultTestSeconds = 120, resetGuestStorage = true } = {}) {
-  if (resetGuestStorage) {
-    saveLocalCounters(null, { correct: 0, incorrect: 0 });
+  const prevTaskBtn = container.querySelector('#prev-task-btn');
+  if (prevTaskBtn && isPrevInteractive && typeof onOpenPreviousTask === 'function') {
+    prevTaskBtn.onclick = onOpenPreviousTask;
   }
 
-  resetTaskPools();
+  const soundBtn = container.querySelector('#sound-toggle-btn');
+  if (soundBtn && typeof onToggleSound === 'function') {
+    soundBtn.onclick = onToggleSound;
+  }
 
-  return {
-    currentUser: null,
-    isAdminUser: false,
-    currentLevel: 1,
-    sessionCorrectAnswers: 0,
-    sessionIncorrectAnswers: 0,
-    totalCorrectAnswers: 0,
-    totalIncorrectAnswers: 0,
-    sessionIndex: 0,
-    consecutiveErrors: 0,
-    currentInput: '',
-    lastFeedback: '',
-    lastFeedbackColor: '',
-    secondsElapsed: 0,
-    lastSyncedSeconds: 0,
-    isTestMode: false,
-    testQuestionsAnswered: 0,
-    testCorrectCount: 0,
-    testSecondsLeft: Math.max(10, Number(defaultTestSeconds) || 120),
-    activeCategories: ['statement']
+  const settingsBtn = container.querySelector('#settings-btn');
+  if (settingsBtn && typeof onOpenSettings === 'function') {
+    settingsBtn.onclick = onOpenSettings;
+  }
+}
+=== FILE: ./src/config/gameConfig.js ===
+// src/config/gameConfig.js
+import { doc, getDoc, setDoc } from "firebase/firestore";
+import { db } from "../firebase.js";
+
+export const DEFAULT_GAME_CONFIG = Object.freeze({
+  stepPerStyleLevel: 5,
+  stepPerElementLevel: 5,
+  testQuestionCount: 30,
+  testTimeSeconds: 120,
+  maxElementLevel: 7
+});
+
+export const gameConfig = {
+  ...DEFAULT_GAME_CONFIG
+};
+
+function sanitizePositiveInt(value, fallback, min = 1) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < min) {
+    return fallback;
+  }
+  return Math.floor(num);
+}
+
+export function applyGameSettings(rawData = {}) {
+  gameConfig.stepPerStyleLevel = sanitizePositiveInt(
+    rawData.stepPerStyleLevel,
+    DEFAULT_GAME_CONFIG.stepPerStyleLevel,
+    1
+  );
+  gameConfig.stepPerElementLevel = sanitizePositiveInt(
+    rawData.stepPerElementLevel,
+    DEFAULT_GAME_CONFIG.stepPerElementLevel,
+    1
+  );
+  gameConfig.testQuestionCount = sanitizePositiveInt(
+    rawData.testQuestionCount,
+    DEFAULT_GAME_CONFIG.testQuestionCount,
+    1
+  );
+  gameConfig.testTimeSeconds = sanitizePositiveInt(
+    rawData.testTimeSeconds,
+    DEFAULT_GAME_CONFIG.testTimeSeconds,
+    10
+  );
+  return gameConfig;
+}
+
+export async function loadGameSettings() {
+  try {
+    const settingsRef = doc(db, "settings", "game");
+    const docSnap = await getDoc(settingsRef);
+    if (docSnap.exists()) {
+      applyGameSettings(docSnap.data());
+    }
+  } catch (err) {
+    console.warn("Не удалось загрузить настройки из Firestore:", err.message);
+  }
+  return gameConfig;
+}
+
+export async function saveGameSettings(nextValues) {
+  const normalized = {
+    stepPerStyleLevel: sanitizePositiveInt(
+      nextValues.stepPerStyleLevel,
+      gameConfig.stepPerStyleLevel,
+      1
+    ),
+    stepPerElementLevel: sanitizePositiveInt(
+      nextValues.stepPerElementLevel,
+      gameConfig.stepPerElementLevel,
+      1
+    ),
+    testQuestionCount: sanitizePositiveInt(
+      nextValues.testQuestionCount,
+      gameConfig.testQuestionCount,
+      1
+    ),
+    testTimeSeconds: sanitizePositiveInt(
+      nextValues.testTimeSeconds,
+      gameConfig.testTimeSeconds,
+      10
+    )
   };
+
+  const settingsRef = doc(db, "settings", "game");
+  await setDoc(settingsRef, normalized, { merge: true });
+  applyGameSettings(normalized);
+  return gameConfig;
+}
+
+loadGameSettings();
+
+export function calculateStyleLevel(totalCorrect) {
+  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
+  return Math.floor(safeCorrect / gameConfig.stepPerStyleLevel);
+}
+
+export function calculateElementLevel(totalCorrect) {
+  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
+  const level = Math.floor(safeCorrect / gameConfig.stepPerElementLevel);
+  return Math.min(level, gameConfig.maxElementLevel);
+}
+=== FILE: ./src/utils/statsTracker.js ===
+// src/utils/statsTracker.js
+import { collection, doc, getDocs, setDoc, deleteDoc, increment, serverTimestamp } from "firebase/firestore";
+import { db } from "../firebase.js";
+
+const LOCAL_STATS_PREFIX = 'rkai_daily_stats_';
+const LOCAL_COUNTERS_PREFIX = 'rkai_counters_';
+
+// Накопленные в памяти дельты дневной статистики по ключу `${uid}_${dateKey}`
+const pendingDailyDeltas = new Map();
+// Кэш флага загрузки полной статистики из Firestore в рамках текущей сессии
+const loadedStatsUids = new Set();
+
+export function getScopeKey(user) {
+  return user && user.uid ? `user_${user.uid}` : 'guest';
+}
+
+function getLocalCountersKey(user) {
+  return `${LOCAL_COUNTERS_PREFIX}${getScopeKey(user)}`;
+}
+
+function getLocalStatsKey(user) {
+  return `${LOCAL_STATS_PREFIX}${getScopeKey(user)}`;
+}
+
+/**
+ * Возвращает ключ даты в локальном часовом поясе: YYYY-MM-DD
+ */
+export function getLocalDateKey(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Форматирует секунды в минуты или часы (без секунд)
+ */
+export function formatStatsDuration(totalSeconds) {
+  const secs = Math.max(0, Math.round(totalSeconds || 0));
+  if (secs === 0) return '0 мин';
+
+  const totalMinutes = Math.round(secs / 60);
+  if (totalMinutes < 1) return '< 1 мин';
+
+  if (totalMinutes < 60) {
+    return `${totalMinutes} мин`;
+  }
+
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return mins > 0 ? `${hours} ч ${mins} мин` : `${hours} ч`;
+}
+
+/**
+ * Загружает дневную статистику из localStorage для конкретного scope (user / guest)
+ */
+export function getLocalDailyStats(user = null) {
+  try {
+    const raw = localStorage.getItem(getLocalStatsKey(user));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    console.warn("Ошибка чтения локальной статистики:", e);
+    return {};
+  }
+}
+
+function saveLocalDailyStats(user, statsMap) {
+  try {
+    localStorage.setItem(getLocalStatsKey(user), JSON.stringify(statsMap));
+  } catch (e) {
+    console.warn("Ошибка сохранения локальной статистики:", e);
+  }
+}
+
+/**
+ * Единое хранилище счётчиков правильных и неправильных ответов (гость / пользователь)
+ */
+export function getLocalCounters(user) {
+  try {
+    const raw = localStorage.getItem(getLocalCountersKey(user));
+    if (!raw) return { correct: 0, incorrect: 0 };
+    const parsed = JSON.parse(raw);
+    return {
+      correct: Math.max(0, Number(parsed?.correct) || 0),
+      incorrect: Math.max(0, Number(parsed?.incorrect) || 0)
+    };
+  } catch (e) {
+    console.warn("Ошибка чтения счётчиков:", e);
+    return { correct: 0, incorrect: 0 };
+  }
+}
+
+export function saveLocalCounters(user, { correct = 0, incorrect = 0 }) {
+  try {
+    const normalized = {
+      correct: Math.max(0, Number(correct) || 0),
+      incorrect: Math.max(0, Number(incorrect) || 0)
+    };
+    localStorage.setItem(getLocalCountersKey(user), JSON.stringify(normalized));
+    return normalized;
+  } catch (e) {
+    console.warn("Ошибка сохранения счётчиков:", e);
+    return { correct: 0, incorrect: 0 };
+  }
+}
+
+function queueDailyCloudDelta(uid, dateKey, tasksDelta, secondsDelta) {
+  if (!uid) return;
+  const safeTasks = Math.max(0, Number(tasksDelta) || 0);
+  const safeSeconds = Math.max(0, Number(secondsDelta) || 0);
+  if (safeTasks <= 0 && safeSeconds <= 0) return;
+
+  const mapKey = `${uid}::${dateKey}`;
+  const existing = pendingDailyDeltas.get(mapKey) || { uid, dateKey, tasks: 0, seconds: 0 };
+  existing.tasks += safeTasks;
+  existing.seconds += safeSeconds;
+  pendingDailyDeltas.set(mapKey, existing);
+}
+
+/**
+ * Отправляет все накопленные в памяти дельты дневной статистики в Firestore одним пакетом.
+ */
+export async function flushPendingDailyStats(user) {
+  if (!user || !user.uid) return;
+
+  const entriesToFlush = [];
+  pendingDailyDeltas.forEach((item, mapKey) => {
+    if (item.uid === user.uid && (item.tasks > 0 || item.seconds > 0)) {
+      entriesToFlush.push({ mapKey, ...item });
+    }
+  });
+
+  if (entriesToFlush.length === 0) return;
+
+  for (const entry of entriesToFlush) {
+    pendingDailyDeltas.delete(entry.mapKey);
+    try {
+      const dayDocRef = doc(db, "users", user.uid, "dailyStats", entry.dateKey);
+      const payload = {
+        date: entry.dateKey,
+        updatedAt: serverTimestamp()
+      };
+      if (entry.tasks > 0) payload.tasks = increment(entry.tasks);
+      if (entry.seconds > 0) payload.seconds = increment(entry.seconds);
+
+      await setDoc(dayDocRef, payload, { merge: true });
+    } catch (err) {
+      // Возвращаем неотправленную дельту обратно в очередь до следующей попытки
+      queueDailyCloudDelta(user.uid, entry.dateKey, entry.tasks, entry.seconds);
+      console.warn("Не удалось синхронизировать дневную статистику с Firestore:", err.message);
+    }
+  }
+}
+
+/**
+ * Единая запись результата ответа:
+ * обновляет локальные счётчики и ставит дневную статистику в пакетную очередь синхронизации
+ */
+export async function recordAnswerAttempt({ user, isCorrect, countTowardCompletedTasks = true, flushNow = false }) {
+  const prev = getLocalCounters(user);
+  const nextCounters = isCorrect
+    ? { correct: prev.correct + 1, incorrect: prev.incorrect }
+    : { correct: prev.correct, incorrect: prev.incorrect + 1 };
+
+  saveLocalCounters(user, nextCounters);
+
+  if (isCorrect && countTowardCompletedTasks) {
+    await recordDailyProgress({ user, tasksDelta: 1, secondsDelta: 0, flushNow });
+  }
+
+  return nextCounters;
+}
+
+/**
+ * Записывает прогресс за текущий день локально сразу, а в Firestore — через очередь (или сразу при flushNow = true)
+ */
+export async function recordDailyProgress({ user, tasksDelta = 0, secondsDelta = 0, flushNow = false }) {
+  if (tasksDelta <= 0 && secondsDelta <= 0) return;
+
+  const dateKey = getLocalDateKey();
+  const localStats = getLocalDailyStats(user);
+  const currentDay = localStats[dateKey] || { tasks: 0, seconds: 0 };
+
+  localStats[dateKey] = {
+    tasks: (currentDay.tasks || 0) + Math.max(0, tasksDelta),
+    seconds: (currentDay.seconds || 0) + Math.max(0, secondsDelta)
+  };
+  saveLocalDailyStats(user, localStats);
+
+  if (!user) return;
+
+  queueDailyCloudDelta(user.uid, dateKey, tasksDelta, secondsDelta);
+
+  if (flushNow) {
+    await flushPendingDailyStats(user);
+  }
+}
+
+/**
+ * Загружает статистику пользователя из Firestore (1 раз за сессию) или из localStorage
+ */
+export async function loadFullUserStats(user, forceRefresh = false) {
+  if (!user) {
+    return { ...getLocalDailyStats(null) };
+  }
+
+  // Сначала сбрасываем локальную очередь в облако, чтобы данные были актуальны
+  await flushPendingDailyStats(user);
+
+  if (!forceRefresh && loadedStatsUids.has(user.uid)) {
+    return { ...getLocalDailyStats(user) };
+  }
+
+  try {
+    const statsColRef = collection(db, "users", user.uid, "dailyStats");
+    const snapshot = await getDocs(statsColRef);
+
+    const cloudMap = {};
+    snapshot.forEach((docSnap) => {
+      const data = docSnap.data();
+      cloudMap[docSnap.id] = {
+        tasks: Math.max(0, Number(data.tasks) || 0),
+        seconds: Math.max(0, Number(data.seconds) || 0)
+      };
+    });
+
+    // Подмешиваем возможные ещё не ушедшие локальные дельты, чтобы не потерять прогресс при офлайне
+    const localMap = getLocalDailyStats(user);
+    Object.entries(localMap).forEach(([dateKey, localVal]) => {
+      const cloudVal = cloudMap[dateKey] || { tasks: 0, seconds: 0 };
+      cloudMap[dateKey] = {
+        tasks: Math.max(cloudVal.tasks, Number(localVal?.tasks) || 0),
+        seconds: Math.max(cloudVal.seconds, Number(localVal?.seconds) || 0)
+      };
+    });
+
+    saveLocalDailyStats(user, cloudMap);
+    loadedStatsUids.add(user.uid);
+    return cloudMap;
+  } catch (err) {
+    console.warn("Ошибка загрузки статистики из Firestore, используются локальные данные:", err.message);
+    return { ...getLocalDailyStats(user) };
+  }
+}
+
+/**
+ * Полный сброс счётчиков и дневной статистики для указанного пользователя (например, из админки)
+ */
+export async function resetUserStatsAndCounters(uid) {
+  try {
+    localStorage.removeItem(`${LOCAL_COUNTERS_PREFIX}user_${uid}`);
+    localStorage.removeItem(`${LOCAL_STATS_PREFIX}user_${uid}`);
+    localStorage.removeItem('rkai_daily_stats');
+  } catch (e) {
+    console.warn("Ошибка очистки локальных данных при сбросе:", e);
+  }
+
+  if (!uid) return;
+
+  loadedStatsUids.delete(uid);
+  Array.from(pendingDailyDeltas.keys()).forEach((mapKey) => {
+    if (mapKey.startsWith(`${uid}::`)) {
+      pendingDailyDeltas.delete(mapKey);
+    }
+  });
+
+  try {
+    const statsColRef = collection(db, "users", uid, "dailyStats");
+    const snapshot = await getDocs(statsColRef);
+    const deletions = [];
+    snapshot.forEach((docSnap) => {
+      deletions.push(deleteDoc(docSnap.ref));
+    });
+    await Promise.all(deletions);
+  } catch (err) {
+    console.warn("Не удалось очистить dailyStats в Firestore:", err.message);
+  }
+}
+=== FILE: ./src/style.css ===
+:root {
+  --text: #6b6375;
+  --text-h: #08060d;
+  --bg: #fff;
+  --border: #e5e4e7;
+  --code-bg: #f4f3ec;
+  --accent: #aa3bff;
+  --accent-bg: rgba(170, 59, 255, 0.1);
+  --accent-border: rgba(170, 59, 255, 0.5);
+  --social-bg: rgba(244, 243, 236, 0.5);
+  --shadow:
+    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+
+  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
+
+  font: 18px/145% var(--sans);
+  letter-spacing: 0.18px;
+  color-scheme: light dark;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  @media (max-width: 1024px) {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #9ca3af;
+    --text-h: #f3f4f6;
+    --bg: #16171d;
+    --border: #2e303a;
+    --code-bg: #1f2028;
+    --accent: #c084fc;
+    --accent-bg: rgba(192, 132, 252, 0.15);
+    --accent-border: rgba(192, 132, 252, 0.5);
+    --social-bg: rgba(47, 48, 58, 0.5);
+    --shadow:
+      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+  }
+
+  #social .button-icon {
+    filter: invert(1) brightness(2);
+  }
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2 {
+  font-family: var(--heading);
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+h1 {
+  font-size: 56px;
+  letter-spacing: -1.68px;
+  margin: 32px 0;
+  @media (max-width: 1024px) {
+    font-size: 36px;
+    margin: 20px 0;
+  }
+}
+h2 {
+  font-size: 24px;
+  line-height: 118%;
+  letter-spacing: -0.24px;
+  margin: 0 0 8px;
+  @media (max-width: 1024px) {
+    font-size: 20px;
+  }
+}
+p {
+  margin: 0;
+}
+
+code,
+.counter {
+  font-family: var(--mono);
+  display: inline-flex;
+  border-radius: 4px;
+  color: var(--text-h);
+}
+
+code {
+  font-size: 15px;
+  line-height: 135%;
+  padding: 4px 8px;
+  background: var(--code-bg);
+}
+
+.counter {
+  font-size: 16px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 2px solid transparent;
+  transition: border-color 0.3s;
+  margin-bottom: 24px;
+
+  &:hover {
+    border-color: var(--accent-border);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.hero {
+  position: relative;
+
+  .base,
+  .framework,
+  .vite {
+    inset-inline: 0;
+    margin: 0 auto;
+  }
+
+  .base {
+    width: 170px;
+    position: relative;
+    z-index: 0;
+  }
+
+  .framework,
+  .vite {
+    position: absolute;
+  }
+
+  .framework {
+    z-index: 1;
+    top: 34px;
+    height: 28px;
+    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
+      scale(1.4);
+  }
+
+  .vite {
+    z-index: 0;
+    top: 107px;
+    height: 26px;
+    width: auto;
+    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
+      scale(0.8);
+  }
+}
+
+#app {
+  width: 1126px;
+  max-width: 100%;
+  margin: 0 auto;
+  text-align: center;
+  border-inline: 1px solid var(--border);
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+#center {
+  display: flex;
+  flex-direction: column;
+  gap: 25px;
+  place-content: center;
+  place-items: center;
+  flex-grow: 1;
+
+  @media (max-width: 1024px) {
+    padding: 32px 20px 24px;
+    gap: 18px;
+  }
+}
+
+#next-steps {
+  display: flex;
+  border-top: 1px solid var(--border);
+  text-align: left;
+
+  & > div {
+    flex: 1 1 0;
+    padding: 32px;
+    @media (max-width: 1024px) {
+      padding: 24px 20px;
+    }
+  }
+
+  .icon {
+    margin-bottom: 16px;
+    width: 22px;
+    height: 22px;
+  }
+
+  @media (max-width: 1024px) {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+#docs {
+  border-right: 1px solid var(--border);
+
+  @media (max-width: 1024px) {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+#next-steps ul {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  gap: 8px;
+  margin: 32px 0 0;
+
+  .logo {
+    height: 18px;
+  }
+
+  a {
+    color: var(--text-h);
+    font-size: 16px;
+    border-radius: 6px;
+    background: var(--social-bg);
+    display: flex;
+    padding: 6px 12px;
+    align-items: center;
+    gap: 8px;
+    text-decoration: none;
+    transition: box-shadow 0.3s;
+
+    &:hover {
+      box-shadow: var(--shadow);
+    }
+    .button-icon {
+      height: 18px;
+      width: 18px;
+    }
+  }
+
+  @media (max-width: 1024px) {
+    margin-top: 20px;
+    flex-wrap: wrap;
+    justify-content: center;
+
+    li {
+      flex: 1 1 calc(50% - 8px);
+    }
+
+    a {
+      width: 100%;
+      justify-content: center;
+      box-sizing: border-box;
+    }
+  }
+}
+
+#spacer {
+  height: 88px;
+  border-top: 1px solid var(--border);
+  @media (max-width: 1024px) {
+    height: 48px;
+  }
+}
+
+.ticks {
+  position: relative;
+  width: 100%;
+
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    top: -4.5px;
+    border: 5px solid transparent;
+  }
+
+  &::before {
+    left: 0;
+    border-left-color: var(--border);
+  }
+  &::after {
+    right: 0;
+    border-right-color: var(--border);
+  }
 }
