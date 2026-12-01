@@ -1,871 +1,279 @@
 
-=== FILE: ./src/components/admin.js ===
-// src/components/admin.js
-import { collection, getDocs, doc, getDoc, updateDoc, deleteDoc, query, orderBy } from "firebase/firestore";
-import { db, auth } from "../firebase.js";
-import { gameConfig, saveGameSettings } from "../config/gameConfig.js";
-import { getWrongPhrases, saveWrongPhrases, initialWrongPhrases } from "../data/wrongPhrases.js";
-import { resetUserStatsAndCounters } from "../utils/statsTracker.js";
-import {
-  computeAdminAnalytics,
-  renderAnalyticsChart,
-  formatUserMetricsSummary
-} from "../utils/adminStats.js";
-import {
-  getLocalAppliedVersion,
-  triggerForceAppUpdateForAllUsers,
-  performHardPwaRefresh
-} from "../utils/appUpdate.js";
+=== FILE: ./src/utils/statsTracker.js ===
+// src/utils/statsTracker.js
+import { collection, doc, getDocs, setDoc, deleteDoc, increment, serverTimestamp } from "firebase/firestore";
+import { db } from "../firebase.js";
 
-let allUsers = [];
-let currentActiveTab = 'users';
+const LOCAL_STATS_PREFIX = 'rkai_daily_stats_';
+const LOCAL_COUNTERS_PREFIX = 'rkai_counters_';
 
-export async function openAdminPanel() {
-  const currentUser = auth.currentUser;
-  if (!currentUser) {
-    alert("Доступ запрещен. Требуется авторизация.");
-    return;
+// Накопленные в памяти дельты дневной статистики по ключу `${uid}_${dateKey}`
+const pendingDailyDeltas = new Map();
+// Кэш флага загрузки полной статистики из Firestore в рамках текущей сессии
+const loadedStatsUids = new Set();
+
+export function getScopeKey(user) {
+  return user && user.uid ? `user_${user.uid}` : 'guest';
+}
+
+function getLocalCountersKey(user) {
+  return `${LOCAL_COUNTERS_PREFIX}${getScopeKey(user)}`;
+}
+
+function getLocalStatsKey(user) {
+  return `${LOCAL_STATS_PREFIX}${getScopeKey(user)}`;
+}
+
+/**
+ * Возвращает ключ даты в локальном часовом поясе: YYYY-MM-DD
+ */
+export function getLocalDateKey(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Форматирует секунды в минуты или часы (без секунд)
+ */
+export function formatStatsDuration(totalSeconds) {
+  const secs = Math.max(0, Math.round(totalSeconds || 0));
+  if (secs === 0) return '0 мин';
+
+  const totalMinutes = Math.round(secs / 60);
+  if (totalMinutes < 1) return '< 1 мин';
+
+  if (totalMinutes < 60) {
+    return `${totalMinutes} мин`;
   }
 
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return mins > 0 ? `${hours} ч ${mins} мин` : `${hours} ч`;
+}
+
+/**
+ * Загружает дневную статистику из localStorage для конкретного scope (user / guest)
+ */
+export function getLocalDailyStats(user = null) {
   try {
-    const userDocRef = doc(db, "users", currentUser.uid);
-    const docSnap = await getDoc(userDocRef);
-    if (!docSnap.exists() || !docSnap.data().isAdmin) {
-      alert("У вас нет прав администратора для доступа к этой панели.");
-      return;
+    const raw = localStorage.getItem(getLocalStatsKey(user));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    console.warn("Ошибка чтения локальной статистики:", e);
+    return {};
+  }
+}
+
+function saveLocalDailyStats(user, statsMap) {
+  try {
+    localStorage.setItem(getLocalStatsKey(user), JSON.stringify(statsMap));
+  } catch (e) {
+    console.warn("Ошибка сохранения локальной статистики:", e);
+  }
+}
+
+/**
+ * Единое хранилище счётчиков правильных и неправильных ответов (гость / пользователь)
+ */
+export function getLocalCounters(user) {
+  try {
+    const raw = localStorage.getItem(getLocalCountersKey(user));
+    if (!raw) return { correct: 0, incorrect: 0 };
+    const parsed = JSON.parse(raw);
+    return {
+      correct: Math.max(0, Number(parsed?.correct) || 0),
+      incorrect: Math.max(0, Number(parsed?.incorrect) || 0)
+    };
+  } catch (e) {
+    console.warn("Ошибка чтения счётчиков:", e);
+    return { correct: 0, incorrect: 0 };
+  }
+}
+
+export function saveLocalCounters(user, { correct = 0, incorrect = 0 }) {
+  try {
+    const normalized = {
+      correct: Math.max(0, Number(correct) || 0),
+      incorrect: Math.max(0, Number(incorrect) || 0)
+    };
+    localStorage.setItem(getLocalCountersKey(user), JSON.stringify(normalized));
+    return normalized;
+  } catch (e) {
+    console.warn("Ошибка сохранения счётчиков:", e);
+    return { correct: 0, incorrect: 0 };
+  }
+}
+
+function queueDailyCloudDelta(uid, dateKey, tasksDelta, secondsDelta) {
+  if (!uid) return;
+  const safeTasks = Math.max(0, Number(tasksDelta) || 0);
+  const safeSeconds = Math.max(0, Number(secondsDelta) || 0);
+  if (safeTasks <= 0 && safeSeconds <= 0) return;
+
+  const mapKey = `${uid}::${dateKey}`;
+  const existing = pendingDailyDeltas.get(mapKey) || { uid, dateKey, tasks: 0, seconds: 0 };
+  existing.tasks += safeTasks;
+  existing.seconds += safeSeconds;
+  pendingDailyDeltas.set(mapKey, existing);
+}
+
+/**
+ * Отправляет все накопленные в памяти дельты дневной статистики в Firestore одним пакетом.
+ */
+export async function flushPendingDailyStats(user) {
+  if (!user || !user.uid) return;
+
+  const entriesToFlush = [];
+  pendingDailyDeltas.forEach((item, mapKey) => {
+    if (item.uid === user.uid && (item.tasks > 0 || item.seconds > 0)) {
+      entriesToFlush.push({ mapKey, ...item });
     }
-  } catch (err) {
-    console.error("Ошибка проверки прав администратора:", err);
-    alert("Ошибка проверки прав доступа.");
-    return;
-  }
-
-  let adminModal = document.getElementById('admin-modal');
-  if (!adminModal) {
-    adminModal = document.createElement('div');
-    adminModal.id = 'admin-modal';
-    adminModal.style.cssText = 'display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #f8fafc; color: #1e293b; padding: 15px; box-sizing: border-box; overflow-y: auto; text-align: left; z-index: 2000; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;';
-    document.body.appendChild(adminModal);
-  }
-
-  adminModal.style.display = 'block';
-  renderAdminMainView();
-}
-
-function renderAdminMainView() {
-  const modal = document.getElementById('admin-modal');
-  modal.innerHTML = `
-    <div style="max-width: 480px; margin: 0 auto; background: #ffffff; min-height: 100%; padding: 10px;">
-      
-      <div style="display: flex; justify-content: flex-end; align-items: center; padding: 10px 0 15px 0;">
-        <button id="admin-exit-red-btn" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
-      </div>
-
-      <div style="margin-bottom: 20px;">
-        <h1 style="font-size: 26px; font-weight: 700; margin: 0; color: #0f172a;">Админ-панель</h1>
-      </div>
-
-      <div style="display: flex; gap: 6px; margin-bottom: 20px; flex-wrap: wrap;">
-        <button class="admin-tab-btn" data-tab="users" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'users' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'users' ? '#ffffff' : '#475569'};">Пользователи</button>
-        <button class="admin-tab-btn" data-tab="phrases" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'phrases' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'phrases' ? '#ffffff' : '#475569'};">Фразы</button>
-        <button class="admin-tab-btn" data-tab="analytics" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'analytics' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'analytics' ? '#ffffff' : '#475569'};">Аналитика</button>
-        <button class="admin-tab-btn" data-tab="settings" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'settings' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'settings' ? '#ffffff' : '#475569'};">Настройки</button>
-      </div>
-
-      <div id="admin-tab-content"></div>
-
-    </div>
-  `;
-
-  document.getElementById('admin-exit-red-btn').onclick = closeAdminModal;
-
-  document.querySelectorAll('.admin-tab-btn').forEach(btn => {
-    btn.onclick = (e) => {
-      currentActiveTab = e.target.getAttribute('data-tab');
-      renderAdminMainView();
-    };
   });
 
-  if (currentActiveTab === 'users') {
-    renderUsersTab();
-  } else if (currentActiveTab === 'phrases') {
-    renderPhrasesTab();
-  } else if (currentActiveTab === 'analytics') {
-    renderAnalyticsTab();
-  } else {
-    renderSettingsTab();
-  }
-}
+  if (entriesToFlush.length === 0) return;
 
-function closeAdminModal() {
-  const modal = document.getElementById('admin-modal');
-  if (modal) modal.style.display = 'none';
-}
-
-function renderPhrasesTab() {
-  const contentContainer = document.getElementById('admin-tab-content');
-  if (!contentContainer) return;
-
-  const phrases = getWrongPhrases();
-
-  let html = `
-    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 15px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
-        <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin: 0;">Управление фразами</h3>
-        <button id="reset-phrases-default" style="background: #f59e0b; color: #fff; border: none; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;">Сбросить по умолч.</button>
-      </div>
-      <p style="font-size: 13px; color: #64748b; margin-bottom: 15px;">Здесь вы можете добавлять или удалять фразы для каждого уровня ошибок.</p>
-  `;
-
-  for (let lvl = 1; lvl <= 5; lvl++) {
-    const list = phrases[lvl] || [];
-    html += `
-      <div style="margin-bottom: 20px; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px;">
-        <h4 style="font-size: 15px; font-weight: 700; color: #1e293b; margin: 0 0 10px 0;">Уровень ${lvl} (${list.length} выраж.)</h4>
-        
-        <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;" id="phrase-list-lvl-${lvl}">
-    `;
-
-    list.forEach((phrase, index) => {
-      html += `
-        <div style="display: flex; gap: 8px; align-items: center;">
-          <input type="text" data-level="${lvl}" data-index="${index}" class="phrase-input-item" value="${phrase}" style="flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 14px;" />
-          <button data-level="${lvl}" data-index="${index}" class="delete-phrase-btn" style="background: #ef4444; color: #fff; border: none; padding: 8px 12px; border-radius: 8px; font-size: 13px; cursor: pointer;">✕</button>
-        </div>
-      `;
-    });
-
-    html += `
-        </div>
-        <div style="display: flex; gap: 8px;">
-          <input type="text" id="new-phrase-lvl-${lvl}" placeholder="Новое выражение..." style="flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #38bdf8; font-size: 14px;" />
-          <button data-level="${lvl}" class="add-phrase-btn" style="background: #22c55e; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;">Добавить</button>
-        </div>
-      </div>
-    `;
-  }
-
-  html += `</div>`;
-  contentContainer.innerHTML = html;
-
-  document.querySelectorAll('.delete-phrase-btn').forEach(btn => {
-    btn.onclick = () => {
-      const lvl = btn.getAttribute('data-level');
-      const idx = parseInt(btn.getAttribute('data-index'), 10);
-      phrases[lvl].splice(idx, 1);
-      saveWrongPhrases(phrases);
-      renderPhrasesTab();
-    };
-  });
-
-  document.querySelectorAll('.add-phrase-btn').forEach(btn => {
-    btn.onclick = () => {
-      const lvl = btn.getAttribute('data-level');
-      const input = document.getElementById(`new-phrase-lvl-${lvl}`);
-      const val = input.value.trim();
-      if (val) {
-        phrases[lvl].push(val);
-        saveWrongPhrases(phrases);
-        renderPhrasesTab();
-      }
-    };
-  });
-
-  document.querySelectorAll('.phrase-input-item').forEach(input => {
-    input.onchange = () => {
-      const lvl = input.getAttribute('data-level');
-      const idx = parseInt(input.getAttribute('data-index'), 10);
-      const val = input.value.trim();
-      if (val) {
-        phrases[lvl][idx] = val;
-        saveWrongPhrases(phrases);
-      }
-    };
-  });
-
-  document.getElementById('reset-phrases-default').onclick = () => {
-    if (confirm("Сбросить все фразы к стандартным значениям?")) {
-      saveWrongPhrases(initialWrongPhrases);
-      renderPhrasesTab();
-    }
-  };
-}
-
-async function renderSettingsTab() {
-  const contentContainer = document.getElementById('admin-tab-content');
-  if (!contentContainer) return;
-
-  const activeVer = getLocalAppliedVersion();
-
-  contentContainer.innerHTML = `
-    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px; margin-bottom: 16px;">
-      <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 8px;">Обновление PWA на устройствах</h3>
-      <p style="font-size: 13px; color: #475569; margin: 0 0 12px 0; line-height: 1.45;">
-        Текущая версия сборки на этом устройстве: <b>v${activeVer}</b>.<br>
-        Нажмите кнопку после публикации нового релиза, чтобы сбросить кэши и принудительно обновить файлы у пользователей.
-      </p>
-      <button id="force-update-all-btn" style="width: 100%; background: #0284c7; color: #ffffff; border: none; padding: 13px; border-radius: 25px; font-size: 15px; font-weight: 700; cursor: pointer;">
-        🔄 Обновить приложение у всех пользователей
-      </button>
-    </div>
-
-    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px;">
-      <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 10px;">Игровые настройки</h3>
-      
-      <div style="margin-bottom: 15px;">
-        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Шаг ответов для смены уровня стиля:</label>
-        <input type="number" id="setting-style-step-input" value="${gameConfig.stepPerStyleLevel}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-      </div>
-
-      <div style="margin-bottom: 15px;">
-        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Шаг ответов для появления элементов интерфейса:</label>
-        <input type="number" id="setting-element-step-input" value="${gameConfig.stepPerElementLevel}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-      </div>
-
-      <div style="margin-bottom: 15px;">
-        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Количество вопросов в тесте:</label>
-        <input type="number" id="setting-test-q-count" value="${gameConfig.testQuestionCount}" min="1" max="200" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-      </div>
-
-      <div style="margin-bottom: 20px;">
-        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Время теста (в секундах):</label>
-        <input type="number" id="setting-test-time" value="${gameConfig.testTimeSeconds}" min="10" max="3600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-      </div>
-
-      <button id="save-settings-btn" style="width: 100%; background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">Сохранить настройки</button>
-    </div>
-  `;
-
-  document.getElementById('force-update-all-btn').onclick = async () => {
-    if (!confirm("Выпустить новое принудительное обновление для всех пользователей и очистить кэш?")) {
-      return;
-    }
+  for (const entry of entriesToFlush) {
+    pendingDailyDeltas.delete(entry.mapKey);
     try {
-      const nextVersion = await triggerForceAppUpdateForAllUsers();
-      alert(`Выпущена версия v${nextVersion}. Сейчас устройство обновит кэш и перезагрузится.`);
-      await performHardPwaRefresh(nextVersion);
+      const dayDocRef = doc(db, "users", user.uid, "dailyStats", entry.dateKey);
+      const payload = {
+        date: entry.dateKey,
+        updatedAt: serverTimestamp()
+      };
+      if (entry.tasks > 0) payload.tasks = increment(entry.tasks);
+      if (entry.seconds > 0) payload.seconds = increment(entry.seconds);
+
+      await setDoc(dayDocRef, payload, { merge: true });
     } catch (err) {
-      alert("Ошибка запуска обновления: " + err.message);
+      queueDailyCloudDelta(user.uid, entry.dateKey, entry.tasks, entry.seconds);
+      console.warn("Не удалось синхронизировать дневную статистику с Firestore:", err.message);
     }
+  }
+}
+
+/**
+ * Единая запись результата ответа:
+ * обновляет локальные счётчики и ставит дневную статистику в пакетную очередь синхронизации
+ */
+export async function recordAnswerAttempt({ user, isCorrect, countTowardCompletedTasks = true, flushNow = false }) {
+  const prev = getLocalCounters(user);
+  const nextCounters = isCorrect
+    ? { correct: prev.correct + 1, incorrect: prev.incorrect }
+    : { correct: prev.correct, incorrect: prev.incorrect + 1 };
+
+  saveLocalCounters(user, nextCounters);
+
+  if (isCorrect && countTowardCompletedTasks) {
+    await recordDailyProgress({ user, tasksDelta: 1, secondsDelta: 0, flushNow });
+  }
+
+  return nextCounters;
+}
+
+/**
+ * Записывает прогресс за текущий день локально сразу, а в Firestore — через очередь (или сразу при flushNow = true)
+ */
+export async function recordDailyProgress({ user, tasksDelta = 0, secondsDelta = 0, flushNow = false }) {
+  if (tasksDelta <= 0 && secondsDelta <= 0) return;
+
+  const dateKey = getLocalDateKey();
+  const localStats = getLocalDailyStats(user);
+  const currentDay = localStats[dateKey] || { tasks: 0, seconds: 0 };
+
+  localStats[dateKey] = {
+    tasks: (currentDay.tasks || 0) + Math.max(0, tasksDelta),
+    seconds: (currentDay.seconds || 0) + Math.max(0, secondsDelta)
   };
+  saveLocalDailyStats(user, localStats);
 
-  document.getElementById('save-settings-btn').onclick = async () => {
-    const styleVal = parseInt(document.getElementById('setting-style-step-input').value, 10);
-    const elementVal = parseInt(document.getElementById('setting-element-step-input').value, 10);
-    const testQCountVal = parseInt(document.getElementById('setting-test-q-count').value, 10);
-    const testTimeVal = parseInt(document.getElementById('setting-test-time').value, 10);
+  if (!user) return;
 
-    if (isNaN(styleVal) || styleVal < 1 || isNaN(elementVal) || elementVal < 1 || isNaN(testQCountVal) || testQCountVal < 1 || isNaN(testTimeVal) || testTimeVal < 10) {
-      alert("Введите корректные числовые значения.");
-      return;
-    }
+  queueDailyCloudDelta(user.uid, dateKey, tasksDelta, secondsDelta);
 
-    try {
-      await saveGameSettings({
-        stepPerStyleLevel: styleVal,
-        stepPerElementLevel: elementVal,
-        testQuestionCount: testQCountVal,
-        testTimeSeconds: testTimeVal
-      });
-
-      alert("Настройки успешно сохранены!");
-    } catch (err) {
-      alert("Ошибка сохранения: " + err.message);
-    }
-  };
-}
-
-async function renderUsersTab() {
-  const contentContainer = document.getElementById('admin-tab-content');
-  if (!contentContainer) return;
-
-  contentContainer.innerHTML = `
-    <div style="margin-bottom: 20px;">
-      <input type="text" id="admin-user-search" placeholder="Поиск по Email или UID..." style="width: 100%; padding: 14px 18px; border-radius: 12px; border: 2px solid #0f172a; font-size: 15px; box-sizing: border-box; outline: none;" />
-    </div>
-    <div id="admin-users-container">
-      <p style="text-align: center; color: #64748b;">Загрузка списка пользователей...</p>
-    </div>
-  `;
-
-  document.getElementById('admin-user-search').addEventListener('input', (e) => {
-    filterAndRenderUsers(e.target.value);
-  });
-
-  try {
-    const usersQuery = query(collection(db, "users"), orderBy("lastLogin", "desc"));
-    const querySnapshot = await getDocs(usersQuery);
-
-    allUsers = [];
-    querySnapshot.forEach((docSnap) => {
-      allUsers.push({ id: docSnap.id, ...docSnap.data() });
-    });
-
-    filterAndRenderUsers('');
-  } catch (error) {
-    console.error("Ошибка при загрузке пользователей:", error);
-    const container = document.getElementById('admin-users-container');
-    if (container) {
-      container.innerHTML = `<p style="color: #ef4444; text-align: center;">Ошибка загрузки: ${error.message}</p>`;
-    }
+  if (flushNow) {
+    await flushPendingDailyStats(user);
   }
 }
 
-function filterAndRenderUsers(searchTerm) {
-  const container = document.getElementById('admin-users-container');
-  if (!container) return;
-
-  const term = searchTerm.toLowerCase().trim();
-  const filtered = allUsers.filter(u => 
-    (u.email && u.email.toLowerCase().includes(term)) || 
-    (u.uid && u.uid.toLowerCase().includes(term))
-  );
-
-  let html = `<h3 style="font-size: 18px; font-weight: 700; color: #1e293b; margin-bottom: 12px;">Список пользователей (${filtered.length})</h3>`;
-
-  if (filtered.length === 0) {
-    html += `<p style="color: #94a3b8; text-align: center; margin-top: 20px;">Пользователи не найдены.</p>`;
-    container.innerHTML = html;
-    return;
+/**
+ * Загружает статистику пользователя из Firestore (1 раз за сессию) или из localStorage
+ */
+export async function loadFullUserStats(user, forceRefresh = false) {
+  if (!user) {
+    return { ...getLocalDailyStats(null) };
   }
 
-  html += `<div style="display: flex; flex-direction: column; gap: 10px;">`;
+  await flushPendingDailyStats(user);
 
-  filtered.forEach((user) => {
-    const m = formatUserMetricsSummary(user);
-    const statusText = user.isAdmin ? 'Администратор' : 'Активен';
-
-    html += `
-      <div class="user-card-item" data-uid="${user.uid}" style="border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; background: #ffffff; cursor: pointer; transition: all 0.2s ease;">
-        <div style="font-weight: 700; font-size: 16px; color: #0f172a; word-break: break-all;">${user.email || 'Без email'}</div>
-        <div style="font-size: 12px; color: #94a3b8; margin: 4px 0;">UID: ${user.uid}</div>
-        <div style="font-size: 13px; color: #0284c7; font-weight: 600; margin: 4px 0;">
-          Ур. ${m.level} · Верно: ${m.correct} (${m.accuracyPercent}%) · Время: ${m.timeFormatted}
-        </div>
-        <div style="font-size: 12px; color: #64748b;">Активность: ${m.lastActiveFormatted} | ${statusText}</div>
-      </div>
-    `;
-  });
-
-  html += `</div>`;
-  container.innerHTML = html;
-
-  document.querySelectorAll('.user-card-item').forEach(card => {
-    card.addEventListener('click', () => {
-      const uid = card.getAttribute('data-uid');
-      openUserProfileView(uid);
-    });
-  });
-}
-
-async function openUserProfileView(uid) {
-  const modal = document.getElementById('admin-modal');
-  modal.innerHTML = `
-    <div style="max-width: 480px; margin: 0 auto; background: #ffffff; min-height: 100%; padding: 10px;">
-      
-      <div style="display: flex; justify-content: flex-end; align-items: center; padding: 10px 0 15px 0;">
-        <button id="admin-exit-red-btn-2" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
-      </div>
-
-      <div style="margin: 10px 0 20px 0;">
-        <button id="back-to-users-list" style="background: #22c55e; color: #ffffff; border: none; padding: 12px 24px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">← Назад к списку</button>
-      </div>
-
-      <div style="margin-bottom: 20px;">
-        <h2 style="font-size: 20px; font-weight: 700; margin: 0 0 5px 0; color: #0f172a;">Профиль:</h2>
-        <div style="font-size: 15px; color: #334155; word-break: break-all; font-weight: 600;">${uid}</div>
-      </div>
-
-      <div id="user-details-card" style="background: #f8fafc; border-radius: 16px; border: 1px solid #f1f5f9; padding: 18px; margin-bottom: 20px;">
-        <p style="text-align: center; color: #64748b;">Загрузка профиля...</p>
-      </div>
-
-      <div style="margin-top: 20px;">
-        <h4 style="font-size: 14px; color: #64748b; margin-bottom: 8px;">Данные Firestore (JSON):</h4>
-        <pre id="json-debug-view" style="background: #f1f5f9; padding: 14px; border-radius: 12px; font-size: 12px; color: #334155; overflow-x: auto; white-space: pre-wrap; font-family: monospace;"></pre>
-      </div>
-
-    </div>
-  `;
-
-  document.getElementById('admin-exit-red-btn-2').onclick = closeAdminModal;
-  document.getElementById('back-to-users-list').onclick = () => renderAdminMainView();
-
-  try {
-    const userDocRef = doc(db, "users", uid);
-    const docSnap = await getDoc(userDocRef);
-
-    if (!docSnap.exists()) {
-      document.getElementById('user-details-card').innerHTML = `<p style="color: #ef4444;">Пользователь не найден.</p>`;
-      return;
-    }
-
-    const userData = docSnap.data();
-    const isAdmin = !!userData.isAdmin;
-    const m = formatUserMetricsSummary(userData);
-
-    const catErrorsHtml = m.categoryErrors.length > 0
-      ? m.categoryErrors.map(c => `<span style="display: inline-block; background: #fee2e2; color: #991b1b; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 600;">${c.label}: ${c.count}</span>`).join(' ')
-      : `<span style="font-size: 12px; color: #64748b;">Нет зафиксированных ошибок по категориям</span>`;
-
-    document.getElementById('user-details-card').innerHTML = `
-      <div style="font-size: 16px; font-weight: 600; color: #1e293b; margin-bottom: 12px;">
-        Статус: <span style="color: ${isAdmin ? '#16a34a' : '#475569'};">${isAdmin ? 'Администратор' : 'Обычный пользователь'}</span>
-      </div>
-
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; font-size: 13px; color: #334155;">
-        <div><b>Уровень:</b> ${m.level}</div>
-        <div><b>Точность:</b> ${m.accuracyPercent}%</div>
-        <div><b>Верно:</b> ${m.correct}</div>
-        <div><b>Ошибок:</b> ${m.incorrect}</div>
-        <div><b>Время:</b> ${m.timeFormatted}</div>
-        <div><b>Регистрация:</b> ${m.regDateFormatted}</div>
-      </div>
-
-      <div style="margin-bottom: 16px; padding-top: 10px; border-top: 1px solid #e2e8f0;">
-        <div style="font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 6px;">Ошибки по типам заданий:</div>
-        <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">${catErrorsHtml}</div>
-        <div style="font-size: 12px; color: #64748b;">Направления ошибок: Рус→Англ (${m.ruEnErrors}), Англ→Рус (${m.enRuErrors})</div>
-      </div>
-
-      <div style="display: flex; flex-direction: column; gap: 12px;">
-        <button id="toggle-admin-role-btn" style="background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
-          ${isAdmin ? 'Снять права админа' : 'Назначить админом'}
-        </button>
-
-        <button id="reset-user-counter-btn" style="background: #f59e0b; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
-          Обнулить счётчик заданий
-        </button>
-
-        <button id="delete-user-data-btn" style="background: #ffffff; color: #ef4444; border: 2px solid #fca5a5; padding: 12px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;">
-          🗑 Удалить данные
-        </button>
-      </div>
-    `;
-
-    document.getElementById('json-debug-view').textContent = JSON.stringify({ id: uid, ...userData }, null, 2);
-
-    document.getElementById('toggle-admin-role-btn').onclick = async () => {
-      try {
-        await updateDoc(userDocRef, { isAdmin: !isAdmin });
-        alert(isAdmin ? "Права администратора сняты." : "Пользователь назначен администратором!");
-        openUserProfileView(uid);
-      } catch (err) {
-        alert("Ошибка изменения роли: " + err.message);
-      }
-    };
-
-    document.getElementById('reset-user-counter-btn').onclick = async () => {
-      if (confirm("Вы действительно хотите обнулить счётчик пройденных заданий и сбросить уровень?")) {
-        try {
-          await updateDoc(userDocRef, {
-            totalCorrect: 0,
-            totalIncorrect: 0,
-            currentLessonLevel: 1,
-            totalTimeSpent: 0,
-            errorStats: {}
-          });
-          await resetUserStatsAndCounters(uid);
-          alert("Прогресс и статистика сброшены!");
-          openUserProfileView(uid);
-        } catch (err) {
-          alert("Ошибка обнуления: " + err.message);
-        }
-      }
-    };
-
-    document.getElementById('delete-user-data-btn').onclick = async () => {
-      if (confirm("Вы уверены, что хотите полностью удалить этого пользователя из базы?")) {
-        try {
-          await resetUserStatsAndCounters(uid);
-          await deleteDoc(userDocRef);
-          alert("Пользователь успешно удален.");
-          renderAdminMainView();
-        } catch (err) {
-          alert("Ошибка удаления: " + err.message);
-        }
-      }
-    };
-
-  } catch (error) {
-    console.error("Ошибка загрузки профиля:", error);
+  if (!forceRefresh && loadedStatsUids.has(user.uid)) {
+    return { ...getLocalDailyStats(user) };
   }
-}
-
-async function renderAnalyticsTab() {
-  const contentContainer = document.getElementById('admin-tab-content');
-  if (!contentContainer) return;
-
-  contentContainer.innerHTML = `
-    <p style="text-align: center; color: #64748b; padding: 20px 0;">Расчёт аналитики...</p>
-  `;
 
   try {
-    const usersSnap = await getDocs(collection(db, "users"));
-    const usersList = [];
-    usersSnap.forEach((docSnap) => {
-      usersList.push({ id: docSnap.id, ...docSnap.data() });
+    const statsColRef = collection(db, "users", user.uid, "dailyStats");
+    const snapshot = await getDocs(statsColRef);
+
+    const cloudMap = {};
+    snapshot.forEach((docSnap) => {
+      const data = docSnap.data();
+      cloudMap[docSnap.id] = {
+        tasks: Math.max(0, Number(data.tasks) || 0),
+        seconds: Math.max(0, Number(data.seconds) || 0)
+      };
     });
 
-    const summary = computeAdminAnalytics(usersList, 12);
+    const localMap = getLocalDailyStats(user);
+    Object.entries(localMap).forEach(([dateKey, localVal]) => {
+      const cloudVal = cloudMap[dateKey] || { tasks: 0, seconds: 0 };
+      cloudMap[dateKey] = {
+        tasks: Math.max(cloudVal.tasks, Number(localVal?.tasks) || 0),
+        seconds: Math.max(cloudVal.seconds, Number(localVal?.seconds) || 0)
+      };
+    });
 
-    const levelsHtml = summary.levelsDistribution.length > 0
-      ? summary.levelsDistribution.map(item => `
-          <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; font-size: 14px;">
-            <span style="font-weight: 600; color: #1e293b;">Уровень ${item.level}</span>
-            <span style="font-weight: 700; color: #0284c7;">${item.count} чел.</span>
-          </div>
-        `).join('')
-      : `<div style="font-size: 13px; color: #94a3b8;">Нет данных по уровням</div>`;
-
-    const errorCatsHtml = summary.topErrorCategories.length > 0
-      ? summary.topErrorCategories.map(item => `
-          <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 10px; font-size: 14px;">
-            <span style="font-weight: 600; color: #881337;">${item.label}</span>
-            <span style="font-weight: 700; color: #e11d48;">${item.count} ошибок</span>
-          </div>
-        `).join('')
-      : `<div style="font-size: 13px; color: #94a3b8;">Ошибок по категориям пока не зафиксировано</div>`;
-
-    contentContainer.innerHTML = `
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;">
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
-          <div style="font-size: 22px; font-weight: 800; color: #0f172a;">${summary.totalUsers}</div>
-          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Всего пользователей</div>
-        </div>
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
-          <div style="font-size: 22px; font-weight: 800; color: #16a34a;">${summary.active7dCount}</div>
-          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Активных за 7 дней</div>
-        </div>
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
-          <div style="font-size: 22px; font-weight: 800; color: #0284c7;">${summary.accuracyPercent}%</div>
-          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Точность ответов</div>
-        </div>
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
-          <div style="font-size: 20px; font-weight: 800; color: #0f172a;">${summary.totalTimeFormatted}</div>
-          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Суммарное время</div>
-        </div>
-      </div>
-
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 16px;">
-        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Динамика за 12 дней</div>
-        <div style="display: flex; gap: 16px; justify-content: center; margin-bottom: 12px; font-size: 12px; font-weight: 600;">
-          <div style="display: flex; align-items: center; gap: 6px; color: #334155;">
-            <span style="display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #22c55e;"></span> Активные (DAU)
-          </div>
-          <div style="display: flex; align-items: center; gap: 6px; color: #334155;">
-            <span style="display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #38bdf8;"></span> Новые пользователи
-          </div>
-        </div>
-        <canvas id="analytics-chart" style="width: 100%; height: 210px; display: block;"></canvas>
-      </div>
-
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 16px;">
-        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Распределение по уровням</div>
-        <div style="display: flex; flex-direction: column; gap: 8px;">
-          ${levelsHtml}
-        </div>
-      </div>
-
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px;">
-        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Ошибки по типам заданий</div>
-        <div style="display: flex; flex-direction: column; gap: 8px;">
-          ${errorCatsHtml}
-        </div>
-      </div>
-    `;
-
-    const canvas = document.getElementById('analytics-chart');
-    renderAnalyticsChart(canvas, summary.series);
+    saveLocalDailyStats(user, cloudMap);
+    loadedStatsUids.add(user.uid);
+    return cloudMap;
   } catch (err) {
-    console.error("Ошибка загрузки аналитики:", err);
-    contentContainer.innerHTML = `<p style="color: #ef4444; text-align: center;">Ошибка загрузки аналитики: ${err.message}</p>`;
+    console.warn("Ошибка загрузки статистики из Firestore, используются локальные данные:", err.message);
+    return { ...getLocalDailyStats(user) };
   }
 }
-=== FILE: ./src/utils/adminStats.js ===
-// src/utils/adminStats.js
-import { formatStatsDuration, getLocalDateKey } from './statsTracker.js';
 
-const CATEGORY_LABELS = {
-  statement: 'Утверждения',
-  negative: 'Отрицания',
-  question: 'Вопросы',
-  unknown: 'Прочее'
-};
-
-function extractDate(rawVal) {
-  if (!rawVal) return null;
-  if (typeof rawVal.toDate === 'function') {
-    const d = rawVal.toDate();
-    return Number.isNaN(d.getTime()) ? null : d;
+/**
+ * Полный сброс счётчиков и дневной статистики для указанного пользователя (например, из админки)
+ */
+export async function resetUserStatsAndCounters(uid) {
+  try {
+    localStorage.removeItem(`${LOCAL_COUNTERS_PREFIX}user_${uid}`);
+    localStorage.removeItem(`${LOCAL_STATS_PREFIX}user_${uid}`);
+    localStorage.removeItem('rkai_daily_stats');
+  } catch (e) {
+    console.warn("Ошибка очистки локальных данных при сбросе:", e);
   }
-  if (rawVal instanceof Date) {
-    return Number.isNaN(rawVal.getTime()) ? null : rawVal;
-  }
-  if (typeof rawVal === 'number') {
-    const d = new Date(rawVal);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
-  if (typeof rawVal === 'string') {
-    const d = new Date(rawVal);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
-  return null;
-}
 
-export function formatUserMetricsSummary(userData = {}) {
-  const correct = Math.max(0, Number(userData.totalCorrect) || 0);
-  const incorrect = Math.max(0, Number(userData.totalIncorrect) || 0);
-  const totalAnswers = correct + incorrect;
-  const accuracyPercent = totalAnswers > 0
-    ? Math.round((correct / totalAnswers) * 100)
-    : 0;
-  const level = Math.max(1, Number(userData.currentLessonLevel) || 1);
-  const timeFormatted = formatStatsDuration(userData.totalTimeSpent || 0);
+  if (!uid) return;
 
-  const byCategoryRaw = userData.errorStats?.byCategory || {};
-  const categoryErrors = Object.entries(byCategoryRaw)
-    .map(([key, count]) => ({
-      key,
-      label: CATEGORY_LABELS[key] || key,
-      count: Math.max(0, Number(count) || 0)
-    }))
-    .filter((item) => item.count > 0)
-    .sort((a, b) => b.count - a.count);
+  loadedStatsUids.delete(uid);
+  Array.from(pendingDailyDeltas.keys()).forEach((mapKey) => {
+    if (mapKey.startsWith(`${uid}::`)) {
+      pendingDailyDeltas.delete(mapKey);
+    }
+  });
 
-  const byDirectionRaw = userData.errorStats?.byDirection || {};
-  const ruEnErrors = Math.max(0, Number(byDirectionRaw.ruEn) || 0);
-  const enRuErrors = Math.max(0, Number(byDirectionRaw.enRu) || 0);
-
-  const regDateObj = extractDate(userData.createdAt);
-  const regDateFormatted = regDateObj ? regDateObj.toLocaleDateString('ru-RU') : '—';
-
-  const lastActiveObj = extractDate(userData.lastActive) || extractDate(userData.lastLogin);
-  const lastActiveFormatted = lastActiveObj ? lastActiveObj.toLocaleDateString('ru-RU') : '—';
-
-  return {
-    level,
-    correct,
-    incorrect,
-    accuracyPercent,
-    timeFormatted,
-    regDateFormatted,
-    lastActiveFormatted,
-    categoryErrors,
-    ruEnErrors,
-    enRuErrors
-  };
-}
-
-export function computeAdminAnalytics(usersList = [], daysCount = 12) {
-  const safeUsers = Array.isArray(usersList) ? usersList : [];
-  const totalUsers = safeUsers.length;
-
-  const now = new Date();
-  const todayKey = getLocalDateKey(now);
-  const sevenDaysAgo = new Date(now);
-  sevenDaysAgo.setHours(0, 0, 0, 0);
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
-  const sevenDaysAgoKey = getLocalDateKey(sevenDaysAgo);
-
-  let totalCorrect = 0;
-  let totalIncorrect = 0;
-  let totalSeconds = 0;
-  let active7dCount = 0;
-
-  const dauByDay = {};
-  const regByDay = {};
-  const levelCounts = {};
-  const aggCategoryErrors = {};
-
-  safeUsers.forEach((user) => {
-    const correct = Math.max(0, Number(user.totalCorrect) || 0);
-    const incorrect = Math.max(0, Number(user.totalIncorrect) || 0);
-    const seconds = Math.max(0, Number(user.totalTimeSpent) || 0);
-    const level = Math.max(1, Number(user.currentLessonLevel) || 1);
-
-    totalCorrect += correct;
-    totalIncorrect += incorrect;
-    totalSeconds += seconds;
-    levelCounts[level] = (levelCounts[level] || 0) + 1;
-
-    const byCategoryRaw = user.errorStats?.byCategory || {};
-    Object.entries(byCategoryRaw).forEach(([cat, cnt]) => {
-      const n = Math.max(0, Number(cnt) || 0);
-      if (n > 0) {
-        aggCategoryErrors[cat] = (aggCategoryErrors[cat] || 0) + n;
-      }
+  try {
+    const statsColRef = collection(db, "users", uid, "dailyStats");
+    const snapshot = await getDocs(statsColRef);
+    const deletions = [];
+    snapshot.forEach((docSnap) => {
+      deletions.push(deleteDoc(docSnap.ref));
     });
-
-    const activityDate = extractDate(user.lastActive) || extractDate(user.lastLogin);
-    if (activityDate) {
-      const actKey = getLocalDateKey(activityDate);
-      dauByDay[actKey] = (dauByDay[actKey] || 0) + 1;
-      if (actKey >= sevenDaysAgoKey && actKey <= todayKey) {
-        active7dCount++;
-      }
-    }
-
-    const regDate = extractDate(user.createdAt) || extractDate(user.lastLogin);
-    if (regDate) {
-      const regKey = getLocalDateKey(regDate);
-      regByDay[regKey] = (regByDay[regKey] || 0) + 1;
-    }
-  });
-
-  const totalAnswers = totalCorrect + totalIncorrect;
-  const accuracyPercent = totalAnswers > 0
-    ? Math.round((totalCorrect / totalAnswers) * 100)
-    : 0;
-
-  const labels = [];
-  const dauSeries = [];
-  const regSeries = [];
-
-  const safeDays = Math.max(3, Math.min(60, Number(daysCount) || 12));
-  for (let i = safeDays - 1; i >= 0; i--) {
-    const d = new Date(now);
-    d.setDate(d.getDate() - i);
-    const mStr = String(d.getMonth() + 1).padStart(2, '0');
-    const dayStr = String(d.getDate()).padStart(2, '0');
-    const key = getLocalDateKey(d);
-
-    labels.push(`${mStr}-${dayStr}`);
-    dauSeries.push(dauByDay[key] || 0);
-    regSeries.push(regByDay[key] || 0);
-  }
-
-  const levelsDistribution = Object.keys(levelCounts)
-    .map((lvl) => ({
-      level: Number(lvl),
-      count: levelCounts[lvl]
-    }))
-    .sort((a, b) => a.level - b.level);
-
-  const topErrorCategories = Object.entries(aggCategoryErrors)
-    .map(([key, count]) => ({
-      key,
-      label: CATEGORY_LABELS[key] || key,
-      count
-    }))
-    .sort((a, b) => b.count - a.count);
-
-  return {
-    totalUsers,
-    activeToday: dauByDay[todayKey] || 0,
-    active7dCount,
-    totalCorrect,
-    totalIncorrect,
-    accuracyPercent,
-    totalTimeFormatted: formatStatsDuration(totalSeconds),
-    levelsDistribution,
-    topErrorCategories,
-    series: {
-      labels,
-      dauSeries,
-      regSeries
-    }
-  };
-}
-
-function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
-  if (!Array.isArray(values) || values.length === 0) return;
-
-  const count = values.length;
-  const stepX = count > 1 ? plotWidth / (count - 1) : 0;
-
-  const getPoint = (idx, val) => {
-    const x = count > 1 ? plotLeft + idx * stepX : plotLeft + plotWidth / 2;
-    const ratio = maxY > 0 ? Math.max(0, Math.min(1, val / maxY)) : 0;
-    const y = plotTop + plotHeight - ratio * plotHeight;
-    return { x, y };
-  };
-
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-
-  values.forEach((val, idx) => {
-    const pt = getPoint(idx, val);
-    if (idx === 0) ctx.moveTo(pt.x, pt.y);
-    else ctx.lineTo(pt.x, pt.y);
-  });
-  ctx.stroke();
-
-  values.forEach((val, idx) => {
-    const pt = getPoint(idx, val);
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-  });
-  ctx.restore();
-}
-
-export function renderAnalyticsChart(canvas, series = {}) {
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  const labels = Array.isArray(series.labels) ? series.labels : [];
-  const dauSeries = Array.isArray(series.dauSeries) ? series.dauSeries : [];
-  const regSeries = Array.isArray(series.regSeries) ? series.regSeries : [];
-
-  const parentWidth = canvas.parentElement ? canvas.parentElement.clientWidth - 24 : 320;
-  const w = canvas.width = Math.max(260, parentWidth);
-  const h = canvas.height = 210;
-
-  ctx.clearRect(0, 0, w, h);
-
-  const padLeft = 34;
-  const padRight = 14;
-  const padTop = 16;
-  const padBottom = 34;
-  const plotWidth = Math.max(40, w - padLeft - padRight);
-  const plotHeight = Math.max(40, h - padTop - padBottom);
-
-  const rawMax = Math.max(0, ...dauSeries, ...regSeries);
-  const gridSteps = 4;
-  const stepUnit = rawMax <= gridSteps ? 1 : Math.ceil(rawMax / gridSteps);
-  const maxY = stepUnit * gridSteps;
-
-  ctx.font = '10px sans-serif';
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-
-  for (let s = 0; s <= gridSteps; s++) {
-    const val = s * stepUnit;
-    const y = padTop + plotHeight - (val / maxY) * plotHeight;
-
-    ctx.strokeStyle = '#f1f5f9';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(padLeft, y);
-    ctx.lineTo(w - padRight, y);
-    ctx.stroke();
-
-    ctx.fillStyle = '#64748b';
-    ctx.fillText(String(val), padLeft - 6, y);
-  }
-
-  drawSeriesLine(ctx, dauSeries, '#22c55e', padLeft, padTop, plotWidth, plotHeight, maxY);
-  drawSeriesLine(ctx, regSeries, '#38bdf8', padLeft, padTop, plotWidth, plotHeight, maxY);
-
-  if (labels.length > 0) {
-    const stepX = labels.length > 1 ? plotWidth / (labels.length - 1) : 0;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-
-    labels.forEach((lbl, idx) => {
-      const x = labels.length > 1 ? padLeft + idx * stepX : padLeft + plotWidth / 2;
-      ctx.save();
-      ctx.translate(x, padTop + plotHeight + 8);
-      ctx.rotate(-Math.PI / 5);
-      ctx.fillStyle = '#64748b';
-      ctx.font = '9px sans-serif';
-      ctx.fillText(lbl, -8, 0);
-      ctx.restore();
-    });
+    await Promise.all(deletions);
+  } catch (err) {
+    console.warn("Не удалось очистить dailyStats в Firestore:", err.message);
   }
 }

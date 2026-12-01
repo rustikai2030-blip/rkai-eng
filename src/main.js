@@ -17,6 +17,12 @@ import { openPreviousTaskModal } from './components/previousTaskModal.js';
 import { promptLevelUpShare } from './components/levelUpShareModal.js';
 import { createReadinessTracker } from './utils/testReadiness.js';
 import {
+  loadReadinessAttempts,
+  saveReadinessAttempts,
+  clearReadinessAttemptsForLevel,
+  clearReadinessStorage
+} from './utils/readinessStorage.js';
+import {
   recordCompletedTask,
   hasCompletedTasksHistory,
   clearCompletedTasksHistory
@@ -78,13 +84,33 @@ document.addEventListener('DOMContentLoaded', () => {
   const readinessTracker = createReadinessTracker({
     windowSize: gameConfig.readinessWindowSize,
     passThresholdRatio: gameConfig.testPassThreshold,
-    pauseThresholdMs: gameConfig.readinessPauseThresholdSeconds * 1000
+    pauseThresholdMs: gameConfig.readinessPauseThresholdSeconds * 1000,
+    initialAttempts: loadReadinessAttempts(null, 1)
   });
+
+  function syncReadinessForContext(user = currentUser, level = currentLevel) {
+    readinessTracker.setPauseThresholdMs(
+      (gameConfig.readinessPauseThresholdSeconds || 25) * 1000
+    );
+    const savedAttempts = loadReadinessAttempts(user, level);
+    readinessTracker.loadAttempts(savedAttempts);
+    saveReadinessAttempts(user, level, readinessTracker.getAttempts());
+  }
+
+  function persistCurrentReadiness(user = currentUser, level = currentLevel) {
+    return saveReadinessAttempts(user, level, readinessTracker.getAttempts());
+  }
+
+  function resetReadinessForLevel(user = currentUser, level = currentLevel) {
+    readinessTracker.reset();
+    clearReadinessAttemptsForLevel(user, level);
+  }
 
   function syncReadinessThresholdFromConfig() {
     readinessTracker.setPauseThresholdMs(
       (gameConfig.readinessPauseThresholdSeconds || 25) * 1000
     );
+    persistCurrentReadiness();
   }
 
   // Счётчики ТОЛЬКО для текущей сессии (начинаются с 0 при открытии приложения)
@@ -219,6 +245,7 @@ document.addEventListener('DOMContentLoaded', () => {
     stopTestTimerIfRunning();
     clearCompletedTasksHistory();
     readinessTracker.reset();
+    clearReadinessStorage(null);
 
     const resetState = buildGuestResetState({
       defaultTestSeconds: gameConfig.testTimeSeconds,
@@ -248,6 +275,7 @@ document.addEventListener('DOMContentLoaded', () => {
     testSecondsLeft = resetState.testSecondsLeft;
     activeCategories = applyCategoriesForLevel(currentLevel, null, resetState.activeCategories);
 
+    syncReadinessForContext(null, currentLevel);
     updateStyleLevel();
     pickNewTask();
   }
@@ -432,6 +460,7 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('beforeunload', () => {
     clearPendingAdvance();
     stopErrorSpeech();
+    persistCurrentReadiness();
     syncUserProgressToCloud(true);
   });
 
@@ -448,6 +477,7 @@ document.addEventListener('DOMContentLoaded', () => {
       readinessTracker.handleAwayStart(Date.now());
       clearPendingAdvance();
       stopErrorSpeech();
+      persistCurrentReadiness();
       syncUserProgressToCloud(true);
     } else if (document.visibilityState === 'visible') {
       readinessTracker.handleAwayEnd(Date.now());
@@ -604,6 +634,7 @@ document.addEventListener('DOMContentLoaded', () => {
         await ensureLevelLoaded(1, { preloadDictionaryHistory: true });
         currentLevel = 1;
         syncCategoriesWithLevel(1, user);
+        syncReadinessForContext(user, currentLevel);
         pickNewTask();
         await setDoc(userRef, {
           uid: user.uid,
@@ -633,6 +664,7 @@ document.addEventListener('DOMContentLoaded', () => {
         currentLevel = data.currentLessonLevel || 1;
         await ensureLevelLoaded(currentLevel, { preloadDictionaryHistory: true });
         syncCategoriesWithLevel(currentLevel, user);
+        syncReadinessForContext(user, currentLevel);
         pickNewTask();
 
         updateStyleLevel();
@@ -685,7 +717,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function pickNewTask() {
-    syncReadinessThresholdFromConfig();
+    readinessTracker.setPauseThresholdMs(
+      (gameConfig.readinessPauseThresholdSeconds || 25) * 1000
+    );
     const tasks = getCurrentTasksForLevel(currentLevel);
     const categoriesToUse = isTestMode ? getAvailableCategoriesForLevel(currentLevel) : activeCategories;
     const result = getCyclicTask(sessionIndex, tasks, categoriesToUse);
@@ -752,8 +786,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const earnedCorrect = testCorrectCount;
 
     if (passed && earnedCorrect >= requiredCorrect) {
-      readinessTracker.reset();
+      const previousLevel = currentLevel;
       const unlockedLevel = currentLevel + 1;
+      resetReadinessForLevel(currentUser, previousLevel);
+      resetReadinessForLevel(currentUser, unlockedLevel);
       await ensureLevelLoaded(unlockedLevel, { preloadDictionaryHistory: true });
       currentLevel = unlockedLevel;
       syncCategoriesWithLevel(currentLevel, currentUser);
@@ -794,8 +830,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isAdvancingAfterSpeech) return;
 
     if (!isTestMode) {
-      syncReadinessThresholdFromConfig();
+      readinessTracker.setPauseThresholdMs(
+        (gameConfig.readinessPauseThresholdSeconds || 25) * 1000
+      );
       readinessTracker.recordAttempt(isCorrect, Date.now());
+      persistCurrentReadiness();
     }
 
     const elementLevel = calculateElementLevel(totalCorrectAnswers);
