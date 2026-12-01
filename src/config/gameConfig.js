@@ -9,6 +9,7 @@ export const DEFAULT_GAME_CONFIG = Object.freeze({
   testTimeSeconds: 120,
   testPassThreshold: 0.9,
   readinessWindowSize: 20,
+  readinessPauseThresholdSeconds: 25,
   maxElementLevel: 7
 });
 
@@ -44,6 +45,11 @@ export function applyGameSettings(rawData = {}) {
     rawData.testTimeSeconds,
     DEFAULT_GAME_CONFIG.testTimeSeconds,
     10
+  );
+  gameConfig.readinessPauseThresholdSeconds = sanitizePositiveInt(
+    rawData.readinessPauseThresholdSeconds,
+    DEFAULT_GAME_CONFIG.readinessPauseThresholdSeconds,
+    5
   );
   return gameConfig;
 }
@@ -82,6 +88,11 @@ export async function saveGameSettings(nextValues) {
       nextValues.testTimeSeconds,
       gameConfig.testTimeSeconds,
       10
+    ),
+    readinessPauseThresholdSeconds: sanitizePositiveInt(
+      nextValues.readinessPauseThresholdSeconds,
+      gameConfig.readinessPauseThresholdSeconds,
+      5
     )
   };
 

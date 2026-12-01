@@ -1,19 +1,34 @@
 // src/utils/testReadiness.js
 
-const MAX_ACTIVE_QUESTION_MS = 25000; // Всё, что дольше 25 сек, считаем паузой отвлечения
-const MIN_VALID_RESPONSE_MS = 350;    // Защита от случайного двойного клика
-const TARGET_FAST_MS = 4500;          // Отличный темп ответа (4.5 сек)
-const TARGET_SLOW_MS = 18000;         // Нижняя граница скоростного балла (18 сек)
+const DEFAULT_MAX_ACTIVE_QUESTION_MS = 25000; // Порог паузы отвлечения по умолчанию (25 сек)
+const MIN_VALID_RESPONSE_MS = 350;            // Защита от случайного двойного клика
+const TARGET_FAST_MS = 4500;                  // Отличный темп ответа (4.5 сек)
 const DEFAULT_WINDOW_SIZE = 20;
 
-export function createReadinessTracker({ windowSize = DEFAULT_WINDOW_SIZE, passThresholdRatio = 0.9 } = {}) {
+export function createReadinessTracker({
+  windowSize = DEFAULT_WINDOW_SIZE,
+  passThresholdRatio = 0.9,
+  pauseThresholdMs = DEFAULT_MAX_ACTIVE_QUESTION_MS
+} = {}) {
   const safeWindow = Math.max(5, Number(windowSize) || DEFAULT_WINDOW_SIZE);
   const safePassRatio = Math.min(1, Math.max(0.5, Number(passThresholdRatio) || 0.9));
 
-  let attempts = []; // { isCorrect: boolean, activeMs: number, isPauseFiltered: boolean, timestamp: number }
+  let currentPauseThresholdMs = Math.max(
+    5000,
+    Number(pauseThresholdMs) || DEFAULT_MAX_ACTIVE_QUESTION_MS
+  );
+
+  let attempts = []; // { isCorrect: boolean, activeMs: number, speedScore: number, isPauseFiltered: boolean, timestamp: number }
   let questionStartMs = null;
   let awayStartedMs = null;
   let accumulatedAwayMs = 0;
+
+  function setPauseThresholdMs(nextThresholdMs) {
+    const parsed = Number(nextThresholdMs);
+    if (Number.isFinite(parsed) && parsed >= 5000) {
+      currentPauseThresholdMs = Math.floor(parsed);
+    }
+  }
 
   function beginQuestion(nowMs = Date.now()) {
     questionStartMs = nowMs;
@@ -36,16 +51,16 @@ export function createReadinessTracker({ windowSize = DEFAULT_WINDOW_SIZE, passT
 
   function calculateSpeedScore(activeMs, isPauseFiltered) {
     if (isPauseFiltered || activeMs < MIN_VALID_RESPONSE_MS) {
-      // При паузе отвлечения не штрафуем, но и не даём бонус за «молниеносность»
       return 0.65;
     }
     if (activeMs <= TARGET_FAST_MS) {
       return 1;
     }
-    if (activeMs >= TARGET_SLOW_MS) {
+    const slowMs = Math.max(TARGET_FAST_MS + 1000, currentPauseThresholdMs * 0.72);
+    if (activeMs >= slowMs) {
       return 0.25;
     }
-    const span = TARGET_SLOW_MS - TARGET_FAST_MS;
+    const span = slowMs - TARGET_FAST_MS;
     const progress = (activeMs - TARGET_FAST_MS) / span;
     return 1 - progress * 0.75;
   }
@@ -59,8 +74,9 @@ export function createReadinessTracker({ windowSize = DEFAULT_WINDOW_SIZE, passT
       ? Math.max(0, nowMs - questionStartMs - accumulatedAwayMs)
       : TARGET_FAST_MS;
 
-    const isPauseFiltered = rawElapsedMs > MAX_ACTIVE_QUESTION_MS;
-    const activeMs = isPauseFiltered ? TARGET_SLOW_MS : rawElapsedMs;
+    const isPauseFiltered = rawElapsedMs > currentPauseThresholdMs;
+    const slowFallbackMs = Math.max(TARGET_FAST_MS + 1000, currentPauseThresholdMs * 0.72);
+    const activeMs = isPauseFiltered ? slowFallbackMs : rawElapsedMs;
     const speedScore = calculateSpeedScore(activeMs, isPauseFiltered);
 
     attempts.push({
@@ -75,7 +91,6 @@ export function createReadinessTracker({ windowSize = DEFAULT_WINDOW_SIZE, passT
       attempts = attempts.slice(attempts.length - safeWindow);
     }
 
-    // Готовим отсчёт к следующему вопросу
     beginQuestion(nowMs);
   }
 
@@ -96,8 +111,6 @@ export function createReadinessTracker({ windowSize = DEFAULT_WINDOW_SIZE, passT
 
     const correctCount = attempts.filter((a) => a.isCorrect).length;
     const accuracyRatio = correctCount / count;
-
-    // Нормируем точность относительно порога прохождения теста (например, 90%)
     const normalizedAccuracy = Math.min(1, accuracyRatio / safePassRatio);
 
     const avgSpeedScore =
@@ -108,9 +121,7 @@ export function createReadinessTracker({ windowSize = DEFAULT_WINDOW_SIZE, passT
       ? nonPaused.reduce((sum, item) => sum + item.activeMs, 0) / nonPaused.length
       : attempts.reduce((sum, item) => sum + item.activeMs, 0) / count;
 
-    // Небольшой штраф за совсем малую выборку (< 6 ответов), чтобы индикатор не прыгал на 100% с 1 ответа
     const sampleConfidence = Math.min(1, count / 6);
-
     const rawScore = (normalizedAccuracy * 0.68 + avgSpeedScore * 0.32) * sampleConfidence;
     const percent = Math.max(0, Math.min(100, Math.round(rawScore * 100)));
 
@@ -151,6 +162,7 @@ export function createReadinessTracker({ windowSize = DEFAULT_WINDOW_SIZE, passT
   }
 
   return {
+    setPauseThresholdMs,
     beginQuestion,
     handleAwayStart,
     handleAwayEnd,

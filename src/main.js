@@ -77,8 +77,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const readinessTracker = createReadinessTracker({
     windowSize: gameConfig.readinessWindowSize,
-    passThresholdRatio: gameConfig.testPassThreshold
+    passThresholdRatio: gameConfig.testPassThreshold,
+    pauseThresholdMs: gameConfig.readinessPauseThresholdSeconds * 1000
   });
+
+  function syncReadinessThresholdFromConfig() {
+    readinessTracker.setPauseThresholdMs(
+      (gameConfig.readinessPauseThresholdSeconds || 25) * 1000
+    );
+  }
 
   // Счётчики ТОЛЬКО для текущей сессии (начинаются с 0 при открытии приложения)
   let sessionCorrectAnswers = 0;
@@ -678,6 +685,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function pickNewTask() {
+    syncReadinessThresholdFromConfig();
     const tasks = getCurrentTasksForLevel(currentLevel);
     const categoriesToUse = isTestMode ? getAvailableCategoriesForLevel(currentLevel) : activeCategories;
     const result = getCyclicTask(sessionIndex, tasks, categoriesToUse);
@@ -786,6 +794,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isAdvancingAfterSpeech) return;
 
     if (!isTestMode) {
+      syncReadinessThresholdFromConfig();
       readinessTracker.recordAttempt(isCorrect, Date.now());
     }
 
@@ -979,6 +988,7 @@ document.addEventListener('DOMContentLoaded', () => {
       pickNewTask();
     }
 
+    syncReadinessThresholdFromConfig();
     syncViewportMetrics();
     updateStyleLevel();
     const elementLevel = calculateElementLevel(totalCorrectAnswers);

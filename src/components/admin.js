@@ -225,9 +225,14 @@ async function renderSettingsTab() {
         <input type="number" id="setting-test-q-count" value="${gameConfig.testQuestionCount}" min="1" max="200" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
       </div>
 
-      <div style="margin-bottom: 20px;">
+      <div style="margin-bottom: 15px;">
         <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Время теста (в секундах):</label>
         <input type="number" id="setting-test-time" value="${gameConfig.testTimeSeconds}" min="10" max="3600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+      </div>
+
+      <div style="margin-bottom: 20px;">
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Порог отсечения пауз для готовности (в секундах):</label>
+        <input type="number" id="setting-pause-threshold-sec" value="${gameConfig.readinessPauseThresholdSeconds}" min="5" max="600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
       </div>
 
       <button id="save-settings-btn" style="width: 100%; background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">Сохранить настройки</button>
@@ -252,9 +257,16 @@ async function renderSettingsTab() {
     const elementVal = parseInt(document.getElementById('setting-element-step-input').value, 10);
     const testQCountVal = parseInt(document.getElementById('setting-test-q-count').value, 10);
     const testTimeVal = parseInt(document.getElementById('setting-test-time').value, 10);
+    const pauseThresholdVal = parseInt(document.getElementById('setting-pause-threshold-sec').value, 10);
 
-    if (isNaN(styleVal) || styleVal < 1 || isNaN(elementVal) || elementVal < 1 || isNaN(testQCountVal) || testQCountVal < 1 || isNaN(testTimeVal) || testTimeVal < 10) {
-      alert("Введите корректные числовые значения.");
+    if (
+      isNaN(styleVal) || styleVal < 1 ||
+      isNaN(elementVal) || elementVal < 1 ||
+      isNaN(testQCountVal) || testQCountVal < 1 ||
+      isNaN(testTimeVal) || testTimeVal < 10 ||
+      isNaN(pauseThresholdVal) || pauseThresholdVal < 5
+    ) {
+      alert("Введите корректные числовые значения (порог паузы — от 5 сек).");
       return;
     }
 
@@ -263,7 +275,8 @@ async function renderSettingsTab() {
         stepPerStyleLevel: styleVal,
         stepPerElementLevel: elementVal,
         testQuestionCount: testQCountVal,
-        testTimeSeconds: testTimeVal
+        testTimeSeconds: testTimeVal,
+        readinessPauseThresholdSeconds: pauseThresholdVal
       });
 
       alert("Настройки успешно сохранены!");
