@@ -47,7 +47,9 @@ import {
   initViewportAdaptation,
   syncViewportMetrics,
   applyCustomKeyboardInputGuards,
-  setCustomInputValueWithCaret
+  setCustomInputValueWithCaret,
+  resolveCaretIndexFromPoint,
+  ensureCaretVisibleInInput
 } from './utils/platformCompat.js';
 import {
   checkAndApplyRemoteVersion,
@@ -202,6 +204,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       inputEl.selectionStart = inputEl.selectionEnd = caretPos;
     } catch (_) {}
+    ensureCaretVisibleInInput(inputEl, caretPos);
     resetViewportPosition();
   }
 
@@ -1208,28 +1211,78 @@ document.addEventListener('DOMContentLoaded', () => {
           preserveInputFocusAndCaret(inputEl, currentInput.length);
         }
 
-        const handleCursorMove = () => {
-          if (!isAdvancingAfterSpeech) {
-            currentInput = inputEl.value;
-            refreshShift();
-          }
+        const placeCaretAtClientX = (clientX) => {
+          if (isAdvancingAfterSpeech || typeof clientX !== 'number') return;
+          currentInput = inputEl.value;
+          const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
+          setCustomInputValueWithCaret(inputEl, currentInput, targetCaret);
+          preserveInputFocusAndCaret(inputEl, targetCaret);
+          refreshShift();
         };
 
+        const syncCaretFromSelection = () => {
+          if (isAdvancingAfterSpeech) return;
+          currentInput = inputEl.value;
+          const start = typeof inputEl.selectionStart === 'number'
+            ? inputEl.selectionStart
+            : currentInput.length;
+          const end = typeof inputEl.selectionEnd === 'number'
+            ? inputEl.selectionEnd
+            : start;
+          ensureCaretVisibleInInput(inputEl, start === end ? start : end);
+          refreshShift();
+        };
+
+        let touchStartPoint = null;
+        let touchMoved = false;
+
+        inputEl.addEventListener('touchstart', (e) => {
+          if (isAdvancingAfterSpeech || !e.touches || e.touches.length === 0) return;
+          const touch = e.touches[0];
+          touchStartPoint = { x: touch.clientX, y: touch.clientY };
+          touchMoved = false;
+        }, { passive: true });
+
+        inputEl.addEventListener('touchmove', (e) => {
+          if (!touchStartPoint || !e.touches || e.touches.length === 0) return;
+          const touch = e.touches[0];
+          if (Math.abs(touch.clientX - touchStartPoint.x) > 4 || Math.abs(touch.clientY - touchStartPoint.y) > 8) {
+            touchMoved = true;
+            placeCaretAtClientX(touch.clientX);
+          }
+        }, { passive: true });
+
+        inputEl.addEventListener('touchend', (e) => {
+          if (isAdvancingAfterSpeech) return;
+          const changedTouch = e.changedTouches && e.changedTouches[0];
+          if (changedTouch && (!touchMoved || touchStartPoint)) {
+            e.preventDefault();
+            placeCaretAtClientX(changedTouch.clientX);
+          } else {
+            requestAnimationFrame(syncCaretFromSelection);
+          }
+          touchStartPoint = null;
+          touchMoved = false;
+        });
+
         inputEl.addEventListener('click', (e) => {
-          e.preventDefault();
-          if (!isAdvancingAfterSpeech) {
-            const caret = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-            setCustomInputValueWithCaret(inputEl, inputEl.value, caret);
-            preserveInputFocusAndCaret(inputEl, caret);
-            handleCursorMove();
+          if (isAdvancingAfterSpeech) return;
+          if (typeof e.clientX === 'number' && e.clientX > 0) {
+            placeCaretAtClientX(e.clientX);
+          } else {
+            requestAnimationFrame(syncCaretFromSelection);
           }
         });
 
-        inputEl.addEventListener('touchend', () => {
-          requestAnimationFrame(handleCursorMove);
+        inputEl.addEventListener('select', () => {
+          syncCaretFromSelection();
         });
 
         inputEl.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+            requestAnimationFrame(syncCaretFromSelection);
+            return;
+          }
           if (e.key !== 'Tab' && e.key !== 'Enter') {
             e.preventDefault();
           }

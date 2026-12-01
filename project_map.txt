@@ -1961,10 +1961,12 @@ export function promptLevelUpShare({ unlockedLevel, correctCount, totalCount }) 
     const noBtn = modal.querySelector('#lus-no-btn');
     const yesBtn = modal.querySelector('#lus-yes-btn');
 === ./src/components/timerStatusBar.js ===
+function clampReadinessPercent(value) {
+  const num = Number(value);
 export function renderTimerStatusBar({
   const container = document.getElementById(containerId);
   const isPrevInteractive = showPreviousTaskButton && hasPreviousTask;
-  const readinessPercent = readiness ? readiness.percent : 0;
+  const readinessPercent = readiness ? clampReadinessPercent(readiness.percent) : 0;
   const readinessStatus = readiness ? readiness.status : 'collecting';
   const readinessHint = readiness ? readiness.hint : '';
   const readinessTitle = readiness

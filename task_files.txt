@@ -1,861 +1,4 @@
 
-=== FILE: ./src/components/timerStatusBar.js ===
-// src/components/timerStatusBar.js
-
-export function renderTimerStatusBar({
-  containerId,
-  formattedTime,
-  showTimer,
-  showSoundToggle,
-  isSoundEnabled,
-  showSettingsButton,
-  showPreviousTaskButton = false,
-  hasPreviousTask = false,
-  readiness = null,
-  showReadiness = false,
-  onToggleSound,
-  onOpenSettings,
-  onOpenPreviousTask
-}) {
-  const container = document.getElementById(containerId);
-  if (!container) return;
-
-  const isPrevInteractive = showPreviousTaskButton && hasPreviousTask;
-
-  const readinessPercent = readiness ? readiness.percent : 0;
-  const readinessStatus = readiness ? readiness.status : 'collecting';
-  const readinessHint = readiness ? readiness.hint : '';
-  const readinessTitle = readiness
-    ? `${readiness.label} (${readiness.hint}, ср. темп: ${readiness.avgActiveSeconds}с; паузы отвлечения исключены)`
-    : 'Индикатор готовности к тесту';
-
-  container.innerHTML = `
-    <div style="display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--ui-gap); width: 100%; min-width: 0; box-sizing: border-box;">
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; min-width: 0; box-sizing: border-box;">
-        <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
-          <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;">Слова</button>
-          <button
-            type="button"
-            id="prev-task-btn"
-            ${isPrevInteractive ? '' : 'disabled'}
-            title="Посмотреть предыдущее задание"
-            aria-label="Посмотреть предыдущее задание"
-            style="
-              padding: clamp(6px, 1.1dvh, 9px) 8px;
-              font-size: 15px;
-              font-weight: 700;
-              line-height: 1;
-              cursor: ${isPrevInteractive ? 'pointer' : 'default'};
-              opacity: ${hasPreviousTask ? '1' : '0.45'};
-              visibility: ${showPreviousTaskButton ? 'visible' : 'hidden'};
-              border-radius: 6px;
-              white-space: nowrap;
-            "
-          >
-            ↩
-          </button>
-        </div>
-
-        <div style="display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; flex: 1 1 auto;">
-          <button
-            type="button"
-            id="sound-toggle-btn"
-            style="
-              background: none;
-              border: none;
-              cursor: pointer;
-              font-size: 15px;
-              padding: 2px;
-              line-height: 1;
-              visibility: ${showSoundToggle ? 'visible' : 'hidden'};
-            "
-            title="Вкл/Выкл звук"
-            aria-label="Вкл/Выкл звук"
-          >
-            ${isSoundEnabled ? '🔊' : '🔇'}
-          </button>
-
-          <div
-            id="timer-display"
-            style="
-              font-size: 13px;
-              font-weight: bold;
-              min-width: 36px;
-              text-align: center;
-              visibility: ${showTimer ? 'visible' : 'hidden'};
-            "
-          >
-            ${formattedTime}
-          </div>
-
-          <button
-            type="button"
-            id="settings-btn"
-            style="
-              background: none;
-              border: none;
-              cursor: pointer;
-              font-size: 15px;
-              padding: 2px;
-              line-height: 1;
-              visibility: ${showSettingsButton ? 'visible' : 'hidden'};
-            "
-            title="Настройки"
-            aria-label="Настройки"
-          >
-            ⚙️
-          </button>
-        </div>
-
-        <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>
-      </div>
-
-      ${showReadiness ? `
-        <div
-          id="test-readiness-indicator"
-          class="readiness-box readiness-${readinessStatus}"
-          title="${readinessTitle}"
-        >
-          <div class="readiness-header">
-            <span class="readiness-label">Готовность к тесту: <strong>${readinessPercent}%</strong></span>
-            <span class="readiness-hint">${readinessHint}</span>
-          </div>
-          <div class="readiness-track" aria-hidden="true">
-            <div class="readiness-fill" style="width: ${readinessPercent}%;"></div>
-          </div>
-        </div>
-      ` : ''}
-    </div>
-  `;
-
-  const prevTaskBtn = container.querySelector('#prev-task-btn');
-  if (prevTaskBtn && isPrevInteractive && typeof onOpenPreviousTask === 'function') {
-    prevTaskBtn.onclick = onOpenPreviousTask;
-  }
-
-  const soundBtn = container.querySelector('#sound-toggle-btn');
-  if (soundBtn && typeof onToggleSound === 'function') {
-    soundBtn.onclick = onToggleSound;
-  }
-
-  const settingsBtn = container.querySelector('#settings-btn');
-  if (settingsBtn && typeof onOpenSettings === 'function') {
-    settingsBtn.onclick = onOpenSettings;
-  }
-}
-=== FILE: ./src/style.css ===
-:root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
-
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
-
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
-}
-
-body {
-  margin: 0;
-}
-
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
-}
-
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
-p {
-  margin: 0;
-}
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
-
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
-}
-
-.counter {
-  font-size: 16px;
-  padding: 5px 10px;
-  border-radius: 5px;
-  color: var(--accent);
-  background: var(--accent-bg);
-  border: 2px solid transparent;
-  transition: border-color 0.3s;
-  margin-bottom: 24px;
-
-  &:hover {
-    border-color: var(--accent-border);
-  }
-  &:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-}
-
-.hero {
-  position: relative;
-
-  .base,
-  .framework,
-  .vite {
-    inset-inline: 0;
-    margin: 0 auto;
-  }
-
-  .base {
-    width: 170px;
-    position: relative;
-    z-index: 0;
-  }
-
-  .framework,
-  .vite {
-    position: absolute;
-  }
-
-  .framework {
-    z-index: 1;
-    top: 34px;
-    height: 28px;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
-      scale(1.4);
-  }
-
-  .vite {
-    z-index: 0;
-    top: 107px;
-    height: 26px;
-    width: auto;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
-      scale(0.8);
-  }
-}
-
-#app {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-}
-
-/* Индикатор готовности к тесту */
-.readiness-box {
-  --rd-color: #38bdf8;
-  --rd-bg: rgba(56, 189, 248, 0.1);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 5px 8px;
-  border-radius: 8px;
-  background: var(--rd-bg);
-  border: 1px solid color-mix(in srgb, var(--rd-color) 40%, transparent);
-  box-sizing: border-box;
-  text-align: left;
-}
-
-.readiness-box.readiness-ready {
-  --rd-color: #22c55e;
-  --rd-bg: rgba(34, 197, 94, 0.12);
-}
-
-.readiness-box.readiness-almost {
-  --rd-color: #eab308;
-  --rd-bg: rgba(234, 179, 8, 0.12);
-}
-
-.readiness-box.readiness-low {
-  --rd-color: #ef4444;
-  --rd-bg: rgba(239, 68, 68, 0.12);
-}
-
-.readiness-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  line-height: 1.2;
-}
-
-.readiness-label {
-  color: var(--text-h);
-  white-space: nowrap;
-}
-
-.readiness-hint {
-  color: var(--rd-color);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.readiness-track {
-  width: 100%;
-  height: 5px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.25);
-  overflow: hidden;
-}
-
-.readiness-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--rd-color);
-  transition: width 0.25s ease-out;
-}
-
-#center {
-  display: flex;
-  flex-direction: column;
-  gap: 25px;
-  place-content: center;
-  place-items: center;
-  flex-grow: 1;
-
-  @media (max-width: 1024px) {
-    padding: 32px 20px 24px;
-    gap: 18px;
-  }
-}
-
-#next-steps {
-  display: flex;
-  border-top: 1px solid var(--border);
-  text-align: left;
-
-  & > div {
-    flex: 1 1 0;
-    padding: 32px;
-    @media (max-width: 1024px) {
-      padding: 24px 20px;
-    }
-  }
-
-  .icon {
-    margin-bottom: 16px;
-    width: 22px;
-    height: 22px;
-  }
-
-  @media (max-width: 1024px) {
-    flex-direction: column;
-    text-align: center;
-  }
-}
-
-#docs {
-  border-right: 1px solid var(--border);
-
-  @media (max-width: 1024px) {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-  }
-}
-
-#next-steps ul {
-  list-style: none;
-  padding: 0;
-  display: flex;
-  gap: 8px;
-  margin: 32px 0 0;
-
-  .logo {
-    height: 18px;
-  }
-
-  a {
-    color: var(--text-h);
-    font-size: 16px;
-    border-radius: 6px;
-    background: var(--social-bg);
-    display: flex;
-    padding: 6px 12px;
-    align-items: center;
-    gap: 8px;
-    text-decoration: none;
-    transition: box-shadow 0.3s;
-
-    &:hover {
-      box-shadow: var(--shadow);
-    }
-    .button-icon {
-      height: 18px;
-      width: 18px;
-    }
-  }
-
-  @media (max-width: 1024px) {
-    margin-top: 20px;
-    flex-wrap: wrap;
-    justify-content: center;
-
-    li {
-      flex: 1 1 calc(50% - 8px);
-    }
-
-    a {
-      width: 100%;
-      justify-content: center;
-      box-sizing: border-box;
-    }
-  }
-}
-
-#spacer {
-  height: 88px;
-  border-top: 1px solid var(--border);
-  @media (max-width: 1024px) {
-    height: 48px;
-  }
-}
-
-.ticks {
-  position: relative;
-  width: 100%;
-
-  &::before,
-  &::after {
-    content: '';
-    position: absolute;
-    top: -4.5px;
-    border: 5px solid transparent;
-  }
-
-  &::before {
-    left: 0;
-    border-left-color: var(--border);
-  }
-  &::after {
-    right: 0;
-    border-right-color: var(--border);
-  }
-}
-=== FILE: ./src/styles/evolution.css ===
-/* src/styles/evolution.css */
-
-:root {
-  --app-vh: 1dvh;
-  --full-app-height: calc(var(--app-vh, 1dvh) * 100);
-}
-
-html, body {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: var(--full-app-height);
-  max-height: var(--full-app-height);
-  overflow: hidden;
-  overscroll-behavior: none;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  transition: background-color 0.4s ease, color 0.4s ease;
-  
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-#app {
-  width: 100%;
-  max-width: 480px;
-  height: var(--full-app-height);
-  max-height: var(--full-app-height);
-  overflow: hidden;
-  padding-top: max(12px, env(safe-area-inset-top));
-  padding-bottom: max(14px, env(safe-area-inset-bottom));
-  padding-left: 16px;
-  padding-right: 16px;
-  box-sizing: border-box;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: clamp(8px, 1.5dvh, 18px);
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-/* Резиновые размеры элементов с увеличенным потолком для высоких экранов */
-:root {
-  --key-height: clamp(40px, 7.6dvh, 72px);
-  --key-font-size: clamp(18px, 2.8dvh, 25px);
-  --key-gap: clamp(5px, 1.1dvh, 12px);
-  --ui-gap: clamp(6px, 1.4dvh, 16px);
-  --task-font-size: clamp(24px, 4dvh, 34px);
-  --counter-font-size: clamp(22px, 3.6dvh, 30px);
-  --input-height: clamp(44px, 7dvh, 62px);
-  --input-font-size: clamp(20px, 3.2dvh, 26px);
-  --option-padding: clamp(10px, 1.8dvh, 18px);
-  --option-font-size: clamp(17px, 2.6dvh, 22px);
-}
-
-/* Уровень 0: Чистый лист — строгий монохромный минимализм */
-body[data-level="0"] {
-  background-color: #ffffff; color: #000000; font-family: ui-monospace, Consolas, monospace;
-  --border-radius: 0px; --box-shadow: none; --btn-bg: #ffffff; --btn-border: #000000; --btn-color: #000000;
-  --accent: #000000; --accent-bg: rgba(0, 0, 0, 0.06);
-}
-
-/* Уровень 1: Первые штрихи — тонкая рамка и спокойный синий */
-body[data-level="1"] {
-  background-color: #f8fafc; color: #0f172a; font-family: system-ui, sans-serif;
-  --border-radius: 2px; --box-shadow: none; --btn-bg: #ffffff; --btn-border: #94a3b8; --btn-color: #0f172a;
-  --accent: #2563eb; --accent-bg: rgba(37, 99, 235, 0.1);
-}
-
-/* Уровень 2: Лёгкий рельеф — микро-тень и небесно-голубой акцент */
-body[data-level="2"] {
-  background-color: #f0f9ff; color: #0c4a6e; font-family: system-ui, sans-serif;
-  --border-radius: 3px; --box-shadow: 0 1px 2px rgba(2, 132, 199, 0.12); --btn-bg: #ffffff; --btn-border: #7dd3fc; --btn-color: #0c4a6e;
-  --accent: #0284c7; --accent-bg: rgba(2, 132, 199, 0.12);
-}
-
-/* Уровень 3: Тёплая бумага — кремовый фон и изумрудный акцент */
-body[data-level="3"] {
-  background-color: #fefce8; color: #1c1917; font-family: system-ui, sans-serif;
-  --border-radius: 4px; --box-shadow: 0 2px 4px rgba(28, 25, 23, 0.06); --btn-bg: #fffdf5; --btn-border: #d6d3d1; --btn-color: #1c1917;
-  --accent: #0d9488; --accent-bg: rgba(13, 148, 136, 0.12);
-}
-
-/* Уровень 4: Свежий мятный — прохладный светлый фон и зелёный акцент */
-body[data-level="4"] {
-  background-color: #f0fdf4; color: #14532d; font-family: system-ui, sans-serif;
-  --border-radius: 4px; --box-shadow: 0 2px 5px rgba(22, 163, 74, 0.1); --btn-bg: #ffffff; --btn-border: #86efac; --btn-color: #14532d;
-  --accent: #16a34a; --accent-bg: rgba(22, 163, 74, 0.12);
-}
-
-/* Уровень 5: Тёплый песок — выраженные рамки и янтарный акцент */
-body[data-level="5"] {
-  background-color: #fffbeb; color: #292524; font-family: system-ui, sans-serif;
-  --border-radius: 5px; --box-shadow: 0 3px 6px rgba(180, 83, 9, 0.1); --btn-bg: #ffffff; --btn-border: #fcd34d; --btn-color: #292524;
-  --accent: #d97706; --accent-bg: rgba(217, 119, 6, 0.12);
-}
-
-/* Уровень 6: Персиковый рассвет — мягкое тепло и оранжевый акцент */
-body[data-level="6"] {
-  background-color: #fff7ed; color: #431407; font-family: system-ui, sans-serif;
-  --border-radius: 5px; --box-shadow: 0 3px 7px rgba(234, 88, 12, 0.12); --btn-bg: #ffffff; --btn-border: #fdba74; --btn-color: #431407;
-  --accent: #ea580c; --accent-bg: rgba(234, 88, 12, 0.12);
-}
-
-/* Уровень 7: Коралловый акцент — плотная обводка и чёткие тени */
-body[data-level="7"] {
-  background-color: #fef2f2; color: #450a0a; font-family: system-ui, sans-serif;
-  --border-radius: 6px; --box-shadow: 0 4px 8px rgba(220, 38, 38, 0.12); --btn-bg: #ffffff; --btn-border: #fca5a5; --btn-color: #450a0a;
-  --accent: #dc2626; --accent-bg: rgba(220, 38, 38, 0.12);
-}
-
-/* Уровень 8: Ягодный штрих — живой розовый акцент */
-body[data-level="8"] {
-  background-color: #fdf2f8; color: #500724; font-family: system-ui, sans-serif;
-  --border-radius: 6px; --box-shadow: 0 4px 9px rgba(219, 39, 119, 0.13); --btn-bg: #ffffff; --btn-border: #f9a8d4; --btn-color: #500724;
-  --accent: #db2777; --accent-bg: rgba(219, 39, 119, 0.12);
-}
-
-/* Уровень 9: Лавандовый свет — мягкий сиренево-серый фон и фиолетовый акцент */
-body[data-level="9"] {
-  background-color: #faf5ff; color: #3b0764; font-family: system-ui, sans-serif;
-  --border-radius: 7px; --box-shadow: 0 5px 10px rgba(147, 51, 234, 0.13); --btn-bg: #ffffff; --btn-border: #d8b4fe; --btn-color: #3b0764;
-  --accent: #9333ea; --accent-bg: rgba(147, 51, 234, 0.13);
-}
-
-/* Уровень 10: Индиго-классика — глубокий сине-фиолетовый акцент */
-body[data-level="10"] {
-  background-color: #eef2ff; color: #1e1b4b; font-family: system-ui, sans-serif;
-  --border-radius: 7px; --box-shadow: 0 5px 12px rgba(79, 70, 229, 0.14); --btn-bg: #ffffff; --btn-border: #a5b4fc; --btn-color: #1e1b4b;
-  --accent: #4f46e5; --accent-bg: rgba(79, 70, 229, 0.14);
-}
-
-/* Уровень 11: Сумерки — переход к тёмным кнопкам и окну ввода с высоким контрастом текста */
-body[data-level="11"] {
-  background-color: #cbd5e1; color: #0f172a; font-family: system-ui, sans-serif;
-  --border-radius: 8px; --box-shadow: 0 6px 14px rgba(15, 23, 42, 0.18); --btn-bg: #1e293b; --btn-border: #64748b; --btn-color: #f8fafc;
-  --accent: #0284c7; --accent-bg: rgba(2, 132, 199, 0.16);
-}
-
-/* Уровень 12: Тёмная тема — старт ночного режима и голубой неон */
-body[data-level="12"] {
-  background-color: #1e293b; color: #f8fafc; font-family: system-ui, sans-serif;
-  --border-radius: 8px; --box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35); --btn-bg: #0f172a; --btn-border: #475569; --btn-color: #f8fafc;
-  --accent: #38bdf8; --accent-bg: rgba(56, 189, 248, 0.16);
-}
-
-/* Уровень 13: Глубокий сланец — усиление контраста и лёгкое свечение */
-body[data-level="13"] {
-  background-color: #172033; color: #f8fafc; font-family: system-ui, sans-serif;
-  --border-radius: 8px; --box-shadow: 0 0 12px rgba(56, 189, 248, 0.16); --btn-bg: #0d1424; --btn-border: #38bdf8; --btn-color: #f8fafc;
-  --accent: #38bdf8; --accent-bg: rgba(56, 189, 248, 0.18);
-}
-
-/* Уровень 14: Бирюзовая ночь — свежий неоново-мятный акцент в темноте */
-body[data-level="14"] {
-  background-color: #111c24; color: #f0fdfa; font-family: system-ui, sans-serif;
-  --border-radius: 9px; --box-shadow: 0 0 14px rgba(45, 212, 191, 0.18); --btn-bg: #091117; --btn-border: #2dd4bf; --btn-color: #f0fdfa;
-  --accent: #2dd4bf; --accent-bg: rgba(45, 212, 191, 0.18);
-}
-
-/* Уровень 15: Полночный графит — насыщенный тёмный фон и яркий голубой */
-body[data-level="15"] {
-  background-color: #0f172a; color: #ffffff; font-family: system-ui, sans-serif;
-  --border-radius: 9px; --box-shadow: 0 0 16px rgba(56, 189, 248, 0.22); --btn-bg: #1e293b; --btn-border: #60a5fa; --btn-color: #ffffff;
-  --accent: #60a5fa; --accent-bg: rgba(96, 165, 250, 0.2);
-}
-
-/* Уровень 16: Неоновый индиго — глубина и выразительный ореол */
-body[data-level="16"] {
-  background-color: #0c1326; color: #ffffff; font-family: system-ui, sans-serif;
-  --border-radius: 9px; --box-shadow: 0 0 18px rgba(129, 140, 248, 0.24); --btn-bg: #151f38; --btn-border: #818cf8; --btn-color: #ffffff;
-  --accent: #818cf8; --accent-bg: rgba(129, 140, 248, 0.22);
-}
-
-/* Уровень 17: Фиолетовый импульс — переход к сиренево-фиолетовому неону */
-body[data-level="17"] {
-  background-color: #120d24; color: #ffffff; font-family: system-ui, sans-serif;
-  --border-radius: 10px; --box-shadow: 0 0 18px rgba(192, 132, 252, 0.24); --btn-bg: #1b1436; --btn-border: #c084fc; --btn-color: #ffffff;
-  --accent: #c084fc; --accent-bg: rgba(192, 132, 252, 0.22);
-}
-
-/* Уровень 18: Кибер-пурпур — яркий акцент и плотный ночной контраст */
-body[data-level="18"] {
-  background-color: #0b0818; color: #ffffff; font-family: system-ui, sans-serif;
-  --border-radius: 10px; --box-shadow: 0 0 20px rgba(217, 70, 239, 0.25); --btn-bg: #15102b; --btn-border: #e879f9; --btn-color: #ffffff;
-  --accent: #e879f9; --accent-bg: rgba(232, 121, 249, 0.24);
-}
-
-/* Уровень 19: Максимум — глубокий тёмный стиль с умеренным неоновым свечением */
-body[data-level="19"] {
-  background-color: #050811; color: #ffffff; font-family: system-ui, sans-serif;
-  --border-radius: 10px; --box-shadow: 0 0 22px rgba(192, 132, 252, 0.32); --btn-bg: #0f172a; --btn-border: #c084fc; --btn-color: #ffffff;
-  --accent: #c084fc; --accent-bg: rgba(192, 132, 252, 0.28);
-}
-
-/* Равномерное распределение трех главных зон по вертикали */
-.app-header {
-  flex: 0 1 auto;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-evenly;
-}
-
-.app-main {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.app-footer {
-  flex: 0 1 auto;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-}
-
-/* Поле ввода ответа */
-#answer-display {
-  width: 100%;
-  box-sizing: border-box;
-  border-radius: var(--border-radius, 0px);
-  box-shadow: var(--box-shadow, none);
-  border: 2px solid var(--btn-border, currentColor);
-  background: var(--btn-bg, inherit);
-  color: var(--btn-color, inherit);
-  transition: all 0.3s ease;
-  
-  font-size: var(--input-font-size);
-  text-align: center;
-  height: var(--input-height);
-  min-height: var(--input-height);
-  padding: 4px 12px;
-  outline: none;
-}
-
-/* Все обычные кнопки интерфейса */
-button {
-  border-radius: var(--border-radius, 0px);
-  box-shadow: var(--box-shadow, none);
-  border: 2px solid var(--btn-border, currentColor);
-  background: var(--btn-bg, inherit);
-  color: var(--btn-color, inherit);
-  transition: all 0.3s ease;
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-/* Кнопки верхней панели и фильтров */
-#words-btn,
-#rules-btn {
-  padding: clamp(7px, 1.3dvh, 12px) 11px !important;
-  font-size: clamp(13px, 2dvh, 15px) !important;
-}
-
-#prev-task-btn {
-  padding: clamp(7px, 1.3dvh, 12px) 9px !important;
-  font-size: clamp(14px, 2.1dvh, 16px) !important;
-}
-
-#start-test-btn {
-  background: var(--accent) !important;
-  color: #fff !important;
-  border: 2px solid var(--accent) !important;
-  padding: clamp(9px, 1.6dvh, 15px) !important;
-  font-size: clamp(14px, 2.2dvh, 17px) !important;
-}
-
-.cat-filter-btn {
-  padding: clamp(8px, 1.5dvh, 14px) 6px !important;
-  font-size: clamp(13px, 2.1dvh, 16px) !important;
-}
-
-/* Варианты ответов (англ -> рус) */
-.option-btn {
-  padding: var(--option-padding) !important;
-  font-size: var(--option-font-size) !important;
-}
-
-/* Стили клавиатуры и кнопок */
-#keyboard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--key-gap);
-}
-
-.kb-row {
-  display: flex;
-  justify-content: center;
-  gap: var(--key-gap);
-  margin-bottom: 0;
-}
-
-.kb-btn {
-  flex: 1;
-  height: var(--key-height);
-  font-size: var(--key-font-size);
-  font-weight: bold;
-  background: var(--btn-bg, #fff);
-  color: var(--btn-color, inherit);
-  border: 2px solid var(--btn-border, #000);
-  border-radius: var(--border-radius, 4px);
-  box-shadow: var(--box-shadow, none);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  cursor: pointer;
-  padding: 0;
-  transition: background 0.15s ease, color 0.15s ease;
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-.kb-btn:active {
-  background: var(--accent);
-  color: #fff;
-}
-
-/* Анимация встряски при ошибке */
-@keyframes shakeAnimation {
-  0%, 100% { transform: translateX(0); }
-  20%, 60% { transform: translateX(-6px); }
-  40%, 80% { transform: translateX(6px); }
-}
-
-.shake-effect {
-  animation: shakeAnimation 0.4s ease;
-  border-color: #ef4444 !important;
-}
-
-/* Зеленая подсветка при правильном ответе */
-.success-flash {
-  border-color: #22c55e !important;
-  background-color: rgba(34, 197, 94, 0.1) !important;
-  transition: all 0.2s ease;
-}
 === FILE: ./src/main.js ===
 // src/main.js
 import './styles/evolution.css';
@@ -2294,3 +1437,1187 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
+=== FILE: ./src/components/keyboard.js ===
+// src/components/keyboard.js
+import { getKeyboardRowsForLevel } from '../levels/registry.js';
+
+/**
+ * Определяет, должен ли следующий символ по умолчанию быть заглавным
+ * исходя из текста поля ввода и позиции курсора.
+ */
+function shouldAutoCapitalize(getInputState) {
+  if (typeof getInputState !== 'function') {
+    return true;
+  }
+
+  const state = getInputState();
+  if (!state) return true;
+
+  const value = String(state.value ?? '');
+  const start = typeof state.selectionStart === 'number' ? state.selectionStart : value.length;
+  const end = typeof state.selectionEnd === 'number' ? state.selectionEnd : start;
+
+  // Если выделен фрагмент — не навязываем авто-капитализацию
+  if (start !== end) {
+    return false;
+  }
+
+  // Самое начало строки
+  if (start === 0) {
+    return true;
+  }
+
+  // Начало после знака завершения предложения и пробела (на случай многословных фраз)
+  const textBeforeCursor = value.slice(0, start);
+  return /[.!?]\s+$/.test(textBeforeCursor);
+}
+
+export function setupKeyboard({ level = 1, rows, getInputState, onInput, onBackspace, onSpace, onOk }) {
+  const rowsData = Array.isArray(rows) && rows.length > 0
+    ? rows
+    : getKeyboardRowsForLevel(level);
+
+  const kbContainer = document.getElementById('keyboard');
+  if (!kbContainer) {
+    return { refreshShiftState: () => {} };
+  }
+  kbContainer.innerHTML = '';
+
+  const oldActionContainer = kbContainer.nextElementSibling;
+  if (oldActionContainer && (oldActionContainer.tagName === 'DIV' || oldActionContainer.style)) {
+    oldActionContainer.style.display = 'none';
+  }
+
+  // Ручное переключение Shift пользователем; null — режим авто-определения по курсору
+  let manualShiftOverride = null;
+
+  function isUpperCaseActive() {
+    if (manualShiftOverride !== null) {
+      return manualShiftOverride;
+    }
+    return shouldAutoCapitalize(getInputState);
+  }
+
+  function syncShiftVisual(shiftBtn) {
+    if (!shiftBtn) return;
+    const upper = isUpperCaseActive();
+    if (upper) {
+      shiftBtn.style.background = 'var(--accent, #38bdf8)';
+      shiftBtn.style.color = '#fff';
+    } else {
+      shiftBtn.style.background = '';
+      shiftBtn.style.color = '';
+    }
+  }
+
+  let shiftButtonRef = null;
+
+  function refreshShiftState() {
+    if (manualShiftOverride !== null && shouldAutoCapitalize(getInputState) && (!getInputState || getInputState().value === '')) {
+      manualShiftOverride = null;
+    }
+    syncShiftVisual(shiftButtonRef);
+    kbContainer.querySelectorAll('.kb-letter-btn').forEach((btn) => {
+      const baseChar = btn.getAttribute('data-key');
+      if (baseChar) {
+        btn.textContent = isUpperCaseActive() ? baseChar.toUpperCase() : baseChar;
+      }
+    });
+  }
+
+  function renderRows() {
+    kbContainer.innerHTML = '';
+    shiftButtonRef = null;
+
+    rowsData.forEach(rowKeys => {
+      if (rowKeys.length === 0) return;
+
+      const rowDiv = document.createElement('div');
+      rowDiv.className = 'kb-row';
+
+      rowKeys.forEach(key => {
+        const btn = document.createElement('button');
+        btn.className = 'kb-btn';
+
+        if (key === 'shift') {
+          btn.textContent = '⇧';
+          shiftButtonRef = btn;
+          syncShiftVisual(btn);
+          btn.onclick = () => {
+            manualShiftOverride = !isUpperCaseActive();
+            refreshShiftState();
+          };
+        } else if (key === 'backspace') {
+          btn.textContent = '⌫';
+
+          let backspaceInterval = null;
+          let backspaceTimeout = null;
+
+          const runBackspace = () => {
+            onBackspace();
+            manualShiftOverride = null;
+            refreshShiftState();
+          };
+
+          const startDeleting = (e) => {
+            e.preventDefault();
+            runBackspace();
+
+            backspaceTimeout = setTimeout(() => {
+              backspaceInterval = setInterval(() => {
+                runBackspace();
+              }, 100);
+            }, 500);
+          };
+
+          const stopDeleting = () => {
+            clearTimeout(backspaceTimeout);
+            clearInterval(backspaceInterval);
+          };
+
+          btn.addEventListener('mousedown', startDeleting);
+          btn.addEventListener('mouseup', stopDeleting);
+          btn.addEventListener('mouseleave', stopDeleting);
+
+          btn.addEventListener('touchstart', startDeleting);
+          btn.addEventListener('touchend', stopDeleting);
+          btn.addEventListener('touchcancel', stopDeleting);
+        } else if (key === 'space') {
+          btn.textContent = 'пробел';
+          btn.style.flex = '2';
+          btn.onclick = () => {
+            onSpace();
+            manualShiftOverride = null;
+            refreshShiftState();
+          };
+        } else if (key === 'ok') {
+          btn.textContent = '✓';
+          btn.style.flex = '1';
+          btn.style.fontWeight = 'bold';
+          btn.onclick = () => onOk();
+        } else if (key === "'" || key === '?') {
+          btn.textContent = key;
+          btn.style.flex = '1';
+          btn.addEventListener('click', () => {
+            onInput(key);
+            manualShiftOverride = null;
+            refreshShiftState();
+          });
+        } else {
+          const char = key;
+          btn.classList.add('kb-letter-btn');
+          btn.setAttribute('data-key', char);
+          btn.textContent = isUpperCaseActive() ? char.toUpperCase() : char;
+          btn.addEventListener('click', () => {
+            const charToAdd = isUpperCaseActive() ? char.toUpperCase() : char;
+            onInput(charToAdd);
+            manualShiftOverride = null;
+            refreshShiftState();
+          });
+        }
+        rowDiv.appendChild(btn);
+      });
+      kbContainer.appendChild(rowDiv);
+    });
+  }
+
+  renderRows();
+
+  return {
+    refreshShiftState
+  };
+}
+=== FILE: ./src/utils/platformCompat.js ===
+// src/utils/platformCompat.js
+
+/**
+ * Определяет окружение браузера и платформы без поломки стандартного поведения Chrome.
+ */
+export function getPlatformInfo() {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') {
+    return {
+      isYandex: false,
+      isIos: false,
+      isAndroid: false,
+      isMobile: false,
+      isStandalone: false
+    };
+  }
+
+  const ua = navigator.userAgent || '';
+  const isYandex = /YaBrowser|Yandex/i.test(ua);
+  const isIos = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  const isMobile = isIos || isAndroid || /Mobile|Mobi/i.test(ua);
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)')?.matches ||
+    window.matchMedia?.('(display-mode: fullscreen)')?.matches ||
+    Boolean(navigator.standalone);
+
+  return {
+    isYandex,
+    isIos,
+    isAndroid,
+    isMobile,
+    isStandalone
+  };
+}
+
+/**
+ * Обновляет CSS-переменную --app-vh с учётом visualViewport,
+ * чтобы нижняя панель Яндекс Браузера и других браузеров не перекрывала интерфейс.
+ */
+export function syncViewportMetrics() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  const vv = window.visualViewport;
+  const activeHeight = vv && vv.height > 0 ? vv.height : window.innerHeight;
+  const vhUnitPx = Math.max(3.2, activeHeight * 0.01);
+
+  document.documentElement.style.setProperty('--app-vh', `${vhUnitPx}px`);
+}
+
+/**
+ * Запускает отслеживание размеров окна и visualViewport для кроссплатформенной адаптации.
+ * Возвращает функцию очистки слушателей.
+ */
+export function initViewportAdaptation() {
+  if (typeof window === 'undefined') return () => {};
+
+  syncViewportMetrics();
+
+  const onResize = () => syncViewportMetrics();
+  window.addEventListener('resize', onResize, { passive: true });
+  window.addEventListener('orientationchange', onResize, { passive: true });
+
+  const vv = window.visualViewport;
+  if (vv) {
+    vv.addEventListener('resize', onResize, { passive: true });
+    vv.addEventListener('scroll', onResize, { passive: true });
+  }
+
+  return () => {
+    window.removeEventListener('resize', onResize);
+    window.removeEventListener('orientationchange', onResize);
+    if (vv) {
+      vv.removeEventListener('resize', onResize);
+      vv.removeEventListener('scroll', onResize);
+    }
+  };
+}
+
+/**
+ * Блокирует появление системной клавиатуры при работе со встроенной клавиатурой тренажёра,
+ * сохраняя работу кастомного курсора (selectionStart / selectionEnd).
+ */
+export function applyCustomKeyboardInputGuards(inputEl) {
+  if (!inputEl) return;
+
+  const { isYandex, isMobile } = getPlatformInfo();
+
+  inputEl.setAttribute('inputmode', 'none');
+  inputEl.setAttribute('autocomplete', 'off');
+  inputEl.setAttribute('autocorrect', 'off');
+  inputEl.setAttribute('autocapitalize', 'off');
+  inputEl.setAttribute('spellcheck', 'false');
+
+  // Для мобильных устройств и особенно Яндекс Браузера readOnly надёжно подавляет системную клавиатуру,
+  // не мешая программному управлению selectionStart / selectionEnd и значением value.
+  if (isYandex || isMobile) {
+    inputEl.readOnly = true;
+  } else {
+    inputEl.readOnly = false;
+  }
+}
+
+/**
+ * Безопасно задаёт значение и позицию курсора в поле ввода для кастомной клавиатуры.
+ */
+export function setCustomInputValueWithCaret(inputEl, nextValue, caretIndex) {
+  if (!inputEl) return;
+
+  const safeValue = String(nextValue ?? '');
+  const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, safeValue.length));
+
+  inputEl.value = safeValue;
+  try {
+    inputEl.setSelectionRange(safeCaret, safeCaret);
+  } catch (_) {
+    try {
+      inputEl.selectionStart = safeCaret;
+      inputEl.selectionEnd = safeCaret;
+    } catch (__) {}
+  }
+}
+=== FILE: ./src/style.css ===
+:root {
+  --text: #6b6375;
+  --text-h: #08060d;
+  --bg: #fff;
+  --border: #e5e4e7;
+  --code-bg: #f4f3ec;
+  --accent: #aa3bff;
+  --accent-bg: rgba(170, 59, 255, 0.1);
+  --accent-border: rgba(170, 59, 255, 0.5);
+  --social-bg: rgba(244, 243, 236, 0.5);
+  --shadow:
+    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+
+  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
+
+  font: 18px/145% var(--sans);
+  letter-spacing: 0.18px;
+  color-scheme: light dark;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  @media (max-width: 1024px) {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #9ca3af;
+    --text-h: #f3f4f6;
+    --bg: #16171d;
+    --border: #2e303a;
+    --code-bg: #1f2028;
+    --accent: #c084fc;
+    --accent-bg: rgba(192, 132, 252, 0.15);
+    --accent-border: rgba(192, 132, 252, 0.5);
+    --social-bg: rgba(47, 48, 58, 0.5);
+    --shadow:
+      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+  }
+
+  #social .button-icon {
+    filter: invert(1) brightness(2);
+  }
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2 {
+  font-family: var(--heading);
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+h1 {
+  font-size: 56px;
+  letter-spacing: -1.68px;
+  margin: 32px 0;
+  @media (max-width: 1024px) {
+    font-size: 36px;
+    margin: 20px 0;
+  }
+}
+h2 {
+  font-size: 24px;
+  line-height: 118%;
+  letter-spacing: -0.24px;
+  margin: 0 0 8px;
+  @media (max-width: 1024px) {
+    font-size: 20px;
+  }
+}
+p {
+  margin: 0;
+}
+
+code,
+.counter {
+  font-family: var(--mono);
+  display: inline-flex;
+  border-radius: 4px;
+  color: var(--text-h);
+}
+
+code {
+  font-size: 15px;
+  line-height: 135%;
+  padding: 4px 8px;
+  background: var(--code-bg);
+}
+
+.counter {
+  font-size: 16px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 2px solid transparent;
+  transition: border-color 0.3s;
+  margin-bottom: 24px;
+
+  &:hover {
+    border-color: var(--accent-border);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.hero {
+  position: relative;
+
+  .base,
+  .framework,
+  .vite {
+    inset-inline: 0;
+    margin: 0 auto;
+  }
+
+  .base {
+    width: 170px;
+    position: relative;
+    z-index: 0;
+  }
+
+  .framework,
+  .vite {
+    position: absolute;
+  }
+
+  .framework {
+    z-index: 1;
+    top: 34px;
+    height: 28px;
+    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
+      scale(1.4);
+  }
+
+  .vite {
+    z-index: 0;
+    top: 107px;
+    height: 26px;
+    width: auto;
+    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
+      scale(0.8);
+  }
+}
+
+#app {
+  width: 1126px;
+  max-width: 100%;
+  margin: 0 auto;
+  text-align: center;
+  border-inline: 1px solid var(--border);
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+/* Индикатор готовности к тесту */
+.readiness-box {
+  --rd-color: #38bdf8;
+  --rd-bg: rgba(56, 189, 248, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--rd-bg);
+  border: 1px solid color-mix(in srgb, var(--rd-color) 40%, transparent);
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.readiness-box.readiness-ready {
+  --rd-color: #22c55e;
+  --rd-bg: rgba(34, 197, 94, 0.12);
+}
+
+.readiness-box.readiness-almost {
+  --rd-color: #eab308;
+  --rd-bg: rgba(234, 179, 8, 0.12);
+}
+
+.readiness-box.readiness-low {
+  --rd-color: #ef4444;
+  --rd-bg: rgba(239, 68, 68, 0.12);
+}
+
+.readiness-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.readiness-label {
+  color: var(--text-h);
+  white-space: nowrap;
+}
+
+.readiness-hint {
+  color: var(--rd-color);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.readiness-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.25);
+  overflow: hidden;
+}
+
+.readiness-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--rd-color);
+  transition: width 0.25s ease-out;
+}
+
+#center {
+  display: flex;
+  flex-direction: column;
+  gap: 25px;
+  place-content: center;
+  place-items: center;
+  flex-grow: 1;
+
+  @media (max-width: 1024px) {
+    padding: 32px 20px 24px;
+    gap: 18px;
+  }
+}
+
+#next-steps {
+  display: flex;
+  border-top: 1px solid var(--border);
+  text-align: left;
+
+  & > div {
+    flex: 1 1 0;
+    padding: 32px;
+    @media (max-width: 1024px) {
+      padding: 24px 20px;
+    }
+  }
+
+  .icon {
+    margin-bottom: 16px;
+    width: 22px;
+    height: 22px;
+  }
+
+  @media (max-width: 1024px) {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+#docs {
+  border-right: 1px solid var(--border);
+
+  @media (max-width: 1024px) {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+#next-steps ul {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  gap: 8px;
+  margin: 32px 0 0;
+
+  .logo {
+    height: 18px;
+  }
+
+  a {
+    color: var(--text-h);
+    font-size: 16px;
+    border-radius: 6px;
+    background: var(--social-bg);
+    display: flex;
+    padding: 6px 12px;
+    align-items: center;
+    gap: 8px;
+    text-decoration: none;
+    transition: box-shadow 0.3s;
+
+    &:hover {
+      box-shadow: var(--shadow);
+    }
+    .button-icon {
+      height: 18px;
+      width: 18px;
+    }
+  }
+
+  @media (max-width: 1024px) {
+    margin-top: 20px;
+    flex-wrap: wrap;
+    justify-content: center;
+
+    li {
+      flex: 1 1 calc(50% - 8px);
+    }
+
+    a {
+      width: 100%;
+      justify-content: center;
+      box-sizing: border-box;
+    }
+  }
+}
+
+#spacer {
+  height: 88px;
+  border-top: 1px solid var(--border);
+  @media (max-width: 1024px) {
+    height: 48px;
+  }
+}
+
+.ticks {
+  position: relative;
+  width: 100%;
+
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    top: -4.5px;
+    border: 5px solid transparent;
+  }
+
+  &::before {
+    left: 0;
+    border-left-color: var(--border);
+  }
+  &::after {
+    right: 0;
+    border-right-color: var(--border);
+  }
+}
+=== FILE: ./src/styles/evolution.css ===
+/* src/styles/evolution.css */
+
+:root {
+  --app-vh: 1dvh;
+  --full-app-height: calc(var(--app-vh, 1dvh) * 100);
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: var(--full-app-height);
+  max-height: var(--full-app-height);
+  overflow: hidden;
+  overscroll-behavior: none;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  transition: background-color 0.4s ease, color 0.4s ease;
+  
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#app {
+  width: 100%;
+  max-width: 480px;
+  height: var(--full-app-height);
+  max-height: var(--full-app-height);
+  overflow: hidden;
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  padding-left: 16px;
+  padding-right: 16px;
+  box-sizing: border-box;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: clamp(8px, 1.5dvh, 18px);
+
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Резиновые размеры элементов с увеличенным потолком для высоких экранов */
+:root {
+  --key-height: clamp(40px, 7.6dvh, 72px);
+  --key-font-size: clamp(18px, 2.8dvh, 25px);
+  --key-gap: clamp(5px, 1.1dvh, 12px);
+  --ui-gap: clamp(6px, 1.4dvh, 16px);
+  --task-font-size: clamp(24px, 4dvh, 34px);
+  --counter-font-size: clamp(22px, 3.6dvh, 30px);
+  --input-height: clamp(44px, 7dvh, 62px);
+  --input-font-size: clamp(20px, 3.2dvh, 26px);
+  --option-padding: clamp(10px, 1.8dvh, 18px);
+  --option-font-size: clamp(17px, 2.6dvh, 22px);
+}
+
+/* Уровень 0: Чистый лист — строгий монохромный минимализм */
+body[data-level="0"] {
+  background-color: #ffffff; color: #000000; font-family: ui-monospace, Consolas, monospace;
+  --border-radius: 0px; --box-shadow: none; --btn-bg: #ffffff; --btn-border: #000000; --btn-color: #000000;
+  --accent: #000000; --accent-bg: rgba(0, 0, 0, 0.06);
+}
+
+/* Уровень 1: Первые штрихи — тонкая рамка и спокойный синий */
+body[data-level="1"] {
+  background-color: #f8fafc; color: #0f172a; font-family: system-ui, sans-serif;
+  --border-radius: 2px; --box-shadow: none; --btn-bg: #ffffff; --btn-border: #94a3b8; --btn-color: #0f172a;
+  --accent: #2563eb; --accent-bg: rgba(37, 99, 235, 0.1);
+}
+
+/* Уровень 2: Лёгкий рельеф — микро-тень и небесно-голубой акцент */
+body[data-level="2"] {
+  background-color: #f0f9ff; color: #0c4a6e; font-family: system-ui, sans-serif;
+  --border-radius: 3px; --box-shadow: 0 1px 2px rgba(2, 132, 199, 0.12); --btn-bg: #ffffff; --btn-border: #7dd3fc; --btn-color: #0c4a6e;
+  --accent: #0284c7; --accent-bg: rgba(2, 132, 199, 0.12);
+}
+
+/* Уровень 3: Тёплая бумага — кремовый фон и изумрудный акцент */
+body[data-level="3"] {
+  background-color: #fefce8; color: #1c1917; font-family: system-ui, sans-serif;
+  --border-radius: 4px; --box-shadow: 0 2px 4px rgba(28, 25, 23, 0.06); --btn-bg: #fffdf5; --btn-border: #d6d3d1; --btn-color: #1c1917;
+  --accent: #0d9488; --accent-bg: rgba(13, 148, 136, 0.12);
+}
+
+/* Уровень 4: Свежий мятный — прохладный светлый фон и зелёный акцент */
+body[data-level="4"] {
+  background-color: #f0fdf4; color: #14532d; font-family: system-ui, sans-serif;
+  --border-radius: 4px; --box-shadow: 0 2px 5px rgba(22, 163, 74, 0.1); --btn-bg: #ffffff; --btn-border: #86efac; --btn-color: #14532d;
+  --accent: #16a34a; --accent-bg: rgba(22, 163, 74, 0.12);
+}
+
+/* Уровень 5: Тёплый песок — выраженные рамки и янтарный акцент */
+body[data-level="5"] {
+  background-color: #fffbeb; color: #292524; font-family: system-ui, sans-serif;
+  --border-radius: 5px; --box-shadow: 0 3px 6px rgba(180, 83, 9, 0.1); --btn-bg: #ffffff; --btn-border: #fcd34d; --btn-color: #292524;
+  --accent: #d97706; --accent-bg: rgba(217, 119, 6, 0.12);
+}
+
+/* Уровень 6: Персиковый рассвет — мягкое тепло и оранжевый акцент */
+body[data-level="6"] {
+  background-color: #fff7ed; color: #431407; font-family: system-ui, sans-serif;
+  --border-radius: 5px; --box-shadow: 0 3px 7px rgba(234, 88, 12, 0.12); --btn-bg: #ffffff; --btn-border: #fdba74; --btn-color: #431407;
+  --accent: #ea580c; --accent-bg: rgba(234, 88, 12, 0.12);
+}
+
+/* Уровень 7: Коралловый акцент — плотная обводка и чёткие тени */
+body[data-level="7"] {
+  background-color: #fef2f2; color: #450a0a; font-family: system-ui, sans-serif;
+  --border-radius: 6px; --box-shadow: 0 4px 8px rgba(220, 38, 38, 0.12); --btn-bg: #ffffff; --btn-border: #fca5a5; --btn-color: #450a0a;
+  --accent: #dc2626; --accent-bg: rgba(220, 38, 38, 0.12);
+}
+
+/* Уровень 8: Ягодный штрих — живой розовый акцент */
+body[data-level="8"] {
+  background-color: #fdf2f8; color: #500724; font-family: system-ui, sans-serif;
+  --border-radius: 6px; --box-shadow: 0 4px 9px rgba(219, 39, 119, 0.13); --btn-bg: #ffffff; --btn-border: #f9a8d4; --btn-color: #500724;
+  --accent: #db2777; --accent-bg: rgba(219, 39, 119, 0.12);
+}
+
+/* Уровень 9: Лавандовый свет — мягкий сиренево-серый фон и фиолетовый акцент */
+body[data-level="9"] {
+  background-color: #faf5ff; color: #3b0764; font-family: system-ui, sans-serif;
+  --border-radius: 7px; --box-shadow: 0 5px 10px rgba(147, 51, 234, 0.13); --btn-bg: #ffffff; --btn-border: #d8b4fe; --btn-color: #3b0764;
+  --accent: #9333ea; --accent-bg: rgba(147, 51, 234, 0.13);
+}
+
+/* Уровень 10: Индиго-классика — глубокий сине-фиолетовый акцент */
+body[data-level="10"] {
+  background-color: #eef2ff; color: #1e1b4b; font-family: system-ui, sans-serif;
+  --border-radius: 7px; --box-shadow: 0 5px 12px rgba(79, 70, 229, 0.14); --btn-bg: #ffffff; --btn-border: #a5b4fc; --btn-color: #1e1b4b;
+  --accent: #4f46e5; --accent-bg: rgba(79, 70, 229, 0.14);
+}
+
+/* Уровень 11: Сумерки — переход к тёмным кнопкам и окну ввода с высоким контрастом текста */
+body[data-level="11"] {
+  background-color: #cbd5e1; color: #0f172a; font-family: system-ui, sans-serif;
+  --border-radius: 8px; --box-shadow: 0 6px 14px rgba(15, 23, 42, 0.18); --btn-bg: #1e293b; --btn-border: #64748b; --btn-color: #f8fafc;
+  --accent: #0284c7; --accent-bg: rgba(2, 132, 199, 0.16);
+}
+
+/* Уровень 12: Тёмная тема — старт ночного режима и голубой неон */
+body[data-level="12"] {
+  background-color: #1e293b; color: #f8fafc; font-family: system-ui, sans-serif;
+  --border-radius: 8px; --box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35); --btn-bg: #0f172a; --btn-border: #475569; --btn-color: #f8fafc;
+  --accent: #38bdf8; --accent-bg: rgba(56, 189, 248, 0.16);
+}
+
+/* Уровень 13: Глубокий сланец — усиление контраста и лёгкое свечение */
+body[data-level="13"] {
+  background-color: #172033; color: #f8fafc; font-family: system-ui, sans-serif;
+  --border-radius: 8px; --box-shadow: 0 0 12px rgba(56, 189, 248, 0.16); --btn-bg: #0d1424; --btn-border: #38bdf8; --btn-color: #f8fafc;
+  --accent: #38bdf8; --accent-bg: rgba(56, 189, 248, 0.18);
+}
+
+/* Уровень 14: Бирюзовая ночь — свежий неоново-мятный акцент в темноте */
+body[data-level="14"] {
+  background-color: #111c24; color: #f0fdfa; font-family: system-ui, sans-serif;
+  --border-radius: 9px; --box-shadow: 0 0 14px rgba(45, 212, 191, 0.18); --btn-bg: #091117; --btn-border: #2dd4bf; --btn-color: #f0fdfa;
+  --accent: #2dd4bf; --accent-bg: rgba(45, 212, 191, 0.18);
+}
+
+/* Уровень 15: Полночный графит — насыщенный тёмный фон и яркий голубой */
+body[data-level="15"] {
+  background-color: #0f172a; color: #ffffff; font-family: system-ui, sans-serif;
+  --border-radius: 9px; --box-shadow: 0 0 16px rgba(56, 189, 248, 0.22); --btn-bg: #1e293b; --btn-border: #60a5fa; --btn-color: #ffffff;
+  --accent: #60a5fa; --accent-bg: rgba(96, 165, 250, 0.2);
+}
+
+/* Уровень 16: Неоновый индиго — глубина и выразительный ореол */
+body[data-level="16"] {
+  background-color: #0c1326; color: #ffffff; font-family: system-ui, sans-serif;
+  --border-radius: 9px; --box-shadow: 0 0 18px rgba(129, 140, 248, 0.24); --btn-bg: #151f38; --btn-border: #818cf8; --btn-color: #ffffff;
+  --accent: #818cf8; --accent-bg: rgba(129, 140, 248, 0.22);
+}
+
+/* Уровень 17: Фиолетовый импульс — переход к сиренево-фиолетовому неону */
+body[data-level="17"] {
+  background-color: #120d24; color: #ffffff; font-family: system-ui, sans-serif;
+  --border-radius: 10px; --box-shadow: 0 0 18px rgba(192, 132, 252, 0.24); --btn-bg: #1b1436; --btn-border: #c084fc; --btn-color: #ffffff;
+  --accent: #c084fc; --accent-bg: rgba(192, 132, 252, 0.22);
+}
+
+/* Уровень 18: Кибер-пурпур — яркий акцент и плотный ночной контраст */
+body[data-level="18"] {
+  background-color: #0b0818; color: #ffffff; font-family: system-ui, sans-serif;
+  --border-radius: 10px; --box-shadow: 0 0 20px rgba(217, 70, 239, 0.25); --btn-bg: #15102b; --btn-border: #e879f9; --btn-color: #ffffff;
+  --accent: #e879f9; --accent-bg: rgba(232, 121, 249, 0.24);
+}
+
+/* Уровень 19: Максимум — глубокий тёмный стиль с умеренным неоновым свечением */
+body[data-level="19"] {
+  background-color: #050811; color: #ffffff; font-family: system-ui, sans-serif;
+  --border-radius: 10px; --box-shadow: 0 0 22px rgba(192, 132, 252, 0.32); --btn-bg: #0f172a; --btn-border: #c084fc; --btn-color: #ffffff;
+  --accent: #c084fc; --accent-bg: rgba(192, 132, 252, 0.28);
+}
+
+/* Равномерное распределение трех главных зон по вертикали */
+.app-header {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+}
+
+.app-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.app-footer {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+/* Прогресс-бар готовности к тесту под текстом с гарантией читаемости */
+.readiness-box {
+  --rd-progress: 0%;
+  --rd-fill: rgba(56, 189, 248, 0.34);
+  --rd-track: rgba(148, 163, 184, 0.16);
+  --rd-border: rgba(56, 189, 248, 0.55);
+  --rd-text: currentColor;
+  --rd-hint: currentColor;
+  --rd-halo: rgba(255, 255, 255, 0.85);
+
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  min-height: clamp(28px, 4.2dvh, 36px);
+  display: flex;
+  align-items: center;
+  border-radius: var(--border-radius, 6px);
+  background: var(--rd-track);
+  border: 1.5px solid var(--rd-border);
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.readiness-box.readiness-ready {
+  --rd-fill: rgba(34, 197, 94, 0.34);
+  --rd-border: rgba(22, 163, 74, 0.65);
+  --rd-hint: #15803d;
+}
+
+.readiness-box.readiness-almost {
+  --rd-fill: rgba(234, 179, 8, 0.36);
+  --rd-border: rgba(202, 138, 4, 0.68);
+  --rd-hint: #a16207;
+}
+
+.readiness-box.readiness-low {
+  --rd-fill: rgba(239, 68, 68, 0.34);
+  --rd-border: rgba(220, 38, 38, 0.65);
+  --rd-hint: #b91c1c;
+}
+
+.readiness-box.readiness-collecting {
+  --rd-fill: rgba(56, 189, 248, 0.34);
+  --rd-border: rgba(2, 132, 199, 0.6);
+  --rd-hint: #0369a1;
+}
+
+/* На тёмных темах эволюции (уровни 11+) усиливаем контраст подсказки и ореол текста */
+body[data-level="11"] .readiness-box,
+body[data-level="12"] .readiness-box,
+body[data-level="13"] .readiness-box,
+body[data-level="14"] .readiness-box,
+body[data-level="15"] .readiness-box,
+body[data-level="16"] .readiness-box,
+body[data-level="17"] .readiness-box,
+body[data-level="18"] .readiness-box,
+body[data-level="19"] .readiness-box {
+  --rd-track: rgba(15, 23, 42, 0.45);
+  --rd-halo: rgba(2, 6, 23, 0.92);
+}
+
+body[data-level="11"] .readiness-box.readiness-ready,
+body[data-level="12"] .readiness-box.readiness-ready,
+body[data-level="13"] .readiness-box.readiness-ready,
+body[data-level="14"] .readiness-box.readiness-ready,
+body[data-level="15"] .readiness-box.readiness-ready,
+body[data-level="16"] .readiness-box.readiness-ready,
+body[data-level="17"] .readiness-box.readiness-ready,
+body[data-level="18"] .readiness-box.readiness-ready,
+body[data-level="19"] .readiness-box.readiness-ready {
+  --rd-fill: rgba(34, 197, 94, 0.36);
+  --rd-hint: #86efac;
+}
+
+body[data-level="11"] .readiness-box.readiness-almost,
+body[data-level="12"] .readiness-box.readiness-almost,
+body[data-level="13"] .readiness-box.readiness-almost,
+body[data-level="14"] .readiness-box.readiness-almost,
+body[data-level="15"] .readiness-box.readiness-almost,
+body[data-level="16"] .readiness-box.readiness-almost,
+body[data-level="17"] .readiness-box.readiness-almost,
+body[data-level="18"] .readiness-box.readiness-almost,
+body[data-level="19"] .readiness-box.readiness-almost {
+  --rd-fill: rgba(234, 179, 8, 0.36);
+  --rd-hint: #fde047;
+}
+
+body[data-level="11"] .readiness-box.readiness-low,
+body[data-level="12"] .readiness-box.readiness-low,
+body[data-level="13"] .readiness-box.readiness-low,
+body[data-level="14"] .readiness-box.readiness-low,
+body[data-level="15"] .readiness-box.readiness-low,
+body[data-level="16"] .readiness-box.readiness-low,
+body[data-level="17"] .readiness-box.readiness-low,
+body[data-level="18"] .readiness-box.readiness-low,
+body[data-level="19"] .readiness-box.readiness-low {
+  --rd-fill: rgba(239, 68, 68, 0.36);
+  --rd-hint: #fca5a5;
+}
+
+body[data-level="11"] .readiness-box.readiness-collecting,
+body[data-level="12"] .readiness-box.readiness-collecting,
+body[data-level="13"] .readiness-box.readiness-collecting,
+body[data-level="14"] .readiness-box.readiness-collecting,
+body[data-level="15"] .readiness-box.readiness-collecting,
+body[data-level="16"] .readiness-box.readiness-collecting,
+body[data-level="17"] .readiness-box.readiness-collecting,
+body[data-level="18"] .readiness-box.readiness-collecting,
+body[data-level="19"] .readiness-box.readiness-collecting {
+  --rd-fill: rgba(56, 189, 248, 0.36);
+  --rd-hint: #7dd3fc;
+}
+
+.readiness-progress-bar {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.readiness-progress-fill {
+  width: var(--rd-progress, 0%);
+  height: 100%;
+  background: var(--rd-fill);
+  transition: width 0.28s ease-out, background-color 0.3s ease;
+}
+
+.readiness-content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 5px 9px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(11.5px, 1.85dvh, 13px);
+  line-height: 1.2;
+  box-sizing: border-box;
+}
+
+.readiness-label {
+  color: var(--rd-text);
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-shadow: 0 0 6px var(--rd-halo), 0 1px 2px var(--rd-halo);
+}
+
+.readiness-hint {
+  color: var(--rd-hint);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  text-align: right;
+  text-shadow: 0 0 6px var(--rd-halo), 0 1px 2px var(--rd-halo);
+}
+
+/* Поле ввода ответа */
+#answer-display {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: var(--border-radius, 0px);
+  box-shadow: var(--box-shadow, none);
+  border: 2px solid var(--btn-border, currentColor);
+  background: var(--btn-bg, inherit);
+  color: var(--btn-color, inherit);
+  transition: all 0.3s ease;
+  
+  font-size: var(--input-font-size);
+  text-align: center;
+  height: var(--input-height);
+  min-height: var(--input-height);
+  padding: 4px 12px;
+  outline: none;
+}
+
+/* Все обычные кнопки интерфейса */
+button {
+  border-radius: var(--border-radius, 0px);
+  box-shadow: var(--box-shadow, none);
+  border: 2px solid var(--btn-border, currentColor);
+  background: var(--btn-bg, inherit);
+  color: var(--btn-color, inherit);
+  transition: all 0.3s ease;
+
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Кнопки верхней панели и фильтров */
+#words-btn,
+#rules-btn {
+  padding: clamp(7px, 1.3dvh, 12px) 11px !important;
+  font-size: clamp(13px, 2dvh, 15px) !important;
+}
+
+#prev-task-btn {
+  padding: clamp(7px, 1.3dvh, 12px) 9px !important;
+  font-size: clamp(14px, 2.1dvh, 16px) !important;
+}
+
+#start-test-btn {
+  background: var(--accent) !important;
+  color: #fff !important;
+  border: 2px solid var(--accent) !important;
+  padding: clamp(9px, 1.6dvh, 15px) !important;
+  font-size: clamp(14px, 2.2dvh, 17px) !important;
+}
+
+.cat-filter-btn {
+  padding: clamp(8px, 1.5dvh, 14px) 6px !important;
+  font-size: clamp(13px, 2.1dvh, 16px) !important;
+}
+
+/* Варианты ответов (англ -> рус) */
+.option-btn {
+  padding: var(--option-padding) !important;
+  font-size: var(--option-font-size) !important;
+}
+
+/* Стили клавиатуры и кнопок */
+#keyboard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--key-gap);
+}
+
+.kb-row {
+  display: flex;
+  justify-content: center;
+  gap: var(--key-gap);
+  margin-bottom: 0;
+}
+
+.kb-btn {
+  flex: 1;
+  height: var(--key-height);
+  font-size: var(--key-font-size);
+  font-weight: bold;
+  background: var(--btn-bg, #fff);
+  color: var(--btn-color, inherit);
+  border: 2px solid var(--btn-border, #000);
+  border-radius: var(--border-radius, 4px);
+  box-shadow: var(--box-shadow, none);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.kb-btn:active {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Анимация встряски при ошибке */
+@keyframes shakeAnimation {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+.shake-effect {
+  animation: shakeAnimation 0.4s ease;
+  border-color: #ef4444 !important;
+}
+
+/* Зеленая подсветка при правильном ответе */
+.success-flash {
+  border-color: #22c55e !important;
+  background-color: rgba(34, 197, 94, 0.1) !important;
+  transition: all 0.2s ease;
+}

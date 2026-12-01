@@ -174,8 +174,8 @@ body[data-level="15"] {
 /* Уровень 16: Неоновый индиго — глубина и выразительный ореол */
 body[data-level="16"] {
   background-color: #0c1326; color: #ffffff; font-family: system-ui, sans-serif;
-  --border-radius: 9px; --box-shadow: 0 0 18px rgba(129, 140, 248, 0.24); --btn-bg: #151f38; --btn-border: #818cf8; --btn-color: #ffffff;
-  --accent: #818cf8; --accent-bg: rgba(129, 140, 248, 0.22);
+  --border-radius: 9px; --box-shadow: 0 0 18px rgba(129, 140, 148, 0.24); --btn-bg: #151f38; --btn-border: #818cf8; --btn-color: #ffffff;
+  --accent: #818cf8; --accent-bg: rgba(129, 140, 148, 0.22);
 }
 
 /* Уровень 17: Фиолетовый импульс — переход к сиренево-фиолетовому неону */
@@ -381,7 +381,7 @@ body[data-level="19"] .readiness-box.readiness-collecting {
   text-shadow: 0 0 6px var(--rd-halo), 0 1px 2px var(--rd-halo);
 }
 
-/* Поле ввода ответа */
+/* Поле ввода ответа с точным и плавным позиционированием курсора */
 #answer-display {
   width: 100%;
   box-sizing: border-box;
@@ -390,14 +390,19 @@ body[data-level="19"] .readiness-box.readiness-collecting {
   border: 2px solid var(--btn-border, currentColor);
   background: var(--btn-bg, inherit);
   color: var(--btn-color, inherit);
-  transition: all 0.3s ease;
-  
+  transition: border-color 0.25s ease, background-color 0.25s ease, box-shadow 0.25s ease;
+
   font-size: var(--input-font-size);
-  text-align: center;
+  text-align: left;
   height: var(--input-height);
   min-height: var(--input-height);
   padding: 4px 12px;
   outline: none;
+  caret-color: var(--accent, currentColor);
+
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* Все обычные кнопки интерфейса */
