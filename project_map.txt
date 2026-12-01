@@ -2337,8 +2337,16 @@ export function calculateElementLevel(totalCorrect) {
             const inputEl = document.getElementById('answer-display');
       const inputEl = document.getElementById('answer-display');
       let refreshShift = () => {};
-        const handleCursorMove = () => {
-            const caret = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+        const placeCaretAtClientX = (clientX) => {
+          const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
+        const syncCaretFromSelection = () => {
+          const start = typeof inputEl.selectionStart === 'number'
+          const end = typeof inputEl.selectionEnd === 'number'
+        let touchStartPoint = null;
+        let touchMoved = false;
+          const touch = e.touches[0];
+          const touch = e.touches[0];
+          const changedTouch = e.changedTouches && e.changedTouches[0];
       const kbApi = setupKeyboard({
           const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
           const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
@@ -2575,6 +2583,52 @@ function drawFallbackMark(ctx, cx, cy, size, strokeColor = BRAND_BLUE_PRIMARY) {
   const dpr = Math.min(window.devicePixelRatio || 2, 3);
   const splashUrl = await generateIosSplashDataUrl(width, height, dpr, '/icon-512.png');
   let linkEl = document.querySelector('link[rel="apple-touch-startup-image"]');
+=== ./src/utils/caretHandle.js ===
+export function resolveCaretViewportX(inputEl, caretIndex) {
+  const text = String(inputEl.value ?? '');
+  const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, text.length));
+  const rect = inputEl.getBoundingClientRect();
+  const style = window.getComputedStyle(inputEl);
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  const paddingRight = parseFloat(style.paddingRight) || 0;
+  const scrollLeft = inputEl.scrollLeft || 0;
+  const measurer = document.createElement('span');
+  let caretOffset = 0;
+  let totalTextWidth = 0;
+  const innerWidth = Math.max(0, rect.width - paddingLeft - paddingRight);
+  let contentStartX = rect.left + paddingLeft - scrollLeft;
+export function attachCaretDragHandle(inputEl, options = {}) {
+  let manualCaretIndex = null;
+  let isDragging = false;
+  let activePointerId = null;
+  const overlayEl = document.createElement('div');
+  const blinkBarEl = document.createElement('div');
+  const handleEl = document.createElement('div');
+  const getCurrentCaretIndex = () => {
+    const len = String(inputEl.value ?? '').length;
+    const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : len;
+    const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+  const setCaretIndex = (nextIndex) => {
+    const len = String(inputEl.value ?? '').length;
+    const clamped = Math.max(0, Math.min(Number(nextIndex) || 0, len));
+  const syncBlinkHeight = () => {
+    const style = window.getComputedStyle(inputEl);
+    const fontSize = parseFloat(style.fontSize) || 18;
+    const barHeight = Math.max(18, Math.min(34, Math.round(fontSize * 1.15)));
+  const updatePosition = (explicitCaret = null) => {
+    const inputRect = inputEl.getBoundingClientRect();
+    const caretIdx = typeof explicitCaret === 'number'
+    const viewportCaretX = resolveCaretViewportX(inputEl, caretIdx);
+    const minViewportX = inputRect.left + 4;
+    const maxViewportX = inputRect.right - 4;
+    const clampedViewportX = Math.max(minViewportX, Math.min(viewportCaretX, maxViewportX));
+  const applyCaretFromClientX = (clientX) => {
+    const nextIndex = resolveCaretIndexFromPoint(inputEl, clientX);
+  const onHandlePointerDown = (e) => {
+  const onDocumentPointerMove = (e) => {
+  const stopDragging = (e) => {
+  const onInputScrollOrKey = () => {
+  let resizeObserver = null;
 === ./src/utils/testReadiness.js ===
 const DEFAULT_MAX_ACTIVE_QUESTION_MS = 25000; // Порог паузы отвлечения по умолчанию (25 сек)
 const MIN_VALID_RESPONSE_MS = 350;            // Защита от случайного двойного клика
@@ -2836,6 +2890,35 @@ export function initViewportAdaptation() {
   const onResize = () => syncViewportMetrics();
   const vv = window.visualViewport;
 export function applyCustomKeyboardInputGuards(inputEl) {
+export function resolveCaretIndexFromPoint(inputEl, clientX) {
+  const text = String(inputEl.value ?? '');
+  const rect = inputEl.getBoundingClientRect();
+  const style = window.getComputedStyle(inputEl);
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  const paddingRight = parseFloat(style.paddingRight) || 0;
+  const scrollLeft = inputEl.scrollLeft || 0;
+  const measurer = document.createElement('span');
+  let bestIndex = 0;
+    let totalTextWidth = 0;
+    const innerWidth = Math.max(0, rect.width - paddingLeft - paddingRight);
+    const textAlign = style.textAlign;
+    let contentStartX = rect.left + paddingLeft - scrollLeft;
+    const relativeX = clientX - contentStartX;
+      let prevWidth = 0;
+        const currWidth = measurer.getBoundingClientRect().width;
+        const midpoint = (prevWidth + currWidth) / 2;
+export function ensureCaretVisibleInInput(inputEl, caretIndex) {
+  const text = String(inputEl.value ?? '');
+  const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, text.length));
+  const rect = inputEl.getBoundingClientRect();
+  const style = window.getComputedStyle(inputEl);
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  const paddingRight = parseFloat(style.paddingRight) || 0;
+  const visibleWidth = Math.max(24, rect.width - paddingLeft - paddingRight);
+  const measurer = document.createElement('span');
+    const caretOffset = measurer.getBoundingClientRect().width;
+    const currentScroll = inputEl.scrollLeft || 0;
+    const margin = 14;
 export function setCustomInputValueWithCaret(inputEl, nextValue, caretIndex) {
   const safeValue = String(nextValue ?? '');
   const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, safeValue.length));

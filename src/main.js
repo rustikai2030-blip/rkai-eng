@@ -51,6 +51,7 @@ import {
   resolveCaretIndexFromPoint,
   ensureCaretVisibleInInput
 } from './utils/platformCompat.js';
+import { attachCaretDragHandle } from './utils/caretHandle.js';
 import {
   checkAndApplyRemoteVersion,
   startRemoteVersionWatcher,
@@ -141,6 +142,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let lastFeedbackColor = "";
   let isAdvancingAfterSpeech = false;
   let advanceTimeoutId = null;
+  let activeCaretHandle = null;
 
   let secondsElapsed = 0;
   let lastSyncedSeconds = 0;
@@ -172,6 +174,13 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
+  function destroyActiveCaretHandle() {
+    if (activeCaretHandle && typeof activeCaretHandle.destroy === 'function') {
+      activeCaretHandle.destroy();
+    }
+    activeCaretHandle = null;
+  }
+
   function resetViewportPosition() {
     syncViewportMetrics();
     try {
@@ -191,16 +200,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function preserveInputFocusAndCaret(inputEl, fallbackCaret = null) {
+  function syncInputWithoutAutoCaret(inputEl, fallbackCaret = null) {
     if (!inputEl || isEnglishToRussian || isAdvancingAfterSpeech) return;
     applyCustomKeyboardInputGuards(inputEl);
     const caretPos = typeof fallbackCaret === 'number'
       ? Math.max(0, Math.min(fallbackCaret, inputEl.value.length))
       : inputEl.value.length;
 
-    if (!inputEl.readOnly) {
-      inputEl.focus({ preventScroll: true });
-    }
     try {
       inputEl.selectionStart = inputEl.selectionEnd = caretPos;
     } catch (_) {}
@@ -401,7 +407,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderTrainer();
 
     const nextInput = document.getElementById('answer-display');
-    preserveInputFocusAndCaret(nextInput, savedCaret);
+    syncInputWithoutAutoCaret(nextInput, savedCaret);
 
     if (online) {
       checkAndApplyRemoteVersion(true);
@@ -425,13 +431,13 @@ document.addEventListener('DOMContentLoaded', () => {
       requestAnimationFrame(() => {
         resetViewportPosition();
         const nextInput = document.getElementById('answer-display');
-        preserveInputFocusAndCaret(nextInput, savedCaret);
+        syncInputWithoutAutoCaret(nextInput, savedCaret);
       });
       return;
     }
 
     const nextInput = document.getElementById('answer-display');
-    preserveInputFocusAndCaret(nextInput, savedCaret);
+    syncInputWithoutAutoCaret(nextInput, savedCaret);
   });
 
   checkAndApplyRemoteVersion(true);
@@ -463,6 +469,7 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('beforeunload', () => {
     clearPendingAdvance();
     stopErrorSpeech();
+    destroyActiveCaretHandle();
     persistCurrentReadiness();
     syncUserProgressToCloud(true);
   });
@@ -480,6 +487,9 @@ document.addEventListener('DOMContentLoaded', () => {
       readinessTracker.handleAwayStart(Date.now());
       clearPendingAdvance();
       stopErrorSpeech();
+      if (activeCaretHandle) {
+        activeCaretHandle.deactivate();
+      }
       persistCurrentReadiness();
       syncUserProgressToCloud(true);
     } else if (document.visibilityState === 'visible') {
@@ -1019,13 +1029,15 @@ document.addEventListener('DOMContentLoaded', () => {
       showProjectPresentation({
         onClose: () => {
           const inputEl = document.getElementById('answer-display');
-          preserveInputFocusAndCaret(inputEl);
+          syncInputWithoutAutoCaret(inputEl);
         }
       });
     }
   }
 
   function renderTrainer() {
+    destroyActiveCaretHandle();
+
     if (!currentTask) {
       pickNewTask();
     }
@@ -1185,7 +1197,7 @@ document.addEventListener('DOMContentLoaded', () => {
         openPreviousTaskModal({
           onClose: () => {
             const inputEl = document.getElementById('answer-display');
-            preserveInputFocusAndCaret(inputEl);
+            syncInputWithoutAutoCaret(inputEl);
           }
         });
       }
@@ -1206,30 +1218,25 @@ document.addEventListener('DOMContentLoaded', () => {
       if (inputEl) {
         applyCustomKeyboardInputGuards(inputEl);
 
+        activeCaretHandle = attachCaretDragHandle(inputEl, {
+          isEnabled: () => !isEnglishToRussian && !isAdvancingAfterSpeech && inputEl.isConnected
+        });
+
         if (!isAdvancingAfterSpeech) {
           setCustomInputValueWithCaret(inputEl, currentInput, currentInput.length);
-          preserveInputFocusAndCaret(inputEl, currentInput.length);
+          syncInputWithoutAutoCaret(inputEl, currentInput.length);
         }
 
-        const placeCaretAtClientX = (clientX) => {
+        const placeCaretAtClientXByTouch = (clientX) => {
           if (isAdvancingAfterSpeech || typeof clientX !== 'number') return;
           currentInput = inputEl.value;
           const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
           setCustomInputValueWithCaret(inputEl, currentInput, targetCaret);
-          preserveInputFocusAndCaret(inputEl, targetCaret);
-          refreshShift();
-        };
-
-        const syncCaretFromSelection = () => {
-          if (isAdvancingAfterSpeech) return;
-          currentInput = inputEl.value;
-          const start = typeof inputEl.selectionStart === 'number'
-            ? inputEl.selectionStart
-            : currentInput.length;
-          const end = typeof inputEl.selectionEnd === 'number'
-            ? inputEl.selectionEnd
-            : start;
-          ensureCaretVisibleInInput(inputEl, start === end ? start : end);
+          ensureCaretVisibleInInput(inputEl, targetCaret);
+          if (activeCaretHandle) {
+            activeCaretHandle.activateByTouch(targetCaret);
+          }
+          resetViewportPosition();
           refreshShift();
         };
 
@@ -1241,6 +1248,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const touch = e.touches[0];
           touchStartPoint = { x: touch.clientX, y: touch.clientY };
           touchMoved = false;
+          placeCaretAtClientXByTouch(touch.clientX);
         }, { passive: true });
 
         inputEl.addEventListener('touchmove', (e) => {
@@ -1248,41 +1256,29 @@ document.addEventListener('DOMContentLoaded', () => {
           const touch = e.touches[0];
           if (Math.abs(touch.clientX - touchStartPoint.x) > 4 || Math.abs(touch.clientY - touchStartPoint.y) > 8) {
             touchMoved = true;
-            placeCaretAtClientX(touch.clientX);
+            placeCaretAtClientXByTouch(touch.clientX);
           }
         }, { passive: true });
 
         inputEl.addEventListener('touchend', (e) => {
           if (isAdvancingAfterSpeech) return;
           const changedTouch = e.changedTouches && e.changedTouches[0];
-          if (changedTouch && (!touchMoved || touchStartPoint)) {
+          if (changedTouch) {
             e.preventDefault();
-            placeCaretAtClientX(changedTouch.clientX);
-          } else {
-            requestAnimationFrame(syncCaretFromSelection);
+            placeCaretAtClientXByTouch(changedTouch.clientX);
           }
           touchStartPoint = null;
           touchMoved = false;
         });
 
-        inputEl.addEventListener('click', (e) => {
+        inputEl.addEventListener('pointerdown', (e) => {
           if (isAdvancingAfterSpeech) return;
-          if (typeof e.clientX === 'number' && e.clientX > 0) {
-            placeCaretAtClientX(e.clientX);
-          } else {
-            requestAnimationFrame(syncCaretFromSelection);
+          if (e.pointerType === 'touch' && typeof e.clientX === 'number') {
+            placeCaretAtClientXByTouch(e.clientX);
           }
-        });
-
-        inputEl.addEventListener('select', () => {
-          syncCaretFromSelection();
         });
 
         inputEl.addEventListener('keydown', (e) => {
-          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
-            requestAnimationFrame(syncCaretFromSelection);
-            return;
-          }
           if (e.key !== 'Tab' && e.key !== 'Enter') {
             e.preventDefault();
           }
@@ -1314,7 +1310,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const nextCaret = start + 1;
             currentInput = nextVal;
             setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-            preserveInputFocusAndCaret(inputEl, nextCaret);
+            ensureCaretVisibleInInput(inputEl, nextCaret);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(nextCaret, false);
+            }
           }
         },
         onBackspace: () => {
@@ -1327,17 +1326,26 @@ document.addEventListener('DOMContentLoaded', () => {
             const nextVal = val.substring(0, start) + val.substring(end);
             currentInput = nextVal;
             setCustomInputValueWithCaret(inputEl, nextVal, start);
-            preserveInputFocusAndCaret(inputEl, start);
+            ensureCaretVisibleInInput(inputEl, start);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(start, false);
+            }
           } else if (start > 0) {
             const nextVal = val.substring(0, start - 1) + val.substring(start);
             const nextCaret = start - 1;
             currentInput = nextVal;
             setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-            preserveInputFocusAndCaret(inputEl, nextCaret);
+            ensureCaretVisibleInInput(inputEl, nextCaret);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(nextCaret, false);
+            }
           } else {
             currentInput = val;
             setCustomInputValueWithCaret(inputEl, val, 0);
-            preserveInputFocusAndCaret(inputEl, 0);
+            ensureCaretVisibleInInput(inputEl, 0);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(0, false);
+            }
           }
         },
         onSpace: () => {
@@ -1351,7 +1359,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const nextCaret = start + 1;
             currentInput = nextVal;
             setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-            preserveInputFocusAndCaret(inputEl, nextCaret);
+            ensureCaretVisibleInInput(inputEl, nextCaret);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(nextCaret, false);
+            }
           }
         },
         onOk: async () => {

@@ -50,6 +50,11 @@
   }
 }
 
+/* Плавное переключение видимости полоски курсора при мигании */
+.caret-handle-overlay .caret-blink-bar {
+  transition: opacity 0.07s linear;
+}
+
 body {
   margin: 0;
 }
