@@ -9,7 +9,7 @@ import { getWrongPhrases } from './data/wrongPhrases.js';
 import { setupKeyboard } from './components/keyboard.js';
 import { setupModals } from './components/modals.js';
 import { openAdminPanel } from './components/admin.js';
-import { renderCategoryFilters } from './components/categoryFilters.js';
+import { renderCategoryFilters, getCategoryButtonsForLevel } from './components/categoryFilters.js';
 import { renderTimerStatusBar } from './components/timerStatusBar.js';
 import { isIntroHidden, showProjectPresentation } from './components/onboarding.js';
 import { openSettingsModal } from './components/settingsModal.js';
@@ -56,6 +56,11 @@ import {
 } from './utils/share.js';
 import { buildGuestResetState } from './utils/sessionReset.js';
 import {
+  loadSavedCategoriesForLevel,
+  saveCategoriesForLevel,
+  normalizeCategoriesForLevel
+} from './utils/categoryPreferences.js';
+import {
   normalizeTranslationInput,
   evaluateTranslationAnswer
 } from './utils/answerChecker.js';
@@ -86,7 +91,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let sessionIndex = 0;
   let currentLevel = 1;
-  let activeCategories = ['statement'];
+  let activeCategories = loadSavedCategoriesForLevel(null, 1, ['statement']);
   let consecutiveErrors = 0;
   let currentTask = null;
   let isEnglishToRussian = false;
@@ -177,14 +182,22 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function getAvailableCategoriesForLevel(lvl) {
-    if (lvl >= 3) return ['question', 'statement', 'negative'];
-    if (lvl === 2) return ['statement', 'negative'];
-    return ['statement'];
+    return getCategoryButtonsForLevel(lvl).map((item) => item.id);
   }
 
-  function syncCategoriesWithLevel(lvl) {
-    activeCategories = getAvailableCategoriesForLevel(lvl);
+  function applyCategoriesForLevel(lvl, user = currentUser, preferredCategories = null) {
+    const available = getAvailableCategoriesForLevel(lvl);
+    const resolved = Array.isArray(preferredCategories)
+      ? normalizeCategoriesForLevel(preferredCategories, available)
+      : loadSavedCategoriesForLevel(user, lvl, available);
+
+    activeCategories = saveCategoriesForLevel(user, lvl, resolved, available);
     resetTaskPools();
+    return activeCategories;
+  }
+
+  function syncCategoriesWithLevel(lvl, user = currentUser) {
+    return applyCategoriesForLevel(lvl, user, null);
   }
 
   function resetAllLevelsAndCountersForLogout() {
@@ -219,7 +232,7 @@ document.addEventListener('DOMContentLoaded', () => {
     testQuestionsAnswered = resetState.testQuestionsAnswered;
     testCorrectCount = resetState.testCorrectCount;
     testSecondsLeft = resetState.testSecondsLeft;
-    activeCategories = resetState.activeCategories;
+    activeCategories = applyCategoriesForLevel(currentLevel, null, resetState.activeCategories);
 
     updateStyleLevel();
     pickNewTask();
@@ -230,14 +243,19 @@ document.addEventListener('DOMContentLoaded', () => {
     clearPendingAdvance();
     stopErrorSpeech();
     const available = getAvailableCategoriesForLevel(currentLevel);
+    if (!available.includes(cat)) return;
 
-    if (activeCategories.includes(cat)) {
-      const next = activeCategories.filter(c => c !== cat);
-      activeCategories = next.length > 0 ? next : [...available];
+    const currentValid = normalizeCategoriesForLevel(activeCategories, available);
+    let nextCategories;
+
+    if (currentValid.includes(cat)) {
+      const filtered = currentValid.filter(c => c !== cat);
+      nextCategories = filtered.length > 0 ? filtered : [...available];
     } else {
-      activeCategories = [...activeCategories, cat];
+      nextCategories = [...currentValid, cat];
     }
 
+    activeCategories = saveCategoriesForLevel(currentUser, currentLevel, nextCategories, available);
     resetTaskPools();
     currentInput = "";
     lastFeedback = "";
@@ -569,7 +587,9 @@ document.addEventListener('DOMContentLoaded', () => {
         totalCorrectAnswers = localCounters.correct;
         totalIncorrectAnswers = localCounters.incorrect;
         await ensureLevelLoaded(1, { preloadDictionaryHistory: true });
-        syncCategoriesWithLevel(1);
+        currentLevel = 1;
+        syncCategoriesWithLevel(1, user);
+        pickNewTask();
         await setDoc(userRef, {
           uid: user.uid,
           email: user.email || "anonymous",
@@ -598,7 +618,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         currentLevel = data.currentLessonLevel || 1;
         await ensureLevelLoaded(currentLevel, { preloadDictionaryHistory: true });
-        syncCategoriesWithLevel(currentLevel);
+        syncCategoriesWithLevel(currentLevel, user);
         pickNewTask();
 
         updateStyleLevel();
@@ -719,7 +739,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const unlockedLevel = currentLevel + 1;
       await ensureLevelLoaded(unlockedLevel, { preloadDictionaryHistory: true });
       currentLevel = unlockedLevel;
-      syncCategoriesWithLevel(currentLevel);
+      syncCategoriesWithLevel(currentLevel, currentUser);
       await syncUserProgressToCloud(true);
 
       pickNewTask();

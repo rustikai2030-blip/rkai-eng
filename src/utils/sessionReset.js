@@ -1,6 +1,7 @@
 // src/utils/sessionReset.js
 import { saveLocalCounters } from './statsTracker.js';
 import { resetTaskPools } from '../data/tasks.js';
+import { clearSavedCategories } from './categoryPreferences.js';
 
 /**
  * Формирует чистое начальное состояние уровней, счётчиков и сессии
@@ -9,6 +10,7 @@ import { resetTaskPools } from '../data/tasks.js';
 export function buildGuestResetState({ defaultTestSeconds = 120, resetGuestStorage = true } = {}) {
   if (resetGuestStorage) {
     saveLocalCounters(null, { correct: 0, incorrect: 0 });
+    clearSavedCategories(null);
   }
 
   resetTaskPools();

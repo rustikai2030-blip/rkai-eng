@@ -1957,11 +1957,14 @@ export function promptLevelUpShare({ unlockedLevel, correctCount, totalCount }) 
 === ./src/components/timerStatusBar.js ===
 export function renderTimerStatusBar({
   const container = document.getElementById(containerId);
-      <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 14px; font-size: 14px; font-weight: 600; cursor: pointer;">Слова</button>
+  const isPrevInteractive = showPreviousTaskButton && hasPreviousTask;
+        <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;">Слова</button>
+          id="prev-task-btn"
           id="sound-toggle-btn"
           id="timer-display"
           id="settings-btn"
-      <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 14px; font-size: 14px; font-weight: 600; cursor: pointer;">Правила</button>
+      <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>
+  const prevTaskBtn = container.querySelector('#prev-task-btn');
   const soundBtn = container.querySelector('#sound-toggle-btn');
   const settingsBtn = container.querySelector('#settings-btn');
 === ./src/components/onboarding.js ===
@@ -2096,6 +2099,32 @@ export function openFeedbackModal({ user = null } = {}) {
     const text = messageInput.value.trim();
     const fullCopyText = `Кому: ${FEEDBACK_TARGET_EMAIL}\nТема: ${subject}\n\n${body}`;
     const copied = await copyToClipboard(fullCopyText);
+=== ./src/components/previousTaskModal.js ===
+const PREV_TASK_MODAL_ID = 'previous-task-modal';
+const PREV_TASK_STYLE_ID = 'previous-task-modal-styles';
+const PREV_TASK_OVERLAY_KEY = 'previous-task-modal';
+function escapeHtml(text) {
+function ensurePreviousTaskStyles() {
+  const style = document.createElement('style');
+function getPreviousTaskModalElement() {
+  let modal = document.getElementById(PREV_TASK_MODAL_ID);
+function hidePreviousTaskModalDom() {
+  const modal = document.getElementById(PREV_TASK_MODAL_ID);
+export function isPreviousTaskModalOpen() {
+  const modal = document.getElementById(PREV_TASK_MODAL_ID);
+export function closePreviousTaskModal() {
+function renderTaskCardHtml(item, isLatest) {
+  const directionLabel = item.direction === 'en-ru' ? 'Англ → Рус' : 'Рус → Англ';
+  const showExpectedDiff =
+export function openPreviousTaskModal({ onClose } = {}) {
+  const modal = getPreviousTaskModalElement();
+  const wasAlreadyOpen = isPreviousTaskModalOpen();
+  const historyList = getCompletedTasksHistory({ newestFirst: true });
+  const contentHtml = historyList.length > 0
+        <h2 id="pt-modal-title" class="pt-title">Предыдущее задание</h2>
+        <button type="button" id="pt-close-btn" class="pt-close-btn">✕ Закрыть</button>
+  const handleClose = () => {
+  const closeBtn = modal.querySelector('#pt-close-btn');
 === ./src/config/gameConfig.js ===
 export const DEFAULT_GAME_CONFIG = Object.freeze({
 export const gameConfig = {
@@ -2197,6 +2226,9 @@ export function calculateElementLevel(totalCorrect) {
   function buildErrorIncrementPayload() {
     const payload = {};
   function clearPendingErrorCounters() {
+  function saveAcceptedTaskToSessionHistory(acceptedAnswerText) {
+    const questionText = isEnglishToRussian ? currentTask.en : currentTask.ru;
+    const expectedAnswer = isEnglishToRussian
   async function syncUserProgressToCloud(forceCloud = false) {
     const deltaSeconds = secondsElapsed - lastSyncedSeconds;
     const hasPendingData =
@@ -2232,7 +2264,7 @@ export function calculateElementLevel(totalCorrect) {
     const earnedCorrect = testCorrectCount;
       const unlockedLevel = currentLevel + 1;
       const wantsShare = await promptLevelUpShare({
-  async function handleAnswerResult(isCorrect, spokenEnglishText = "", customErrorHint = "") {
+  async function handleAnswerResult(
     const elementLevel = calculateElementLevel(totalCorrectAnswers);
         const updatedCounters = await recordAnswerAttempt({
         const updatedCounters = await recordAnswerAttempt({
@@ -2255,7 +2287,9 @@ export function calculateElementLevel(totalCorrect) {
     const showTestButton = elementLevel >= 4;
     const showSoundToggle = elementLevel >= 5;
     const showSettingsButton = Boolean(currentUser) && elementLevel >= 7;
+    const showPreviousTaskButton = elementLevel >= gameConfig.maxElementLevel;
     const showSoftUpdateBanner = Boolean(availableUpdateVersion) && !isTestMode;
+    const hasPrevTask = hasCompletedTasksHistory();
           <div id="soft-update-banner" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: var(--ui-gap); border-radius: 8px; background: var(--accent-bg); border: 1px solid var(--accent); font-size: 12px;">
             <button type="button" id="apply-soft-update-btn" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; background: var(--accent); color: #fff; border: none; flex-shrink: 0;">Обновить</button>
               <span id="network-status-badge" title="Нет подключения к интернету. Прогресс сохраняется локально." style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #f59e0b; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); white-space: nowrap;">
@@ -2273,6 +2307,7 @@ export function calculateElementLevel(totalCorrect) {
             <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; margin-bottom: var(--ui-gap); color: ${lastFeedbackColor}; line-height: 1.15; visibility: ${showFeedback ? 'visible' : 'hidden'};">${lastFeedback}</div>
             <div id="options-container" style="display: flex; flex-direction: column; gap: clamp(6px, 1dvh, 10px);">
         <div id="keyboard"></div>
+            const inputEl = document.getElementById('answer-display');
       const inputEl = document.getElementById('answer-display');
       let refreshShift = () => {};
         const handleCursorMove = () => {
@@ -2311,7 +2346,8 @@ export function calculateElementLevel(totalCorrect) {
     const logoutBtn = document.getElementById('logout-btn');
   function setupOptions() {
     const optionButtons = document.querySelectorAll('.option-btn');
-        const isCorrect = btn.textContent.trim() === currentTask.correct;
+        const chosenText = btn.textContent.trim();
+        const isCorrect = chosenText === currentTask.correct;
 === ./src/utils/adminStats.js ===
 const CATEGORY_LABELS = {
 function extractDate(rawVal) {
@@ -2543,6 +2579,19 @@ export function applyStyleLevelToBody(styleLevel) {
   const body = document.body;
   const pastelVars = [
   const theme = getPastelThemeForLevel(styleLevel);
+=== ./src/utils/previousTaskHistory.js ===
+const MAX_HISTORY_ITEMS = 30;
+let taskHistory = [];
+export function recordCompletedTask({
+  const cleanQuestion = String(questionText ?? '').trim();
+  const cleanAccepted = String(acceptedAnswer ?? '').trim();
+  const cleanExpected = String(expectedAnswer ?? '').trim();
+  const entry = {
+export function getLatestCompletedTask() {
+export function getCompletedTasksHistory({ newestFirst = true } = {}) {
+  const copy = [...taskHistory];
+export function hasCompletedTasksHistory() {
+export function clearCompletedTasksHistory() {
 === ./src/utils/answerChecker.js ===
 const IRREGULAR_CONTRACTIONS_TO_FULL = [
 const REGULAR_CONTRACTION_RULES = [

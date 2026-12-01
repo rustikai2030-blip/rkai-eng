@@ -1,5 +1,16 @@
 // src/components/categoryFilters.js
 
+const LEVEL_CATEGORY_BUTTONS = Object.freeze([
+  { id: 'question', label: 'Вопрос', minLevel: 3 },
+  { id: 'statement', label: 'Утверждение', minLevel: 1 },
+  { id: 'negative', label: 'Отрицание', minLevel: 2 }
+]);
+
+export function getCategoryButtonsForLevel(level = 1) {
+  const safeLevel = Math.max(1, Number(level) || 1);
+  return LEVEL_CATEGORY_BUTTONS.filter((item) => safeLevel >= item.minLevel);
+}
+
 export function renderCategoryFilters({
   containerId,
   currentLevel,
@@ -15,26 +26,19 @@ export function renderCategoryFilters({
     return;
   }
 
-  const buttons = [];
-
-  if (currentLevel >= 3) {
-    buttons.push({ id: 'question', label: 'Вопрос' });
-  }
-
-  buttons.push({ id: 'statement', label: 'Утверждение' });
-
-  if (currentLevel >= 2) {
-    buttons.push({ id: 'negative', label: 'Отрицание' });
-  }
+  const buttons = getCategoryButtonsForLevel(currentLevel);
+  const activeList = Array.isArray(activeCategories) ? activeCategories : [];
 
   container.innerHTML = `
     <div style="display: flex; justify-content: center; gap: 6px; margin-bottom: var(--ui-gap, 8px);">
       ${buttons.map(btn => {
-        const isActive = activeCategories.includes(btn.id);
+        const isActive = activeList.includes(btn.id);
         return `
-          <button 
-            class="cat-filter-btn" 
-            data-cat="${btn.id}" 
+          <button
+            type="button"
+            class="cat-filter-btn"
+            data-cat="${btn.id}"
+            aria-pressed="${isActive ? 'true' : 'false'}"
             style="
               flex: 1;
               padding: clamp(6px, 1.1dvh, 9px) 4px;
@@ -59,7 +63,9 @@ export function renderCategoryFilters({
   container.querySelectorAll('.cat-filter-btn').forEach(btn => {
     btn.onclick = () => {
       const cat = btn.getAttribute('data-cat');
-      onToggleCategory(cat);
+      if (cat && typeof onToggleCategory === 'function') {
+        onToggleCategory(cat);
+      }
     };
   });
 }
