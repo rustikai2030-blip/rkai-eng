@@ -222,6 +222,165 @@ body[data-level="19"] {
   justify-content: flex-end;
 }
 
+/* Прогресс-бар готовности к тесту под текстом с гарантией читаемости */
+.readiness-box {
+  --rd-progress: 0%;
+  --rd-fill: rgba(56, 189, 248, 0.34);
+  --rd-track: rgba(148, 163, 184, 0.16);
+  --rd-border: rgba(56, 189, 248, 0.55);
+  --rd-text: currentColor;
+  --rd-hint: currentColor;
+  --rd-halo: rgba(255, 255, 255, 0.85);
+
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  min-height: clamp(28px, 4.2dvh, 36px);
+  display: flex;
+  align-items: center;
+  border-radius: var(--border-radius, 6px);
+  background: var(--rd-track);
+  border: 1.5px solid var(--rd-border);
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.readiness-box.readiness-ready {
+  --rd-fill: rgba(34, 197, 94, 0.34);
+  --rd-border: rgba(22, 163, 74, 0.65);
+  --rd-hint: #15803d;
+}
+
+.readiness-box.readiness-almost {
+  --rd-fill: rgba(234, 179, 8, 0.36);
+  --rd-border: rgba(202, 138, 4, 0.68);
+  --rd-hint: #a16207;
+}
+
+.readiness-box.readiness-low {
+  --rd-fill: rgba(239, 68, 68, 0.34);
+  --rd-border: rgba(220, 38, 38, 0.65);
+  --rd-hint: #b91c1c;
+}
+
+.readiness-box.readiness-collecting {
+  --rd-fill: rgba(56, 189, 248, 0.34);
+  --rd-border: rgba(2, 132, 199, 0.6);
+  --rd-hint: #0369a1;
+}
+
+/* На тёмных темах эволюции (уровни 11+) усиливаем контраст подсказки и ореол текста */
+body[data-level="11"] .readiness-box,
+body[data-level="12"] .readiness-box,
+body[data-level="13"] .readiness-box,
+body[data-level="14"] .readiness-box,
+body[data-level="15"] .readiness-box,
+body[data-level="16"] .readiness-box,
+body[data-level="17"] .readiness-box,
+body[data-level="18"] .readiness-box,
+body[data-level="19"] .readiness-box {
+  --rd-track: rgba(15, 23, 42, 0.45);
+  --rd-halo: rgba(2, 6, 23, 0.92);
+}
+
+body[data-level="11"] .readiness-box.readiness-ready,
+body[data-level="12"] .readiness-box.readiness-ready,
+body[data-level="13"] .readiness-box.readiness-ready,
+body[data-level="14"] .readiness-box.readiness-ready,
+body[data-level="15"] .readiness-box.readiness-ready,
+body[data-level="16"] .readiness-box.readiness-ready,
+body[data-level="17"] .readiness-box.readiness-ready,
+body[data-level="18"] .readiness-box.readiness-ready,
+body[data-level="19"] .readiness-box.readiness-ready {
+  --rd-fill: rgba(34, 197, 94, 0.36);
+  --rd-hint: #86efac;
+}
+
+body[data-level="11"] .readiness-box.readiness-almost,
+body[data-level="12"] .readiness-box.readiness-almost,
+body[data-level="13"] .readiness-box.readiness-almost,
+body[data-level="14"] .readiness-box.readiness-almost,
+body[data-level="15"] .readiness-box.readiness-almost,
+body[data-level="16"] .readiness-box.readiness-almost,
+body[data-level="17"] .readiness-box.readiness-almost,
+body[data-level="18"] .readiness-box.readiness-almost,
+body[data-level="19"] .readiness-box.readiness-almost {
+  --rd-fill: rgba(234, 179, 8, 0.36);
+  --rd-hint: #fde047;
+}
+
+body[data-level="11"] .readiness-box.readiness-low,
+body[data-level="12"] .readiness-box.readiness-low,
+body[data-level="13"] .readiness-box.readiness-low,
+body[data-level="14"] .readiness-box.readiness-low,
+body[data-level="15"] .readiness-box.readiness-low,
+body[data-level="16"] .readiness-box.readiness-low,
+body[data-level="17"] .readiness-box.readiness-low,
+body[data-level="18"] .readiness-box.readiness-low,
+body[data-level="19"] .readiness-box.readiness-low {
+  --rd-fill: rgba(239, 68, 68, 0.36);
+  --rd-hint: #fca5a5;
+}
+
+body[data-level="11"] .readiness-box.readiness-collecting,
+body[data-level="12"] .readiness-box.readiness-collecting,
+body[data-level="13"] .readiness-box.readiness-collecting,
+body[data-level="14"] .readiness-box.readiness-collecting,
+body[data-level="15"] .readiness-box.readiness-collecting,
+body[data-level="16"] .readiness-box.readiness-collecting,
+body[data-level="17"] .readiness-box.readiness-collecting,
+body[data-level="18"] .readiness-box.readiness-collecting,
+body[data-level="19"] .readiness-box.readiness-collecting {
+  --rd-fill: rgba(56, 189, 248, 0.36);
+  --rd-hint: #7dd3fc;
+}
+
+.readiness-progress-bar {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.readiness-progress-fill {
+  width: var(--rd-progress, 0%);
+  height: 100%;
+  background: var(--rd-fill);
+  transition: width 0.28s ease-out, background-color 0.3s ease;
+}
+
+.readiness-content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 5px 9px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(11.5px, 1.85dvh, 13px);
+  line-height: 1.2;
+  box-sizing: border-box;
+}
+
+.readiness-label {
+  color: var(--rd-text);
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-shadow: 0 0 6px var(--rd-halo), 0 1px 2px var(--rd-halo);
+}
+
+.readiness-hint {
+  color: var(--rd-hint);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  text-align: right;
+  text-shadow: 0 0 6px var(--rd-halo), 0 1px 2px var(--rd-halo);
+}
+
 /* Поле ввода ответа */
 #answer-display {
   width: 100%;

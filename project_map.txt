@@ -2155,6 +2155,10 @@ export function calculateElementLevel(totalCorrect) {
 === ./src/main.js ===
   const app = document.querySelector('#app');
   const readinessTracker = createReadinessTracker({
+  function syncReadinessForContext(user = currentUser, level = currentLevel) {
+    const savedAttempts = loadReadinessAttempts(user, level);
+  function persistCurrentReadiness(user = currentUser, level = currentLevel) {
+  function resetReadinessForLevel(user = currentUser, level = currentLevel) {
   function syncReadinessThresholdFromConfig() {
   let sessionCorrectAnswers = 0;
   let sessionIncorrectAnswers = 0;
@@ -2280,6 +2284,7 @@ export function calculateElementLevel(totalCorrect) {
     const totalQ = gameConfig.testQuestionCount;
     const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
     const earnedCorrect = testCorrectCount;
+      const previousLevel = currentLevel;
       const unlockedLevel = currentLevel + 1;
       const wantsShare = await promptLevelUpShare({
   async function handleAnswerResult(
@@ -2573,23 +2578,32 @@ const DEFAULT_MAX_ACTIVE_QUESTION_MS = 25000; // Порог паузы отвл�
 const MIN_VALID_RESPONSE_MS = 350;            // Защита от случайного двойного клика
 const TARGET_FAST_MS = 4500;                  // Отличный темп ответа (4.5 сек)
 const DEFAULT_WINDOW_SIZE = 20;
+function normalizeAttemptItem(raw) {
+  const activeMs = Number(raw.activeMs);
+  const speedScore = Number(raw.speedScore);
+  const timestamp = Number(raw.timestamp);
 export function createReadinessTracker({
   const safeWindow = Math.max(5, Number(windowSize) || DEFAULT_WINDOW_SIZE);
   const safePassRatio = Math.min(1, Math.max(0.5, Number(passThresholdRatio) || 0.9));
   let currentPauseThresholdMs = Math.max(
-  let attempts = []; // { isCorrect: boolean, activeMs: number, speedScore: number, isPauseFiltered: boolean, timestamp: number }
+  let attempts = Array.isArray(initialAttempts)
   let questionStartMs = null;
   let awayStartedMs = null;
   let accumulatedAwayMs = 0;
+  function recalculateSpeedScore(activeMs, isPauseFiltered) {
+    const slowMs = Math.max(TARGET_FAST_MS + 1000, currentPauseThresholdMs * 0.72);
+    const span = slowMs - TARGET_FAST_MS;
+    const progress = (activeMs - TARGET_FAST_MS) / span;
   function setPauseThresholdMs(nextThresholdMs) {
     const parsed = Number(nextThresholdMs);
+      const nextThreshold = Math.floor(parsed);
+        const slowFallbackMs = Math.max(TARGET_FAST_MS + 1000, currentPauseThresholdMs * 0.72);
+          const isPauseFiltered = item.activeMs > currentPauseThresholdMs || item.isPauseFiltered;
+          const activeMs = isPauseFiltered && item.activeMs > slowFallbackMs ? slowFallbackMs : item.activeMs;
   function beginQuestion(nowMs = Date.now()) {
   function handleAwayStart(nowMs = Date.now()) {
   function handleAwayEnd(nowMs = Date.now()) {
   function calculateSpeedScore(activeMs, isPauseFiltered) {
-    const slowMs = Math.max(TARGET_FAST_MS + 1000, currentPauseThresholdMs * 0.72);
-    const span = slowMs - TARGET_FAST_MS;
-    const progress = (activeMs - TARGET_FAST_MS) / span;
   function recordAttempt(isCorrect, nowMs = Date.now()) {
     const rawElapsedMs = questionStartMs !== null
     const isPauseFiltered = rawElapsedMs > currentPauseThresholdMs;
@@ -2610,6 +2624,8 @@ export function createReadinessTracker({
     let status = 'low';
     let label = `Готовность: ${percent}%`;
     let hint = 'Больше практики и точности';
+  function getAttempts() {
+  function loadAttempts(nextAttempts = []) {
   function reset() {
 === ./src/utils/categoryPreferences.js ===
 const STORAGE_KEY_PREFIX = 'rkai_active_categories_';
@@ -2707,6 +2723,32 @@ function handleOffline() {
 function ensureInitialized() {
 export function isNetworkOnline() {
 export function subscribeNetworkStatus(callback) {
+=== ./src/utils/readinessStorage.js ===
+const READINESS_STORAGE_PREFIX = 'rkai_test_readiness_';
+const MAX_STORED_ATTEMPTS = 50;
+function normalizeLevelKey(level = 1) {
+function getReadinessStorageKey(user = null) {
+function sanitizeAttempt(raw) {
+  const activeMs = Number(raw.activeMs);
+  const speedScore = Number(raw.speedScore);
+  const timestamp = Number(raw.timestamp);
+function readAllLevelsMap(user = null) {
+    const raw = localStorage.getItem(getReadinessStorageKey(user));
+    const parsed = JSON.parse(raw);
+function writeAllLevelsMap(user = null, mapObj = {}) {
+export function loadReadinessAttempts(user = null, level = 1) {
+  const mapObj = readAllLevelsMap(user);
+  const levelKey = normalizeLevelKey(level);
+  const rawList = mapObj[levelKey];
+export function saveReadinessAttempts(user = null, level = 1, attempts = []) {
+  const mapObj = readAllLevelsMap(user);
+  const levelKey = normalizeLevelKey(level);
+  const list = Array.isArray(attempts) ? attempts : [];
+  const sanitized = list
+export function clearReadinessAttemptsForLevel(user = null, level = 1) {
+  const mapObj = readAllLevelsMap(user);
+  const levelKey = normalizeLevelKey(level);
+export function clearReadinessStorage(user = null) {
 === ./src/utils/appUpdate.js ===
 const SETTINGS_DOC_PATH = ["settings", "game"];
 const LOCAL_APPLIED_VERSION_KEY = "rkai_applied_app_version";

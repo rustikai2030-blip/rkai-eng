@@ -1,5 +1,11 @@
 // src/components/timerStatusBar.js
 
+function clampReadinessPercent(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(0, Math.min(100, Math.round(num)));
+}
+
 export function renderTimerStatusBar({
   containerId,
   formattedTime,
@@ -20,7 +26,7 @@ export function renderTimerStatusBar({
 
   const isPrevInteractive = showPreviousTaskButton && hasPreviousTask;
 
-  const readinessPercent = readiness ? readiness.percent : 0;
+  const readinessPercent = readiness ? clampReadinessPercent(readiness.percent) : 0;
   const readinessStatus = readiness ? readiness.status : 'collecting';
   const readinessHint = readiness ? readiness.hint : '';
   const readinessTitle = readiness
@@ -112,14 +118,20 @@ export function renderTimerStatusBar({
         <div
           id="test-readiness-indicator"
           class="readiness-box readiness-${readinessStatus}"
+          style="--rd-progress: ${readinessPercent}%;"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="${readinessPercent}"
+          aria-label="Готовность к тесту"
           title="${readinessTitle}"
         >
-          <div class="readiness-header">
+          <div class="readiness-progress-bar" aria-hidden="true">
+            <div class="readiness-progress-fill"></div>
+          </div>
+          <div class="readiness-content">
             <span class="readiness-label">Готовность к тесту: <strong>${readinessPercent}%</strong></span>
             <span class="readiness-hint">${readinessHint}</span>
-          </div>
-          <div class="readiness-track" aria-hidden="true">
-            <div class="readiness-fill" style="width: ${readinessPercent}%;"></div>
           </div>
         </div>
       ` : ''}
