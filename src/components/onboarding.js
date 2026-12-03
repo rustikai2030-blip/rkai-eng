@@ -128,6 +128,10 @@ function hideIntroModalDom() {
   }
 }
 
+export function closeProjectPresentation() {
+  closeOverlayByUi(INTRO_OVERLAY_KEY, hideIntroModalDom);
+}
+
 export function showProjectPresentation({ onClose } = {}) {
   let introModal = document.getElementById('intro-presentation-modal');
   const wasAlreadyOpen =
@@ -142,7 +146,7 @@ export function showProjectPresentation({ onClose } = {}) {
       'position: fixed;',
       'inset: 0;',
       'width: 100%;',
-      'height: 100%;',
+      'height: 100dvh;',
       'background: #16171d;',
       'color: #f3f4f6;',
       'box-sizing: border-box;',
@@ -152,7 +156,7 @@ export function showProjectPresentation({ onClose } = {}) {
     ].join(' ');
 
     introModal.innerHTML = `
-      <div style="max-width: 680px; width: 100%; height: 100%; margin: 0 auto; display: flex; flex-direction: column; padding: 18px 20px; box-sizing: border-box;">
+      <div style="max-width: 680px; width: 100%; height: 100%; margin: 0 auto; display: flex; flex-direction: column; padding: max(18px, env(safe-area-inset-top)) 20px max(18px, env(safe-area-inset-bottom)); box-sizing: border-box;">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #2e303a; flex-shrink: 0;">
           <h2 id="intro-modal-title" style="margin: 0; font-size: 22px; font-weight: 700; color: #ffffff; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">О проекте "Pareto English"</h2>
           <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
@@ -161,7 +165,7 @@ export function showProjectPresentation({ onClose } = {}) {
           </div>
         </div>
 
-        <div id="intro-modal-body" style="flex: 1 1 auto; overflow-y: auto; padding: 18px 2px; text-align: left;">
+        <div id="intro-modal-body" style="flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 18px 2px; text-align: left;">
           ${projectPresentationHtml}
         </div>
 

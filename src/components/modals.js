@@ -87,6 +87,7 @@ export function setupModals({ currentLevel = 1 } = {}) {
       'padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px calc(env(safe-area-inset-bottom, 0px) + 16px);',
       'box-sizing: border-box;',
       'overflow-y: auto;',
+      '-webkit-overflow-scrolling: touch;',
       'text-align: left;',
       'z-index: 1000;',
       'font-family: system-ui, -apple-system, sans-serif;'
@@ -234,7 +235,10 @@ export function openHelpGuideModal() {
   const reopenIntroBtn = document.getElementById('reopen-intro-btn');
   if (reopenIntroBtn) {
     reopenIntroBtn.onclick = () => {
-      closeOverlayByUi(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+      modal.style.display = 'block';
+      if (!isOverlayOpen(MAIN_MODAL_OVERLAY_KEY)) {
+        registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+      }
       showProjectPresentation();
     };
   }

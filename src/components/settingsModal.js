@@ -66,6 +66,7 @@ function ensureSettingsStyles() {
       color: #0f172a;
       z-index: 2200;
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       padding: max(16px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom)) 16px;
       box-sizing: border-box;
       font-family: system-ui, -apple-system, sans-serif;
@@ -479,6 +480,15 @@ export function closeSettingsModal() {
   closeOverlayByUi(SETTINGS_OVERLAY_KEY, hideSettingsModalDom);
 }
 
+function openSubmenuFromSettings(openSubmenuFn) {
+  const modal = getSettingsModalElement();
+  modal.classList.add('open');
+  if (!isOverlayOpen(SETTINGS_OVERLAY_KEY)) {
+    registerOverlayOpen(SETTINGS_OVERLAY_KEY, hideSettingsModalDom);
+  }
+  openSubmenuFn();
+}
+
 export function openSettingsModal({ user, onBeforeOpen, onToggleEnglishSpeech } = {}) {
   currentModalCallbacks = { onToggleEnglishSpeech };
 
@@ -580,31 +590,19 @@ function renderSettingsMenu(user) {
   }
 
   modal.querySelector('#st-open-how-to-learn-btn').onclick = () => {
-    closeSettingsModal();
-    setTimeout(() => {
-      openHowToLearnModal();
-    }, 60);
+    openSubmenuFromSettings(() => openHowToLearnModal());
   };
 
   modal.querySelector('#st-open-teachers-btn').onclick = () => {
-    closeSettingsModal();
-    setTimeout(() => {
-      openTeachersModal();
-    }, 60);
+    openSubmenuFromSettings(() => openTeachersModal());
   };
 
   modal.querySelector('#st-open-about-btn').onclick = () => {
-    closeSettingsModal();
-    setTimeout(() => {
-      showProjectPresentation();
-    }, 60);
+    openSubmenuFromSettings(() => showProjectPresentation());
   };
 
   modal.querySelector('#st-open-feedback-btn').onclick = () => {
-    closeSettingsModal();
-    setTimeout(() => {
-      openFeedbackModal({ user });
-    }, 60);
+    openSubmenuFromSettings(() => openFeedbackModal({ user }));
   };
 
   modal.querySelector('#st-open-stats-btn').onclick = async () => {

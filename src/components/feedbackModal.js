@@ -37,6 +37,7 @@ function ensureFeedbackStyles() {
       color: #0f172a;
       z-index: 2400;
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)) 16px;
       box-sizing: border-box;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;

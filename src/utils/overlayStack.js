@@ -32,11 +32,17 @@ function ensurePopstateListener() {
 
 /**
  * Регистрирует открытое окно поверх стека и добавляет запись в историю браузера.
- * @param {string} id - Уникальный идентификатор окна (например, 'simple-hint' или 'intro-presentation').
+ * @param {string} id - Уникальный идентификатор окна.
  * @param {Function} onClose - Функция визуального закрытия окна без повторного вызова history.back().
  */
 export function registerOverlayOpen(id, onClose) {
   ensurePopstateListener();
+
+  const topEntry = overlayStack[overlayStack.length - 1];
+  if (topEntry && topEntry.id === id) {
+    topEntry.onClose = onClose;
+    return;
+  }
 
   const existingIndex = overlayStack.findIndex(item => item.id === id);
   if (existingIndex !== -1) {

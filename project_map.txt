@@ -1781,19 +1781,19 @@ function renderPhrasesTab() {
       const idx = parseInt(btn.getAttribute('data-index'), 10);
       const lvl = btn.getAttribute('data-level');
       const input = document.getElementById(`new-phrase-lvl-${lvl}`);
-      const val = input.value.trim();
+      const val = sanitizePlainText(input.value, 200).trim();
       const lvl = input.getAttribute('data-level');
       const idx = parseInt(input.getAttribute('data-index'), 10);
-      const val = input.value.trim();
+      const val = sanitizePlainText(input.value, 200).trim();
 async function renderSettingsTab() {
   const contentContainer = document.getElementById('admin-tab-content');
   const activeVer = getLocalAppliedVersion();
       <button id="force-update-all-btn" style="width: 100%; background: #0284c7; color: #ffffff; border: none; padding: 13px; border-radius: 25px; font-size: 15px; font-weight: 700; cursor: pointer;">
-        <input type="number" id="setting-style-step-input" value="${gameConfig.stepPerStyleLevel}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-        <input type="number" id="setting-element-step-input" value="${gameConfig.stepPerElementLevel}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-        <input type="number" id="setting-test-q-count" value="${gameConfig.testQuestionCount}" min="1" max="200" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-        <input type="number" id="setting-test-time" value="${gameConfig.testTimeSeconds}" min="10" max="3600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-        <input type="number" id="setting-pause-threshold-sec" value="${gameConfig.readinessPauseThresholdSeconds}" min="5" max="600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+        <input type="number" id="setting-style-step-input" value="${escapeAttr(gameConfig.stepPerStyleLevel)}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+        <input type="number" id="setting-element-step-input" value="${escapeAttr(gameConfig.stepPerElementLevel)}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+        <input type="number" id="setting-test-q-count" value="${escapeAttr(gameConfig.testQuestionCount)}" min="1" max="200" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+        <input type="number" id="setting-test-time" value="${escapeAttr(gameConfig.testTimeSeconds)}" min="10" max="3600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+        <input type="number" id="setting-pause-threshold-sec" value="${escapeAttr(gameConfig.readinessPauseThresholdSeconds)}" min="5" max="600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
       <button id="save-settings-btn" style="width: 100%; background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">Сохранить настройки</button>
       const nextVersion = await triggerForceAppUpdateForAllUsers();
     const styleVal = parseInt(document.getElementById('setting-style-step-input').value, 10);
@@ -1810,11 +1810,12 @@ async function renderUsersTab() {
     const container = document.getElementById('admin-users-container');
 function filterAndRenderUsers(searchTerm) {
   const container = document.getElementById('admin-users-container');
-  const term = searchTerm.toLowerCase().trim();
-  const filtered = allUsers.filter(u => 
+  const term = String(searchTerm || '').toLowerCase().trim();
+  const filtered = allUsers.filter(u =>
   let html = `<h3 style="font-size: 18px; font-weight: 700; color: #1e293b; margin-bottom: 12px;">Список пользователей (${filtered.length})</h3>`;
     const m = formatUserMetricsSummary(user);
     const statusText = user.isAdmin ? 'Администратор' : 'Активен';
+    const uidVal = String(user.uid || user.id || '');
       const uid = card.getAttribute('data-uid');
 async function openUserProfileView(uid) {
   const modal = document.getElementById('admin-modal');
@@ -2034,7 +2035,10 @@ export function openTeachersModal() {
 const MAIN_MODAL_OVERLAY_KEY = 'main-modal';
 let activeLessonLevel = 1;
 function renderDictionaryWordRow(wordItem) {
-  const noteHtml = wordItem.note
+  const safeEnAttr = escapeAttr(wordItem?.en || '');
+  const safeEnHtml = escapeHtml(wordItem?.en || '');
+  const safeRuHtml = escapeHtml(wordItem?.ru || '');
+  const safeNoteHtml = wordItem?.note
       class="dict-word-row"
 function renderDictionarySectionDivider(labelText = 'Ранее изученные слова') {
 function hideMainModalDom() {
@@ -2218,7 +2222,8 @@ export function calculateElementLevel(totalCorrect) {
     const available = getAvailableCategoriesForLevel(currentLevel);
     const currentValid = normalizeCategoriesForLevel(activeCategories, available);
       const filtered = currentValid.filter(c => c !== cat);
-  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+  const audioCtx = AudioCtxClass ? new AudioCtxClass() : null;
   function playSound(type) {
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
@@ -2277,8 +2282,9 @@ export function calculateElementLevel(totalCorrect) {
     const categoriesToUse = isTestMode ? getAvailableCategoriesForLevel(currentLevel) : activeCategories;
     const result = getCyclicTask(sessionIndex, tasks, categoriesToUse);
   function formatTime(totalSeconds) {
-    const mins = Math.floor(totalSeconds / 60);
-    const secs = totalSeconds % 60;
+    const safeSec = toSafeNonNegativeInt(totalSeconds, 0);
+    const mins = Math.floor(safeSec / 60);
+    const secs = safeSec % 60;
   function startTimer() {
       const timerEl = document.getElementById('timer-display');
       const elementLevel = calculateElementLevel(totalCorrectAnswers);
@@ -2319,6 +2325,8 @@ export function calculateElementLevel(totalCorrect) {
     const showPreviousTaskButton = elementLevel >= gameConfig.maxElementLevel;
     const showSoftUpdateBanner = Boolean(availableUpdateVersion) && !isTestMode;
     const hasPrevTask = hasCompletedTasksHistory();
+    const userLabelHtml = currentUser
+    const safeFeedbackColor = lastFeedbackColor === '#22c55e' || lastFeedbackColor === '#ef4444' || lastFeedbackColor === '#eab308'
           <div id="soft-update-banner" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: var(--ui-gap); border-radius: 8px; background: var(--accent-bg); border: 1px solid var(--accent); font-size: 12px;">
             <button type="button" id="apply-soft-update-btn" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; background: var(--accent); color: #fff; border: none; flex-shrink: 0;">Обновить</button>
               <span id="network-status-badge" title="Нет подключения к интернету. Прогресс сохраняется локально." style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #f59e0b; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); white-space: nowrap;">
@@ -2326,14 +2334,14 @@ export function calculateElementLevel(totalCorrect) {
               <button id="logout-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Выйти</button>
               <button id="login-trigger-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Войти</button>
         <div id="timer-status-bar-container"></div>
-            <button id="start-test-btn" style="width: 100%; padding: clamp(7px, 1.2dvh, 10px); font-weight: bold; font-size: clamp(13px, 2dvh, 15px); cursor: pointer; border-radius: 8px;">Перейти на ${currentLevel + 1} уровень (тест)</button>
+            <button id="start-test-btn" style="width: 100%; padding: clamp(7px, 1.2dvh, 10px); font-weight: bold; font-size: clamp(13px, 2dvh, 15px); cursor: pointer; border-radius: 8px;">Перейти на ${escapeHtml(currentLevel + 1)} уровень (тест)</button>
         <div id="category-filters-container"></div>
-            <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${formatTime(testSecondsLeft)}</div>
+            <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${escapeHtml(formatTime(testSecondsLeft))}</div>
             <button id="install-pwa-btn" style="width: 100%; padding: 8px; font-size: 14px; font-weight: bold; cursor: pointer; border-radius: 8px;">📲 Установить приложение</button>
             <button id="admin-panel-btn" style="padding: 5px 12px; font-size: 12px; font-weight: bold; cursor: pointer; border-radius: 6px;">📊 Админ-панель</button>
-            <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${currentInput}" />
-            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${lastFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px); visibility: ${showFeedback || lastFeedback ? 'visible' : 'hidden'};">${lastFeedback}</div>
-            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; margin-bottom: var(--ui-gap); color: ${lastFeedbackColor}; line-height: 1.15; visibility: ${showFeedback ? 'visible' : 'hidden'};">${lastFeedback}</div>
+            <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${escapeAttr(currentInput)}" />
+            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${safeFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px); visibility: ${showFeedback || lastFeedback ? 'visible' : 'hidden'};">${escapeHtml(lastFeedback)}</div>
+            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; margin-bottom: var(--ui-gap); color: ${safeFeedbackColor}; line-height: 1.15; visibility: ${showFeedback ? 'visible' : 'hidden'};">${escapeHtml(lastFeedback)}</div>
             <div id="options-container" style="display: flex; flex-direction: column; gap: clamp(6px, 1dvh, 10px);">
         <div id="keyboard"></div>
             const inputEl = document.getElementById('answer-display');
@@ -2780,6 +2788,13 @@ export function evaluateTranslationAnswer(userInput, expectedAnswer) {
 export function isTranslationAnswerCorrect(userInput, expectedAnswer) {
 === ./src/utils/sessionReset.js ===
 export function buildGuestResetState({ defaultTestSeconds = 120, resetGuestStorage = true } = {}) {
+=== ./src/utils/security.js ===
+export function escapeHtml(value) {
+export function escapeAttr(value) {
+export function sanitizePlainText(value, maxLength = 500) {
+  const cleaned = String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+export function toSafeNonNegativeInt(value, fallback = 0) {
+  const num = Number(value);
 === ./src/utils/networkStatus.js ===
 const listeners = new Set();
 let isInitialized = false;
@@ -2968,6 +2983,18 @@ function autoReleaseManifestPlugin() {
       "public": "dist",
       "ignore": [
       "headers": [
+          "source": "**",
+          "headers": [
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+              "key": "X-Frame-Options",
+              "value": "DENY"
+              "key": "Referrer-Policy",
+              "value": "strict-origin-when-cross-origin"
+              "key": "Permissions-Policy",
+              "value": "camera=(), microphone=(), geolocation=()"
+              "key": "Content-Security-Policy",
+              "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://firestore.googleapis.com wss://*.firebaseio.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self';"
           "source": "/sw.js",
           "headers": [
               "key": "Cache-Control",
