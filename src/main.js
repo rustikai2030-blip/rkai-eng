@@ -1465,7 +1465,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const adminBtn = document.getElementById('admin-panel-btn');
     if (adminBtn) {
-      adminBtn.onclick = () => openAdminPanel();
+      adminBtn.onclick = () => {
+        clearPendingAdvance();
+        stopErrorSpeech();
+        openAdminPanel({
+          onClose: () => {
+            const inputEl = document.getElementById('answer-display');
+            syncInputWithoutAutoCaret(inputEl);
+          }
+        });
+      };
     }
 
     const loginTriggerBtn = document.getElementById('login-trigger-btn');

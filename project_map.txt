@@ -1675,12 +1675,14 @@ export const db = getFirestore(app);
 const SETTINGS_MODAL_ID = 'settings-modal';
 const SETTINGS_STYLE_ID = 'settings-modal-styles';
 const SETTINGS_OVERLAY_KEY = 'settings-modal';
+const STATS_OVERLAY_KEY = 'settings-stats';
 const MONTH_NAMES = [
 const WEEKDAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 let currentStatsPeriod = 'days'; // 'days' | 'months' | 'years'
 let selectedYear = new Date().getFullYear();
 let selectedMonth = new Date().getMonth(); // 0..11
 let cachedStatsMap = {};
+let currentStatsUser = null;
 let currentModalCallbacks = {};
 function getGoogleAccountName(user) {
 function escapeHtml(text) {
@@ -1690,9 +1692,14 @@ function getSettingsModalElement() {
   let modal = document.getElementById(SETTINGS_MODAL_ID);
 function hideSettingsModalDom() {
   const modal = document.getElementById(SETTINGS_MODAL_ID);
+function returnFromStatsToMenuDom() {
+  const modal = document.getElementById(SETTINGS_MODAL_ID);
+function backFromStatsToMenu() {
 export function isSettingsModalOpen() {
   const modal = document.getElementById(SETTINGS_MODAL_ID);
 export function closeSettingsModal() {
+function openSubmenuFromSettings(openSubmenuFn) {
+  const modal = getSettingsModalElement();
 export function openSettingsModal({ user, onBeforeOpen, onToggleEnglishSpeech } = {}) {
   const wasAlreadyOpen = isSettingsModalOpen();
   const modal = getSettingsModalElement();
@@ -1709,6 +1716,7 @@ function renderSettingsMenu(user) {
   const speechToggle = modal.querySelector('#st-en-speech-toggle');
       const nextEnabled = setEnglishPhraseSpeechEnabled(e.target.checked);
     const now = new Date();
+    const wasStatsOpen = isOverlayOpen(STATS_OVERLAY_KEY);
           <button type="button" id="st-back-menu-btn" class="st-btn-icon">← Назад</button>
           <button type="button" id="st-close-btn" class="st-btn-icon">✕</button>
 function buildGoogleUserFieldHtml(user) {
@@ -1998,13 +2006,14 @@ function hideIntroModalDom() {
   const introModal = document.getElementById('intro-presentation-modal');
   const checkbox = document.getElementById('dont-show-intro-checkbox');
   const onCloseCallback = activeIntroOnClose;
+export function closeProjectPresentation() {
 export function showProjectPresentation({ onClose } = {}) {
   let introModal = document.getElementById('intro-presentation-modal');
   const wasAlreadyOpen =
           <h2 id="intro-modal-title" style="margin: 0; font-size: 22px; font-weight: 700; color: #ffffff; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">О проекте "Pareto English"</h2>
             <button id="intro-share-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 16px; color: inherit; padding: 4px 6px; line-height: 1;">📤</button>
             <button id="intro-close-top-btn" style="padding: 9px 15px; background: #272935; color: #f3f4f6; border: 1px solid #3f4254; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer;">✕</button>
-        <div id="intro-modal-body" style="flex: 1 1 auto; overflow-y: auto; padding: 18px 2px; text-align: left;">
+        <div id="intro-modal-body" style="flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 18px 2px; text-align: left;">
             <input type="checkbox" id="dont-show-intro-checkbox" style="width: 20px; height: 20px; accent-color: #38bdf8; cursor: pointer;" />
   const checkbox = document.getElementById('dont-show-intro-checkbox');
   const closeIntroByButton = () => {
@@ -2733,6 +2742,7 @@ let pendingHistoryBackCount = 0;
 function ensurePopstateListener() {
     const topOverlay = overlayStack[overlayStack.length - 1];
 export function registerOverlayOpen(id, onClose) {
+  const topEntry = overlayStack[overlayStack.length - 1];
   const existingIndex = overlayStack.findIndex(item => item.id === id);
 export function closeOverlayByUi(id, fallbackVisualClose) {
   let targetIndex = -1;

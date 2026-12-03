@@ -15,11 +15,69 @@ import {
   performHardPwaRefresh
 } from "../utils/appUpdate.js";
 import { escapeHtml, escapeAttr, sanitizePlainText } from "../utils/security.js";
+import { registerOverlayOpen, closeOverlayByUi, isOverlayOpen } from "../utils/overlayStack.js";
+
+const ADMIN_MODAL_ID = 'admin-modal';
+const ADMIN_OVERLAY_KEY = 'admin-modal';
 
 let allUsers = [];
 let currentActiveTab = 'users';
+let currentOnCloseCallback = null;
 
-export async function openAdminPanel() {
+function ensureAdminModalElement() {
+  let adminModal = document.getElementById(ADMIN_MODAL_ID);
+  if (!adminModal) {
+    adminModal = document.createElement('div');
+    adminModal.id = ADMIN_MODAL_ID;
+    adminModal.style.cssText = [
+      'display: none',
+      'position: fixed',
+      'top: 0',
+      'left: 0',
+      'width: 100%',
+      'height: 100%',
+      'background: #f8fafc',
+      'color: #1e293b',
+      'padding: 15px',
+      'box-sizing: border-box',
+      'overflow-y: auto',
+      'text-align: left',
+      'z-index: 2000',
+      'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+    ].join('; ');
+    document.body.appendChild(adminModal);
+  }
+  return adminModal;
+}
+
+function hideAdminModalDom() {
+  const modal = document.getElementById(ADMIN_MODAL_ID);
+  if (modal) {
+    modal.style.display = 'none';
+    modal.scrollTop = 0;
+  }
+  const onClose = currentOnCloseCallback;
+  currentOnCloseCallback = null;
+  if (typeof onClose === 'function') {
+    onClose();
+  }
+}
+
+export function isAdminModalOpen() {
+  const modal = document.getElementById(ADMIN_MODAL_ID);
+  const visible = Boolean(modal && modal.style.display !== 'none' && modal.style.display !== '');
+  return visible || isOverlayOpen(ADMIN_OVERLAY_KEY);
+}
+
+export function closeAdminModal() {
+  if (!isAdminModalOpen()) {
+    hideAdminModalDom();
+    return;
+  }
+  closeOverlayByUi(ADMIN_OVERLAY_KEY, hideAdminModalDom);
+}
+
+export async function openAdminPanel({ onClose } = {}) {
   const currentUser = auth.currentUser;
   if (!currentUser) {
     alert("Доступ запрещен. Требуется авторизация.");
@@ -39,25 +97,28 @@ export async function openAdminPanel() {
     return;
   }
 
-  let adminModal = document.getElementById('admin-modal');
-  if (!adminModal) {
-    adminModal = document.createElement('div');
-    adminModal.id = 'admin-modal';
-    adminModal.style.cssText = 'display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #f8fafc; color: #1e293b; padding: 15px; box-sizing: border-box; overflow-y: auto; text-align: left; z-index: 2000; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;';
-    document.body.appendChild(adminModal);
+  if (typeof onClose === 'function') {
+    currentOnCloseCallback = onClose;
   }
 
+  const adminModal = ensureAdminModalElement();
+  const wasAlreadyOpen = isAdminModalOpen();
   adminModal.style.display = 'block';
+
+  if (!wasAlreadyOpen) {
+    registerOverlayOpen(ADMIN_OVERLAY_KEY, hideAdminModalDom);
+  }
+
   renderAdminMainView();
 }
 
 function renderAdminMainView() {
-  const modal = document.getElementById('admin-modal');
+  const modal = ensureAdminModalElement();
   modal.innerHTML = `
     <div style="max-width: 480px; margin: 0 auto; background: #ffffff; min-height: 100%; padding: 10px;">
       
       <div style="display: flex; justify-content: flex-end; align-items: center; padding: 10px 0 15px 0;">
-        <button id="admin-exit-red-btn" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
+        <button type="button" id="admin-exit-red-btn" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
       </div>
 
       <div style="margin-bottom: 20px;">
@@ -65,10 +126,10 @@ function renderAdminMainView() {
       </div>
 
       <div style="display: flex; gap: 6px; margin-bottom: 20px; flex-wrap: wrap;">
-        <button class="admin-tab-btn" data-tab="users" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'users' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'users' ? '#ffffff' : '#475569'};">Пользователи</button>
-        <button class="admin-tab-btn" data-tab="phrases" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'phrases' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'phrases' ? '#ffffff' : '#475569'};">Фразы</button>
-        <button class="admin-tab-btn" data-tab="analytics" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'analytics' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'analytics' ? '#ffffff' : '#475569'};">Аналитика</button>
-        <button class="admin-tab-btn" data-tab="settings" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'settings' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'settings' ? '#ffffff' : '#475569'};">Настройки</button>
+        <button type="button" class="admin-tab-btn" data-tab="users" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'users' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'users' ? '#ffffff' : '#475569'};">Пользователи</button>
+        <button type="button" class="admin-tab-btn" data-tab="phrases" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'phrases' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'phrases' ? '#ffffff' : '#475569'};">Фразы</button>
+        <button type="button" class="admin-tab-btn" data-tab="analytics" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'analytics' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'analytics' ? '#ffffff' : '#475569'};">Аналитика</button>
+        <button type="button" class="admin-tab-btn" data-tab="settings" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'settings' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'settings' ? '#ffffff' : '#475569'};">Настройки</button>
       </div>
 
       <div id="admin-tab-content"></div>
@@ -76,9 +137,12 @@ function renderAdminMainView() {
     </div>
   `;
 
-  document.getElementById('admin-exit-red-btn').onclick = closeAdminModal;
+  const exitBtn = modal.querySelector('#admin-exit-red-btn');
+  if (exitBtn) {
+    exitBtn.onclick = closeAdminModal;
+  }
 
-  document.querySelectorAll('.admin-tab-btn').forEach(btn => {
+  modal.querySelectorAll('.admin-tab-btn').forEach(btn => {
     btn.onclick = (e) => {
       currentActiveTab = e.currentTarget.getAttribute('data-tab');
       renderAdminMainView();
@@ -96,11 +160,6 @@ function renderAdminMainView() {
   }
 }
 
-function closeAdminModal() {
-  const modal = document.getElementById('admin-modal');
-  if (modal) modal.style.display = 'none';
-}
-
 function renderPhrasesTab() {
   const contentContainer = document.getElementById('admin-tab-content');
   if (!contentContainer) return;
@@ -111,7 +170,7 @@ function renderPhrasesTab() {
     <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 15px;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
         <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin: 0;">Управление фразами</h3>
-        <button id="reset-phrases-default" style="background: #f59e0b; color: #fff; border: none; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;">Сбросить по умолч.</button>
+        <button type="button" id="reset-phrases-default" style="background: #f59e0b; color: #fff; border: none; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;">Сбросить по умолч.</button>
       </div>
       <p style="font-size: 13px; color: #64748b; margin-bottom: 15px;">Здесь вы можете добавлять или удалять фразы для каждого уровня ошибок.</p>
   `;
@@ -129,7 +188,7 @@ function renderPhrasesTab() {
       html += `
         <div style="display: flex; gap: 8px; align-items: center;">
           <input type="text" data-level="${lvl}" data-index="${index}" class="phrase-input-item" value="${escapeAttr(phrase)}" style="flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 14px;" />
-          <button data-level="${lvl}" data-index="${index}" class="delete-phrase-btn" style="background: #ef4444; color: #fff; border: none; padding: 8px 12px; border-radius: 8px; font-size: 13px; cursor: pointer;">✕</button>
+          <button type="button" data-level="${lvl}" data-index="${index}" class="delete-phrase-btn" style="background: #ef4444; color: #fff; border: none; padding: 8px 12px; border-radius: 8px; font-size: 13px; cursor: pointer;">✕</button>
         </div>
       `;
     });
@@ -138,7 +197,7 @@ function renderPhrasesTab() {
         </div>
         <div style="display: flex; gap: 8px;">
           <input type="text" id="new-phrase-lvl-${lvl}" placeholder="Новое выражение..." style="flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #38bdf8; font-size: 14px;" />
-          <button data-level="${lvl}" class="add-phrase-btn" style="background: #22c55e; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;">Добавить</button>
+          <button type="button" data-level="${lvl}" class="add-phrase-btn" style="background: #22c55e; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;">Добавить</button>
         </div>
       </div>
     `;
@@ -147,7 +206,7 @@ function renderPhrasesTab() {
   html += `</div>`;
   contentContainer.innerHTML = html;
 
-  document.querySelectorAll('.delete-phrase-btn').forEach(btn => {
+  contentContainer.querySelectorAll('.delete-phrase-btn').forEach(btn => {
     btn.onclick = () => {
       const lvl = btn.getAttribute('data-level');
       const idx = parseInt(btn.getAttribute('data-index'), 10);
@@ -158,7 +217,7 @@ function renderPhrasesTab() {
     };
   });
 
-  document.querySelectorAll('.add-phrase-btn').forEach(btn => {
+  contentContainer.querySelectorAll('.add-phrase-btn').forEach(btn => {
     btn.onclick = () => {
       const lvl = btn.getAttribute('data-level');
       const input = document.getElementById(`new-phrase-lvl-${lvl}`);
@@ -172,7 +231,7 @@ function renderPhrasesTab() {
     };
   });
 
-  document.querySelectorAll('.phrase-input-item').forEach(input => {
+  contentContainer.querySelectorAll('.phrase-input-item').forEach(input => {
     input.onchange = () => {
       const lvl = input.getAttribute('data-level');
       const idx = parseInt(input.getAttribute('data-index'), 10);
@@ -184,12 +243,15 @@ function renderPhrasesTab() {
     };
   });
 
-  document.getElementById('reset-phrases-default').onclick = () => {
-    if (confirm("Сбросить все фразы к стандартным значениям?")) {
-      saveWrongPhrases(initialWrongPhrases);
-      renderPhrasesTab();
-    }
-  };
+  const resetBtn = contentContainer.querySelector('#reset-phrases-default');
+  if (resetBtn) {
+    resetBtn.onclick = () => {
+      if (confirm("Сбросить все фразы к стандартным значениям?")) {
+        saveWrongPhrases(initialWrongPhrases);
+        renderPhrasesTab();
+      }
+    };
+  }
 }
 
 async function renderSettingsTab() {
@@ -205,7 +267,7 @@ async function renderSettingsTab() {
         Текущая версия сборки на этом устройстве: <b>v${escapeHtml(activeVer)}</b>.<br>
         Нажмите кнопку после публикации нового релиза, чтобы сбросить кэши и принудительно обновить файлы у пользователей.
       </p>
-      <button id="force-update-all-btn" style="width: 100%; background: #0284c7; color: #ffffff; border: none; padding: 13px; border-radius: 25px; font-size: 15px; font-weight: 700; cursor: pointer;">
+      <button type="button" id="force-update-all-btn" style="width: 100%; background: #0284c7; color: #ffffff; border: none; padding: 13px; border-radius: 25px; font-size: 15px; font-weight: 700; cursor: pointer;">
         🔄 Обновить приложение у всех пользователей
       </button>
     </div>
@@ -238,55 +300,61 @@ async function renderSettingsTab() {
         <input type="number" id="setting-pause-threshold-sec" value="${escapeAttr(gameConfig.readinessPauseThresholdSeconds)}" min="5" max="600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
       </div>
 
-      <button id="save-settings-btn" style="width: 100%; background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">Сохранить настройки</button>
+      <button type="button" id="save-settings-btn" style="width: 100%; background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">Сохранить настройки</button>
     </div>
   `;
 
-  document.getElementById('force-update-all-btn').onclick = async () => {
-    if (!confirm("Выпустить новое принудительное обновление для всех пользователей и очистить кэш?")) {
-      return;
-    }
-    try {
-      const nextVersion = await triggerForceAppUpdateForAllUsers();
-      alert(`Выпущена версия v${nextVersion}. Сейчас устройство обновит кэш и перезагрузится.`);
-      await performHardPwaRefresh(nextVersion);
-    } catch (err) {
-      alert("Ошибка запуска обновления: " + (err?.message || err));
-    }
-  };
+  const forceUpdateBtn = contentContainer.querySelector('#force-update-all-btn');
+  if (forceUpdateBtn) {
+    forceUpdateBtn.onclick = async () => {
+      if (!confirm("Выпустить новое принудительное обновление для всех пользователей и очистить кэш?")) {
+        return;
+      }
+      try {
+        const nextVersion = await triggerForceAppUpdateForAllUsers();
+        alert(`Выпущена версия v${nextVersion}. Сейчас устройство обновит кэш и перезагрузится.`);
+        await performHardPwaRefresh(nextVersion);
+      } catch (err) {
+        alert("Ошибка запуска обновления: " + (err?.message || err));
+      }
+    };
+  }
 
-  document.getElementById('save-settings-btn').onclick = async () => {
-    const styleVal = parseInt(document.getElementById('setting-style-step-input').value, 10);
-    const elementVal = parseInt(document.getElementById('setting-element-step-input').value, 10);
-    const testQCountVal = parseInt(document.getElementById('setting-test-q-count').value, 10);
-    const testTimeVal = parseInt(document.getElementById('setting-test-time').value, 10);
-    const pauseThresholdVal = parseInt(document.getElementById('setting-pause-threshold-sec').value, 10);
+  const saveSettingsBtn = contentContainer.querySelector('#save-settings-btn');
+  if (saveSettingsBtn) {
+    saveSettingsBtn.onclick = async () => {
+      const styleVal = parseInt(document.getElementById('setting-style-step-input').value, 10);
+      const elementVal = parseInt(document.getElementById('setting-element-step-input').value, 10);
+      const testQCountVal = parseInt(document.getElementById('setting-test-q-count').value, 10);
+      const testTimeVal = parseInt(document.getElementById('setting-test-time').value, 10);
+      const pauseThresholdVal = parseInt(document.getElementById('setting-pause-threshold-sec').value, 10);
 
-    if (
-      isNaN(styleVal) || styleVal < 1 ||
-      isNaN(elementVal) || elementVal < 1 ||
-      isNaN(testQCountVal) || testQCountVal < 1 ||
-      isNaN(testTimeVal) || testTimeVal < 10 ||
-      isNaN(pauseThresholdVal) || pauseThresholdVal < 5
-    ) {
-      alert("Введите корректные числовые значения (порог паузы — от 5 сек).");
-      return;
-    }
+      if (
+        isNaN(styleVal) || styleVal < 1 ||
+        isNaN(elementVal) || elementVal < 1 ||
+        isNaN(testQCountVal) || testQCountVal < 1 ||
+        isNaN(testTimeVal) || testTimeVal < 10 ||
+        isNaN(pauseThresholdVal) || pauseThresholdVal < 5
+      ) {
+        alert("Введите корректные числовые значения (порог паузы — от 5 сек).");
+        return;
+      }
 
-    try {
-      await saveGameSettings({
-        stepPerStyleLevel: styleVal,
-        stepPerElementLevel: elementVal,
-        testQuestionCount: testQCountVal,
-        testTimeSeconds: testTimeVal,
-        readinessPauseThresholdSeconds: pauseThresholdVal
-      });
+      try {
+        await saveGameSettings({
+          stepPerStyleLevel: styleVal,
+          stepPerElementLevel: elementVal,
+          testQuestionCount: testQCountVal,
+          testTimeSeconds: testTimeVal,
+          readinessPauseThresholdSeconds: pauseThresholdVal
+        });
 
-      alert("Настройки успешно сохранены!");
-    } catch (err) {
-      alert("Ошибка сохранения: " + (err?.message || err));
-    }
-  };
+        alert("Настройки успешно сохранены!");
+      } catch (err) {
+        alert("Ошибка сохранения: " + (err?.message || err));
+      }
+    };
+  }
 }
 
 async function renderUsersTab() {
@@ -302,9 +370,12 @@ async function renderUsersTab() {
     </div>
   `;
 
-  document.getElementById('admin-user-search').addEventListener('input', (e) => {
-    filterAndRenderUsers(e.target.value);
-  });
+  const searchInput = contentContainer.querySelector('#admin-user-search');
+  if (searchInput) {
+    searchInput.addEventListener('input', (e) => {
+      filterAndRenderUsers(e.target.value);
+    });
+  }
 
   try {
     const usersQuery = query(collection(db, "users"), orderBy("lastLogin", "desc"));
@@ -365,7 +436,7 @@ function filterAndRenderUsers(searchTerm) {
   html += `</div>`;
   container.innerHTML = html;
 
-  document.querySelectorAll('.user-card-item').forEach(card => {
+  container.querySelectorAll('.user-card-item').forEach(card => {
     card.addEventListener('click', () => {
       const uid = card.getAttribute('data-uid');
       if (uid) openUserProfileView(uid);
@@ -374,16 +445,16 @@ function filterAndRenderUsers(searchTerm) {
 }
 
 async function openUserProfileView(uid) {
-  const modal = document.getElementById('admin-modal');
+  const modal = ensureAdminModalElement();
   modal.innerHTML = `
     <div style="max-width: 480px; margin: 0 auto; background: #ffffff; min-height: 100%; padding: 10px;">
       
       <div style="display: flex; justify-content: flex-end; align-items: center; padding: 10px 0 15px 0;">
-        <button id="admin-exit-red-btn-2" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
+        <button type="button" id="admin-exit-red-btn-2" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
       </div>
 
       <div style="margin: 10px 0 20px 0;">
-        <button id="back-to-users-list" style="background: #22c55e; color: #ffffff; border: none; padding: 12px 24px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">← Назад к списку</button>
+        <button type="button" id="back-to-users-list" style="background: #22c55e; color: #ffffff; border: none; padding: 12px 24px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">← Назад к списку</button>
       </div>
 
       <div style="margin-bottom: 20px;">
@@ -403,8 +474,15 @@ async function openUserProfileView(uid) {
     </div>
   `;
 
-  document.getElementById('admin-exit-red-btn-2').onclick = closeAdminModal;
-  document.getElementById('back-to-users-list').onclick = () => renderAdminMainView();
+  const exitBtn2 = modal.querySelector('#admin-exit-red-btn-2');
+  if (exitBtn2) {
+    exitBtn2.onclick = closeAdminModal;
+  }
+
+  const backBtn = modal.querySelector('#back-to-users-list');
+  if (backBtn) {
+    backBtn.onclick = () => renderAdminMainView();
+  }
 
   try {
     const userDocRef = doc(db, "users", uid);
@@ -444,15 +522,15 @@ async function openUserProfileView(uid) {
       </div>
 
       <div style="display: flex; flex-direction: column; gap: 12px;">
-        <button id="toggle-admin-role-btn" style="background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
+        <button type="button" id="toggle-admin-role-btn" style="background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
           ${isAdmin ? 'Снять права админа' : 'Назначить админом'}
         </button>
 
-        <button id="reset-user-counter-btn" style="background: #f59e0b; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
+        <button type="button" id="reset-user-counter-btn" style="background: #f59e0b; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
           Обнулить счётчик заданий
         </button>
 
-        <button id="delete-user-data-btn" style="background: #ffffff; color: #ef4444; border: 2px solid #fca5a5; padding: 12px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;">
+        <button type="button" id="delete-user-data-btn" style="background: #ffffff; color: #ef4444; border: 2px solid #fca5a5; padding: 12px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;">
           🗑 Удалить данные
         </button>
       </div>
