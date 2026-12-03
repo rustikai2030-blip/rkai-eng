@@ -17,6 +17,7 @@ import {
 const SETTINGS_MODAL_ID = 'settings-modal';
 const SETTINGS_STYLE_ID = 'settings-modal-styles';
 const SETTINGS_OVERLAY_KEY = 'settings-modal';
+const STATS_OVERLAY_KEY = 'settings-stats';
 
 const MONTH_NAMES = [
   'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
@@ -29,6 +30,7 @@ let currentStatsPeriod = 'days'; // 'days' | 'months' | 'years'
 let selectedYear = new Date().getFullYear();
 let selectedMonth = new Date().getMonth(); // 0..11
 let cachedStatsMap = {};
+let currentStatsUser = null;
 let currentModalCallbacks = {};
 
 function getGoogleAccountName(user) {
@@ -471,12 +473,30 @@ function hideSettingsModalDom() {
   }
 }
 
+function returnFromStatsToMenuDom() {
+  const modal = document.getElementById(SETTINGS_MODAL_ID);
+  if (modal && modal.classList.contains('open')) {
+    renderSettingsMenu(currentStatsUser);
+  }
+}
+
+function backFromStatsToMenu() {
+  if (isOverlayOpen(STATS_OVERLAY_KEY)) {
+    closeOverlayByUi(STATS_OVERLAY_KEY, returnFromStatsToMenuDom);
+  } else {
+    returnFromStatsToMenuDom();
+  }
+}
+
 export function isSettingsModalOpen() {
   const modal = document.getElementById(SETTINGS_MODAL_ID);
   return Boolean(modal && modal.classList.contains('open')) || isOverlayOpen(SETTINGS_OVERLAY_KEY);
 }
 
 export function closeSettingsModal() {
+  if (isOverlayOpen(STATS_OVERLAY_KEY)) {
+    closeOverlayByUi(STATS_OVERLAY_KEY, null);
+  }
   closeOverlayByUi(SETTINGS_OVERLAY_KEY, hideSettingsModalDom);
 }
 
@@ -490,6 +510,7 @@ function openSubmenuFromSettings(openSubmenuFn) {
 }
 
 export function openSettingsModal({ user, onBeforeOpen, onToggleEnglishSpeech } = {}) {
+  currentStatsUser = user;
   currentModalCallbacks = { onToggleEnglishSpeech };
 
   if (typeof onBeforeOpen === 'function') {
@@ -509,6 +530,7 @@ export function openSettingsModal({ user, onBeforeOpen, onToggleEnglishSpeech } 
 }
 
 function renderSettingsMenu(user) {
+  currentStatsUser = user;
   const modal = getSettingsModalElement();
   const enSpeechEnabled = isEnglishPhraseSpeechEnabled();
 
@@ -606,10 +628,19 @@ function renderSettingsMenu(user) {
   };
 
   modal.querySelector('#st-open-stats-btn').onclick = async () => {
+    currentStatsUser = user;
     const now = new Date();
     selectedYear = now.getFullYear();
     selectedMonth = now.getMonth();
     currentStatsPeriod = 'days';
+
+    if (!isOverlayOpen(SETTINGS_OVERLAY_KEY)) {
+      registerOverlayOpen(SETTINGS_OVERLAY_KEY, hideSettingsModalDom);
+    }
+    const wasStatsOpen = isOverlayOpen(STATS_OVERLAY_KEY);
+    if (!wasStatsOpen) {
+      registerOverlayOpen(STATS_OVERLAY_KEY, returnFromStatsToMenuDom);
+    }
 
     modal.innerHTML = `
       <div class="st-wrapper">
@@ -621,11 +652,13 @@ function renderSettingsMenu(user) {
         <p style="text-align: center; color: #475569; margin-top: 30px;">Загрузка статистики...</p>
       </div>
     `;
-    modal.querySelector('#st-back-menu-btn').onclick = () => renderSettingsMenu(user);
+    modal.querySelector('#st-back-menu-btn').onclick = () => backFromStatsToMenu();
     modal.querySelector('#st-close-btn').onclick = () => closeSettingsModal();
 
     cachedStatsMap = await loadFullUserStats(user);
-    renderStatsView(user);
+    if (modal.classList.contains('open')) {
+      renderStatsView(user);
+    }
   };
 }
 
@@ -640,6 +673,7 @@ function buildGoogleUserFieldHtml(user) {
 }
 
 function renderStatsView(user) {
+  currentStatsUser = user;
   const modal = getSettingsModalElement();
 
   let bodyHtml = '';
@@ -671,7 +705,7 @@ function renderStatsView(user) {
     </div>
   `;
 
-  modal.querySelector('#st-back-menu-btn').onclick = () => renderSettingsMenu(user);
+  modal.querySelector('#st-back-menu-btn').onclick = () => backFromStatsToMenu();
   modal.querySelector('#st-close-btn').onclick = () => closeSettingsModal();
 
   modal.querySelectorAll('.st-tab-btn').forEach((btn) => {
