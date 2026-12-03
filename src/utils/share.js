@@ -1,6 +1,6 @@
 // src/utils/share.js
 
-export const SHARE_APP_URL = "https://eng.rkai.app";
+export const SHARE_APP_URL = "https://eng80.com";
 
 export function buildProjectShareText() {
   return "Надоело забрасывать английский на старте? Pareto English — самый эффективный тренажёр английского: упрощает начальное изучение английского языка в 28 раз и доводит базу до автоматизма. Бесплатно:";
