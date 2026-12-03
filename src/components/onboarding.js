@@ -57,7 +57,7 @@ export const projectPresentationHtml = `
     </div>
     
     <div style="background: rgba(56, 189, 248, 0.15); border: 2px solid #38bdf8; padding: 18px; border-radius: 14px; text-align: center; margin-top: 4px;">
-      <p style="font-weight: bold; font-size: 21px; line-height: 1.45; color: #38bdf8; margin: 0;">Добро пожаловать в Pareto English — самый эффективный тренажер английского языка. Курс полностью бесплатный.</p>
+      <p style="font-weight: bold; font-size: 21px; line-height: 1.45; color: #38bdf8; margin: 0;">Добро пожаловать в Pareto English — эффективный тренажер английского языка. Курс полностью бесплатный.</p>
     </div>
   </div>
 `;
