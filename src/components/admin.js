@@ -19,10 +19,12 @@ import { registerOverlayOpen, closeOverlayByUi, isOverlayOpen } from "../utils/o
 
 const ADMIN_MODAL_ID = 'admin-modal';
 const ADMIN_OVERLAY_KEY = 'admin-modal';
+const ADMIN_PROFILE_OVERLAY_KEY = 'admin-user-profile';
 
 let allUsers = [];
 let currentActiveTab = 'users';
 let currentOnCloseCallback = null;
+let activeProfileUid = null;
 
 function ensureAdminModalElement() {
   let adminModal = document.getElementById(ADMIN_MODAL_ID);
@@ -51,6 +53,7 @@ function ensureAdminModalElement() {
 }
 
 function hideAdminModalDom() {
+  activeProfileUid = null;
   const modal = document.getElementById(ADMIN_MODAL_ID);
   if (modal) {
     modal.style.display = 'none';
@@ -63,18 +66,52 @@ function hideAdminModalDom() {
   }
 }
 
+function handleProfileBackToList() {
+  if (!activeProfileUid && !isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY)) return;
+  activeProfileUid = null;
+  renderAdminMainView();
+}
+
 export function isAdminModalOpen() {
   const modal = document.getElementById(ADMIN_MODAL_ID);
   const visible = Boolean(modal && modal.style.display !== 'none' && modal.style.display !== '');
-  return visible || isOverlayOpen(ADMIN_OVERLAY_KEY);
+  return visible || isOverlayOpen(ADMIN_OVERLAY_KEY) || isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY);
 }
 
 export function closeAdminModal() {
-  if (!isAdminModalOpen()) {
+  const hasProfileStep = isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY);
+  const hasAdminStep = isOverlayOpen(ADMIN_OVERLAY_KEY);
+
+  if (!hasProfileStep && !hasAdminStep) {
     hideAdminModalDom();
     return;
   }
+
+  activeProfileUid = null;
+
+  // Если открыт вложенный экран профиля, убираем оба шага и делаем один history.back()
+  // (pendingHistoryBackCount в overlayStack поглотит popstate без повторного вызова onClose)
+  if (hasProfileStep && hasAdminStep) {
+    closeOverlayByUi(ADMIN_PROFILE_OVERLAY_KEY, null);
+    closeOverlayByUi(ADMIN_OVERLAY_KEY, hideAdminModalDom);
+    return;
+  }
+
+  if (hasProfileStep) {
+    closeOverlayByUi(ADMIN_PROFILE_OVERLAY_KEY, hideAdminModalDom);
+    return;
+  }
+
   closeOverlayByUi(ADMIN_OVERLAY_KEY, hideAdminModalDom);
+}
+
+export function closeUserProfileToList() {
+  activeProfileUid = null;
+  if (isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY)) {
+    closeOverlayByUi(ADMIN_PROFILE_OVERLAY_KEY, renderAdminMainView);
+  } else {
+    renderAdminMainView();
+  }
 }
 
 export async function openAdminPanel({ onClose } = {}) {
@@ -101,8 +138,9 @@ export async function openAdminPanel({ onClose } = {}) {
     currentOnCloseCallback = onClose;
   }
 
+  activeProfileUid = null;
   const adminModal = ensureAdminModalElement();
-  const wasAlreadyOpen = isAdminModalOpen();
+  const wasAlreadyOpen = isOverlayOpen(ADMIN_OVERLAY_KEY);
   adminModal.style.display = 'block';
 
   if (!wasAlreadyOpen) {
@@ -113,7 +151,10 @@ export async function openAdminPanel({ onClose } = {}) {
 }
 
 function renderAdminMainView() {
+  activeProfileUid = null;
   const modal = ensureAdminModalElement();
+  modal.style.display = 'block';
+
   modal.innerHTML = `
     <div style="max-width: 480px; margin: 0 auto; background: #ffffff; min-height: 100%; padding: 10px;">
       
@@ -444,8 +485,16 @@ function filterAndRenderUsers(searchTerm) {
   });
 }
 
-async function openUserProfileView(uid) {
+async function openUserProfileView(uid, { isRefresh = false } = {}) {
   const modal = ensureAdminModalElement();
+  activeProfileUid = uid;
+  modal.scrollTop = 0;
+
+  // Регистрируем профиль как отдельный вложенный шаг только при новом входе в профиль
+  if (!isRefresh && isOverlayOpen(ADMIN_OVERLAY_KEY)) {
+    registerOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY, handleProfileBackToList);
+  }
+
   modal.innerHTML = `
     <div style="max-width: 480px; margin: 0 auto; background: #ffffff; min-height: 100%; padding: 10px;">
       
@@ -481,12 +530,14 @@ async function openUserProfileView(uid) {
 
   const backBtn = modal.querySelector('#back-to-users-list');
   if (backBtn) {
-    backBtn.onclick = () => renderAdminMainView();
+    backBtn.onclick = closeUserProfileToList;
   }
 
   try {
     const userDocRef = doc(db, "users", uid);
     const docSnap = await getDoc(userDocRef);
+
+    if (activeProfileUid !== uid) return;
 
     if (!docSnap.exists()) {
       document.getElementById('user-details-card').innerHTML = `<p style="color: #ef4444;">Пользователь не найден.</p>`;
@@ -542,7 +593,7 @@ async function openUserProfileView(uid) {
       try {
         await updateDoc(userDocRef, { isAdmin: !isAdmin });
         alert(isAdmin ? "Права администратора сняты." : "Пользователь назначен администратором!");
-        openUserProfileView(uid);
+        openUserProfileView(uid, { isRefresh: true });
       } catch (err) {
         alert("Ошибка изменения роли: " + (err?.message || err));
       }
@@ -560,7 +611,7 @@ async function openUserProfileView(uid) {
           });
           await resetUserStatsAndCounters(uid);
           alert("Прогресс и статистика сброшены!");
-          openUserProfileView(uid);
+          openUserProfileView(uid, { isRefresh: true });
         } catch (err) {
           alert("Ошибка обнуления: " + (err?.message || err));
         }
@@ -573,7 +624,7 @@ async function openUserProfileView(uid) {
           await resetUserStatsAndCounters(uid);
           await deleteDoc(userDocRef);
           alert("Пользователь успешно удален.");
-          renderAdminMainView();
+          closeUserProfileToList();
         } catch (err) {
           alert("Ошибка удаления: " + (err?.message || err));
         }
