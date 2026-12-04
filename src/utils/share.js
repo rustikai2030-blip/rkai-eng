@@ -1,6 +1,13 @@
 // src/utils/share.js
+import { isProductionHost } from "../firebase.js";
 
-export const SHARE_APP_URL = "https://eng80.com";
+export const PROD_SHARE_URL = "https://eng80.com";
+export const STAGING_SHARE_URL = "https://eng.rkai.app";
+export const SHARE_APP_URL = PROD_SHARE_URL;
+
+export function getShareAppUrl() {
+  return isProductionHost() ? PROD_SHARE_URL : STAGING_SHARE_URL;
+}
 
 export function buildProjectShareText() {
   return "Надоело забрасывать английский на старте? Pareto English — самый эффективный тренажёр английского: упрощает начальное изучение английского языка в 28 раз и доводит базу до автоматизма. Бесплатно:";
@@ -51,16 +58,17 @@ async function copyTextFallback(text) {
 export async function shareProjectContent({
   title = "Pareto English — самый эффективный тренажёр английского",
   text = buildProjectShareText(),
-  url = SHARE_APP_URL
+  url = getShareAppUrl()
 } = {}) {
-  const fullShareMessage = formatShareMessage(text, url);
+  const resolvedUrl = url || getShareAppUrl();
+  const fullShareMessage = formatShareMessage(text, resolvedUrl);
 
   if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
     try {
       await navigator.share({
         title,
         text,
-        url
+        url: resolvedUrl
       });
       return { status: "shared" };
     } catch (err) {
@@ -76,6 +84,6 @@ export async function shareProjectContent({
     return { status: "copied" };
   }
 
-  alert(`Скопируйте ссылку вручную:\n${url}`);
+  alert(`Скопируйте ссылку вручную:\n${resolvedUrl}`);
   return { status: "manual" };
 }

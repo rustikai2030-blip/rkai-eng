@@ -1,6 +1,7 @@
 // public/sw.js
 const CACHE_VERSION = 8;
-const CACHE_NAME = `eng-rkai-cache-v${CACHE_VERSION}`;
+const CACHE_PREFIX = "pareto-eng-cache";
+const CACHE_NAME = `${CACHE_PREFIX}-v${CACHE_VERSION}`;
 
 const CORE_ASSETS = [
   "/",
@@ -77,7 +78,11 @@ self.addEventListener("activate", (event) => {
       const keys = await caches.keys();
       await Promise.all(
         keys
-          .filter((key) => key.startsWith("eng-rkai-cache-") && key !== CACHE_NAME)
+          .filter(
+            (key) =>
+              (key.startsWith(`${CACHE_PREFIX}-`) || key.startsWith("eng-rkai-cache-")) &&
+              key !== CACHE_NAME
+          )
           .map((key) => caches.delete(key))
       );
       await self.clients.claim();

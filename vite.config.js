@@ -34,8 +34,8 @@ function autoReleaseManifestPlugin() {
       if (fs.existsSync(swFile)) {
         const swContent = fs.readFileSync(swFile, 'utf-8');
         const updatedSw = swContent.replace(
-          /const CACHE_NAME = `eng-rkai-cache-v\$\{CACHE_VERSION\}`;/,
-          `const CACHE_NAME = "eng-rkai-cache-v${baseVersion}-${stamp}";`
+          /const CACHE_NAME = `\$\{CACHE_PREFIX\}-v\$\{CACHE_VERSION\}`;/,
+          `const CACHE_NAME = "pareto-eng-cache-v${baseVersion}-${stamp}";`
         );
         fs.writeFileSync(swFile, updatedSw, 'utf-8');
       }

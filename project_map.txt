@@ -1765,23 +1765,41 @@ function buildYearsViewHtml() {
         const info = yearAgg[yr];
         const hasActivity = info.tasks > 0 || info.seconds > 0;
 === ./src/components/admin.js ===
+const ADMIN_MODAL_ID = 'admin-modal';
+const ADMIN_OVERLAY_KEY = 'admin-modal';
+const ADMIN_PROFILE_OVERLAY_KEY = 'admin-user-profile';
 let allUsers = [];
 let currentActiveTab = 'users';
+let currentOnCloseCallback = null;
+let activeProfileUid = null;
+function ensureAdminModalElement() {
+  let adminModal = document.getElementById(ADMIN_MODAL_ID);
+function hideAdminModalDom() {
+  const modal = document.getElementById(ADMIN_MODAL_ID);
+  const onClose = currentOnCloseCallback;
+function handleProfileBackToList() {
+export function isAdminModalOpen() {
+  const modal = document.getElementById(ADMIN_MODAL_ID);
+  const visible = Boolean(modal && modal.style.display !== 'none' && modal.style.display !== '');
+export function closeAdminModal() {
+  const hasProfileStep = isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY);
+  const hasAdminStep = isOverlayOpen(ADMIN_OVERLAY_KEY);
+export function closeUserProfileToList() {
   const currentUser = auth.currentUser;
     const userDocRef = doc(db, "users", currentUser.uid);
     const docSnap = await getDoc(userDocRef);
-  let adminModal = document.getElementById('admin-modal');
+  const adminModal = ensureAdminModalElement();
+  const wasAlreadyOpen = isOverlayOpen(ADMIN_OVERLAY_KEY);
 function renderAdminMainView() {
-  const modal = document.getElementById('admin-modal');
-        <button id="admin-exit-red-btn" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
+  const modal = ensureAdminModalElement();
+        <button type="button" id="admin-exit-red-btn" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
       <div id="admin-tab-content"></div>
-function closeAdminModal() {
-  const modal = document.getElementById('admin-modal');
+  const exitBtn = modal.querySelector('#admin-exit-red-btn');
 function renderPhrasesTab() {
   const contentContainer = document.getElementById('admin-tab-content');
   const phrases = getWrongPhrases();
   let html = `
-        <button id="reset-phrases-default" style="background: #f59e0b; color: #fff; border: none; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;">Сбросить по умолч.</button>
+        <button type="button" id="reset-phrases-default" style="background: #f59e0b; color: #fff; border: none; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;">Сбросить по умолч.</button>
     const list = phrases[lvl] || [];
         <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;" id="phrase-list-lvl-${lvl}">
           <input type="text" id="new-phrase-lvl-${lvl}" placeholder="Новое выражение..." style="flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #38bdf8; font-size: 14px;" />
@@ -1793,26 +1811,30 @@ function renderPhrasesTab() {
       const lvl = input.getAttribute('data-level');
       const idx = parseInt(input.getAttribute('data-index'), 10);
       const val = sanitizePlainText(input.value, 200).trim();
+  const resetBtn = contentContainer.querySelector('#reset-phrases-default');
 async function renderSettingsTab() {
   const contentContainer = document.getElementById('admin-tab-content');
   const activeVer = getLocalAppliedVersion();
-      <button id="force-update-all-btn" style="width: 100%; background: #0284c7; color: #ffffff; border: none; padding: 13px; border-radius: 25px; font-size: 15px; font-weight: 700; cursor: pointer;">
+      <button type="button" id="force-update-all-btn" style="width: 100%; background: #0284c7; color: #ffffff; border: none; padding: 13px; border-radius: 25px; font-size: 15px; font-weight: 700; cursor: pointer;">
         <input type="number" id="setting-style-step-input" value="${escapeAttr(gameConfig.stepPerStyleLevel)}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
         <input type="number" id="setting-element-step-input" value="${escapeAttr(gameConfig.stepPerElementLevel)}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
         <input type="number" id="setting-test-q-count" value="${escapeAttr(gameConfig.testQuestionCount)}" min="1" max="200" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
         <input type="number" id="setting-test-time" value="${escapeAttr(gameConfig.testTimeSeconds)}" min="10" max="3600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
         <input type="number" id="setting-pause-threshold-sec" value="${escapeAttr(gameConfig.readinessPauseThresholdSeconds)}" min="5" max="600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-      <button id="save-settings-btn" style="width: 100%; background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">Сохранить настройки</button>
-      const nextVersion = await triggerForceAppUpdateForAllUsers();
-    const styleVal = parseInt(document.getElementById('setting-style-step-input').value, 10);
-    const elementVal = parseInt(document.getElementById('setting-element-step-input').value, 10);
-    const testQCountVal = parseInt(document.getElementById('setting-test-q-count').value, 10);
-    const testTimeVal = parseInt(document.getElementById('setting-test-time').value, 10);
-    const pauseThresholdVal = parseInt(document.getElementById('setting-pause-threshold-sec').value, 10);
+      <button type="button" id="save-settings-btn" style="width: 100%; background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">Сохранить настройки</button>
+  const forceUpdateBtn = contentContainer.querySelector('#force-update-all-btn');
+        const nextVersion = await triggerForceAppUpdateForAllUsers();
+  const saveSettingsBtn = contentContainer.querySelector('#save-settings-btn');
+      const styleVal = parseInt(document.getElementById('setting-style-step-input').value, 10);
+      const elementVal = parseInt(document.getElementById('setting-element-step-input').value, 10);
+      const testQCountVal = parseInt(document.getElementById('setting-test-q-count').value, 10);
+      const testTimeVal = parseInt(document.getElementById('setting-test-time').value, 10);
+      const pauseThresholdVal = parseInt(document.getElementById('setting-pause-threshold-sec').value, 10);
 async function renderUsersTab() {
   const contentContainer = document.getElementById('admin-tab-content');
       <input type="text" id="admin-user-search" placeholder="Поиск по Email или UID..." style="width: 100%; padding: 14px 18px; border-radius: 12px; border: 2px solid #0f172a; font-size: 15px; box-sizing: border-box; outline: none;" />
     <div id="admin-users-container">
+  const searchInput = contentContainer.querySelector('#admin-user-search');
     const usersQuery = query(collection(db, "users"), orderBy("lastLogin", "desc"));
     const querySnapshot = await getDocs(usersQuery);
     const container = document.getElementById('admin-users-container');
@@ -1825,21 +1847,23 @@ function filterAndRenderUsers(searchTerm) {
     const statusText = user.isAdmin ? 'Администратор' : 'Активен';
     const uidVal = String(user.uid || user.id || '');
       const uid = card.getAttribute('data-uid');
-async function openUserProfileView(uid) {
-  const modal = document.getElementById('admin-modal');
-        <button id="admin-exit-red-btn-2" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
-        <button id="back-to-users-list" style="background: #22c55e; color: #ffffff; border: none; padding: 12px 24px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">← Назад к списку</button>
+async function openUserProfileView(uid, { isRefresh = false } = {}) {
+  const modal = ensureAdminModalElement();
+        <button type="button" id="admin-exit-red-btn-2" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
+        <button type="button" id="back-to-users-list" style="background: #22c55e; color: #ffffff; border: none; padding: 12px 24px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">← Назад к списку</button>
       <div id="user-details-card" style="background: #f8fafc; border-radius: 16px; border: 1px solid #f1f5f9; padding: 18px; margin-bottom: 20px;">
         <pre id="json-debug-view" style="background: #f1f5f9; padding: 14px; border-radius: 12px; font-size: 12px; color: #334155; overflow-x: auto; white-space: pre-wrap; font-family: monospace;"></pre>
+  const exitBtn2 = modal.querySelector('#admin-exit-red-btn-2');
+  const backBtn = modal.querySelector('#back-to-users-list');
     const userDocRef = doc(db, "users", uid);
     const docSnap = await getDoc(userDocRef);
     const userData = docSnap.data();
     const isAdmin = !!userData.isAdmin;
     const m = formatUserMetricsSummary(userData);
     const catErrorsHtml = m.categoryErrors.length > 0
-        <button id="toggle-admin-role-btn" style="background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
-        <button id="reset-user-counter-btn" style="background: #f59e0b; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
-        <button id="delete-user-data-btn" style="background: #ffffff; color: #ef4444; border: 2px solid #fca5a5; padding: 12px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;">
+        <button type="button" id="toggle-admin-role-btn" style="background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
+        <button type="button" id="reset-user-counter-btn" style="background: #f59e0b; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
+        <button type="button" id="delete-user-data-btn" style="background: #ffffff; color: #ef4444; border: 2px solid #fca5a5; padding: 12px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;">
 async function renderAnalyticsTab() {
   const contentContainer = document.getElementById('admin-tab-content');
     const usersSnap = await getDocs(collection(db, "users"));
@@ -2393,6 +2417,7 @@ export function calculateElementLevel(totalCorrect) {
         const timeStr = `${testMins > 0 ? testMins + ' мин. ' : ''}${testSecs > 0 ? testSecs + ' сек.' : ''}`;
     const installBtn = document.getElementById('install-pwa-btn');
     const adminBtn = document.getElementById('admin-panel-btn');
+            const inputEl = document.getElementById('answer-display');
     const loginTriggerBtn = document.getElementById('login-trigger-btn');
     const logoutBtn = document.getElementById('logout-btn');
   function setupOptions() {
@@ -2959,7 +2984,7 @@ export function setCustomInputValueWithCaret(inputEl, nextValue, caretIndex) {
   const safeValue = String(nextValue ?? '');
   const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, safeValue.length));
 === ./src/utils/share.js ===
-export const SHARE_APP_URL = "https://eng.rkai.app";
+export const SHARE_APP_URL = "https://eng80.com";
 export function buildProjectShareText() {
 export function buildLevelUpShareText(nextLevel) {
   const safeLevel = Math.max(2, Number(nextLevel) || 2);

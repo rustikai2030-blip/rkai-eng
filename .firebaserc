@@ -1,12 +1,21 @@
 {
   "projects": {
-    "default": "rkai-eng"
+    "default": "rkai-eng",
+    "staging": "rkai-eng",
+    "prod": "eng80-319d2"
   },
   "targets": {
     "rkai-eng": {
       "hosting": {
         "eng-site": [
           "rkai-eng"
+        ]
+      }
+    },
+    "eng80-319d2": {
+      "hosting": {
+        "eng-site": [
+          "eng80-319d2"
         ]
       }
     }
