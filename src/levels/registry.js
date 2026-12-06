@@ -65,6 +65,16 @@ const detectedLevelNumbers = Object.keys(LEVEL_LOADERS).map(Number);
 export const MAX_REGISTERED_LEVEL =
   detectedLevelNumbers.length > 0 ? Math.max(...detectedLevelNumbers, 1) : 1;
 
+/**
+ * Возвращает отсортированный список номеров всех доступных в проекте уровней.
+ */
+export function getRegisteredLevelNumbers() {
+  const numbersSet = new Set([1, ...detectedLevelNumbers]);
+  return Array.from(numbersSet)
+    .filter((n) => Number.isFinite(n) && n >= 1)
+    .sort((a, b) => a - b);
+}
+
 const inFlightLevelLoads = new Map();
 
 /**

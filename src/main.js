@@ -40,7 +40,12 @@ import {
   stopErrorSpeech,
   isEnglishPhraseSpeechEnabled
 } from './utils/speechFeedback.js';
-import { calculateStyleLevel, calculateElementLevel, gameConfig } from './config/gameConfig.js';
+import {
+  calculateStyleLevel,
+  calculateElementLevel,
+  gameConfig,
+  getTestSettingsForLevel
+} from './config/gameConfig.js';
 import { applyStyleLevelToBody } from './utils/styleTheme.js';
 import { applyDynamicSplashScreen } from './utils/pwaBranding.js';
 import {
@@ -153,10 +158,12 @@ document.addEventListener('DOMContentLoaded', () => {
   let availableUpdateVersion = null;
   let isOnline = isNetworkOnline();
 
+  const initialTestSettings = getTestSettingsForLevel(1, gameConfig);
   let isTestMode = false;
   let testQuestionsAnswered = 0;
   let testCorrectCount = 0;
-  let testSecondsLeft = gameConfig.testTimeSeconds;
+  let activeTestQuestionCount = initialTestSettings.questionCount;
+  let testSecondsLeft = initialTestSettings.timeSeconds;
   let testTimerInterval = null;
 
   let isSoundEnabled = localStorage.getItem('rkai_sound_enabled') !== 'false';
@@ -169,6 +176,10 @@ document.addEventListener('DOMContentLoaded', () => {
     window.speechSynthesis.onvoiceschanged = () => {
       window.speechSynthesis.getVoices();
     };
+  }
+
+  function getActiveLevelTestConfig(lvl = currentLevel) {
+    return getTestSettingsForLevel(lvl, gameConfig);
   }
 
   function destroyActiveCaretHandle() {
@@ -253,8 +264,9 @@ document.addEventListener('DOMContentLoaded', () => {
     readinessTracker.reset();
     clearReadinessStorage(null);
 
+    const guestTestSettings = getTestSettingsForLevel(1, gameConfig);
     const resetState = buildGuestResetState({
-      defaultTestSeconds: gameConfig.testTimeSeconds,
+      defaultTestSeconds: guestTestSettings.timeSeconds,
       resetGuestStorage: true
     });
 
@@ -278,6 +290,7 @@ document.addEventListener('DOMContentLoaded', () => {
     isTestMode = resetState.isTestMode;
     testQuestionsAnswered = resetState.testQuestionsAnswered;
     testCorrectCount = resetState.testCorrectCount;
+    activeTestQuestionCount = guestTestSettings.questionCount;
     testSecondsLeft = resetState.testSecondsLeft;
     activeCategories = applyCategoriesForLevel(currentLevel, null, resetState.activeCategories);
 
@@ -769,12 +782,15 @@ document.addEventListener('DOMContentLoaded', () => {
     clearPendingAdvance();
     stopErrorSpeech();
     stopTestTimerIfRunning();
+
+    const levelTestCfg = getActiveLevelTestConfig(currentLevel);
     isTestMode = true;
     sessionIndex = 0;
     currentInput = "";
     testQuestionsAnswered = 0;
     testCorrectCount = 0;
-    testSecondsLeft = gameConfig.testTimeSeconds;
+    activeTestQuestionCount = levelTestCfg.questionCount;
+    testSecondsLeft = levelTestCfg.timeSeconds;
     resetTaskPools();
     pickNewTask();
     renderTrainer();
@@ -796,13 +812,14 @@ document.addEventListener('DOMContentLoaded', () => {
     clearPendingAdvance();
     stopErrorSpeech();
     stopTestTimerIfRunning();
+
+    const totalQ = activeTestQuestionCount;
+    const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
+    const earnedCorrect = testCorrectCount;
+
     isTestMode = false;
     sessionIndex = 0;
     currentInput = "";
-
-    const totalQ = gameConfig.testQuestionCount;
-    const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
-    const earnedCorrect = testCorrectCount;
 
     if (passed && earnedCorrect >= requiredCorrect) {
       const previousLevel = currentLevel;
@@ -893,7 +910,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (elementLevel >= 5) playSound('error');
       }
 
-      const totalQ = gameConfig.testQuestionCount;
+      const totalQ = activeTestQuestionCount;
       const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
 
       if (testQuestionsAnswered >= totalQ) {
@@ -1052,6 +1069,8 @@ document.addEventListener('DOMContentLoaded', () => {
     syncViewportMetrics();
     updateStyleLevel();
     const elementLevel = calculateElementLevel(totalCorrectAnswers);
+    const levelTestCfg = getActiveLevelTestConfig(currentLevel);
+    const displayTestTotalQ = isTestMode ? activeTestQuestionCount : levelTestCfg.questionCount;
 
     const showFeedback = elementLevel >= 1;
     const showCounters = elementLevel >= 2;
@@ -1119,7 +1138,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         ${isTestMode ? `
           <div style="margin-bottom: var(--ui-gap); background: rgba(170,59,255,0.1); padding: 6px 10px; border: 1px solid var(--accent); border-radius: 8px;">
-            <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${escapeHtml(testQuestionsAnswered)}/${escapeHtml(gameConfig.testQuestionCount)})</div>
+            <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${escapeHtml(testQuestionsAnswered)}/${escapeHtml(displayTestTotalQ)})</div>
             <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${escapeHtml(formatTime(testSecondsLeft))}</div>
           </div>
         ` : ''}
@@ -1439,11 +1458,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const startTestBtn = document.getElementById('start-test-btn');
     if (startTestBtn) {
       startTestBtn.onclick = () => {
-        const testMins = Math.floor(gameConfig.testTimeSeconds / 60);
-        const testSecs = gameConfig.testTimeSeconds % 60;
+        const lvlTestCfg = getActiveLevelTestConfig(currentLevel);
+        const testMins = Math.floor(lvlTestCfg.timeSeconds / 60);
+        const testSecs = lvlTestCfg.timeSeconds % 60;
         const timeStr = `${testMins > 0 ? testMins + ' мин. ' : ''}${testSecs > 0 ? testSecs + ' сек.' : ''}`;
 
-        if (confirm(`Вы переходите в режим тестирования на уровень ${currentLevel + 1}. Вам нужно ответить на ${gameConfig.testQuestionCount} вопросов за ${timeStr} (по схеме 7 рус-анг / 3 англ-рус). Начать?`)) {
+        if (confirm(`Вы переходите в режим тестирования на уровень ${currentLevel + 1}. Вам нужно ответить на ${lvlTestCfg.questionCount} вопросов за ${timeStr} (по схеме 7 рус-анг / 3 англ-рус). Начать?`)) {
           startTestMode();
         }
       };

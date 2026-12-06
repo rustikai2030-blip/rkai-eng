@@ -1,7 +1,8 @@
 // src/components/admin.js
 import { collection, getDocs, doc, getDoc, updateDoc, deleteDoc, query, orderBy } from "firebase/firestore";
 import { db, auth } from "../firebase.js";
-import { gameConfig, saveGameSettings } from "../config/gameConfig.js";
+import { gameConfig, saveGameSettings, getTestSettingsForLevel } from "../config/gameConfig.js";
+import { getRegisteredLevelNumbers, ensureAllLevelsLoaded, getLevelConfig } from "../levels/registry.js";
 import { getWrongPhrases, saveWrongPhrases, initialWrongPhrases } from "../data/wrongPhrases.js";
 import { resetUserStatsAndCounters } from "../utils/statsTracker.js";
 import {
@@ -150,6 +151,22 @@ export async function openAdminPanel({ onClose } = {}) {
   renderAdminMainView();
 }
 
+function getTabButtonStyle(tabName) {
+  const active = currentActiveTab === tabName;
+  return [
+    'flex: 1 1 calc(50% - 4px)',
+    'min-width: 120px',
+    'padding: 10px 8px',
+    'border-radius: 14px',
+    'border: none',
+    'font-size: 13px',
+    'font-weight: 600',
+    'cursor: pointer',
+    `background: ${active ? '#38bdf8' : '#cbd5e1'}`,
+    `color: ${active ? '#ffffff' : '#475569'}`
+  ].join('; ');
+}
+
 function renderAdminMainView() {
   activeProfileUid = null;
   const modal = ensureAdminModalElement();
@@ -167,10 +184,11 @@ function renderAdminMainView() {
       </div>
 
       <div style="display: flex; gap: 6px; margin-bottom: 20px; flex-wrap: wrap;">
-        <button type="button" class="admin-tab-btn" data-tab="users" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'users' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'users' ? '#ffffff' : '#475569'};">Пользователи</button>
-        <button type="button" class="admin-tab-btn" data-tab="phrases" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'phrases' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'phrases' ? '#ffffff' : '#475569'};">Фразы</button>
-        <button type="button" class="admin-tab-btn" data-tab="analytics" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'analytics' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'analytics' ? '#ffffff' : '#475569'};">Аналитика</button>
-        <button type="button" class="admin-tab-btn" data-tab="settings" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'settings' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'settings' ? '#ffffff' : '#475569'};">Настройки</button>
+        <button type="button" class="admin-tab-btn" data-tab="users" style="${getTabButtonStyle('users')}">Пользователи</button>
+        <button type="button" class="admin-tab-btn" data-tab="phrases" style="${getTabButtonStyle('phrases')}">Фразы</button>
+        <button type="button" class="admin-tab-btn" data-tab="analytics" style="${getTabButtonStyle('analytics')}">Аналитика</button>
+        <button type="button" class="admin-tab-btn" data-tab="level-tests" style="${getTabButtonStyle('level-tests')}">Тесты по уровням</button>
+        <button type="button" class="admin-tab-btn" data-tab="settings" style="${getTabButtonStyle('settings')}">Настройки</button>
       </div>
 
       <div id="admin-tab-content"></div>
@@ -196,6 +214,8 @@ function renderAdminMainView() {
     renderPhrasesTab();
   } else if (currentActiveTab === 'analytics') {
     renderAnalyticsTab();
+  } else if (currentActiveTab === 'level-tests') {
+    renderLevelTestsTab();
   } else {
     renderSettingsTab();
   }
@@ -295,6 +315,140 @@ function renderPhrasesTab() {
   }
 }
 
+async function renderLevelTestsTab() {
+  const contentContainer = document.getElementById('admin-tab-content');
+  if (!contentContainer) return;
+
+  contentContainer.innerHTML = `
+    <p style="text-align: center; color: #64748b; padding: 20px 0;">Загрузка списка уровней...</p>
+  `;
+
+  try {
+    await ensureAllLevelsLoaded();
+  } catch (_) {}
+
+  if (!document.getElementById('admin-tab-content') || currentActiveTab !== 'level-tests') {
+    return;
+  }
+
+  const levelNumbers = getRegisteredLevelNumbers();
+
+  const cardsHtml = levelNumbers.map((lvl) => {
+    const levelCfg = getLevelConfig(lvl);
+    const levelTitle = levelCfg?.title || `Уровень ${lvl}`;
+    const testCfg = getTestSettingsForLevel(lvl, gameConfig);
+
+    return `
+      <div class="level-test-card" data-level="${lvl}" style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 14px; margin-bottom: 12px; box-sizing: border-box;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
+          <div style="font-size: 16px; font-weight: 700; color: #0f172a;">${escapeHtml(levelTitle)}</div>
+          <button type="button" class="reset-level-test-btn" data-level="${lvl}" style="background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;">
+            По общим (${escapeHtml(gameConfig.testQuestionCount)} / ${escapeHtml(gameConfig.testTimeSeconds)}с)
+          </button>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;">
+          <div>
+            <label for="lvl-test-q-${lvl}" style="display: block; font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 6px;">
+              Вопросов в тесте:
+            </label>
+            <input
+              type="number"
+              id="lvl-test-q-${lvl}"
+              class="lvl-test-q-input"
+              data-level="${lvl}"
+              value="${escapeAttr(testCfg.questionCount)}"
+              min="1"
+              max="200"
+              style="width: 100%; padding: 10px 12px; border-radius: 10px; border: 2px solid #cbd5e1; font-size: 15px; box-sizing: border-box; outline: none;"
+            />
+          </div>
+
+          <div>
+            <label for="lvl-test-t-${lvl}" style="display: block; font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 6px;">
+              Время теста (сек):
+            </label>
+            <input
+              type="number"
+              id="lvl-test-t-${lvl}"
+              class="lvl-test-t-input"
+              data-level="${lvl}"
+              value="${escapeAttr(testCfg.timeSeconds)}"
+              min="10"
+              max="3600"
+              style="width: 100%; padding: 10px 12px; border-radius: 10px; border: 2px solid #cbd5e1; font-size: 15px; box-sizing: border-box; outline: none;"
+            />
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  contentContainer.innerHTML = `
+    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px;">
+      <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin: 0 0 8px 0;">Тесты по уровням</h3>
+      <p style="font-size: 13px; color: #475569; margin: 0 0 14px 0; line-height: 1.45;">
+        Настройте количество вопросов и время прохождения теста для каждого уровня отдельно. Общие значения по умолчанию сейчас: <b>${escapeHtml(gameConfig.testQuestionCount)} вопр.</b> и <b>${escapeHtml(gameConfig.testTimeSeconds)} сек.</b>
+      </p>
+
+      <div id="level-tests-list">
+        ${cardsHtml}
+      </div>
+
+      <button type="button" id="save-level-tests-btn" style="width: 100%; background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; margin-top: 6px;">
+        Сохранить настройки уровней
+      </button>
+    </div>
+  `;
+
+  contentContainer.querySelectorAll('.reset-level-test-btn').forEach((btn) => {
+    btn.onclick = () => {
+      const lvl = btn.getAttribute('data-level');
+      const qInput = document.getElementById(`lvl-test-q-${lvl}`);
+      const tInput = document.getElementById(`lvl-test-t-${lvl}`);
+      if (qInput) qInput.value = String(gameConfig.testQuestionCount);
+      if (tInput) tInput.value = String(gameConfig.testTimeSeconds);
+    };
+  });
+
+  const saveBtn = contentContainer.querySelector('#save-level-tests-btn');
+  if (saveBtn) {
+    saveBtn.onclick = async () => {
+      const nextLevelMap = {};
+
+      for (const lvl of levelNumbers) {
+        const qInput = document.getElementById(`lvl-test-q-${lvl}`);
+        const tInput = document.getElementById(`lvl-test-t-${lvl}`);
+        const qVal = parseInt(qInput?.value, 10);
+        const tVal = parseInt(tInput?.value, 10);
+
+        if (isNaN(qVal) || qVal < 1 || qVal > 200) {
+          alert(`Уровень ${lvl}: укажите корректное количество вопросов (от 1 до 200).`);
+          return;
+        }
+        if (isNaN(tVal) || tVal < 10 || tVal > 3600) {
+          alert(`Уровень ${lvl}: укажите корректное время теста в секундах (от 10 до 3600).`);
+          return;
+        }
+
+        nextLevelMap[String(lvl)] = {
+          questionCount: qVal,
+          timeSeconds: tVal
+        };
+      }
+
+      try {
+        await saveGameSettings({
+          levelTestSettings: nextLevelMap
+        });
+        alert("Настройки тестов по уровням успешно сохранены!");
+      } catch (err) {
+        alert("Ошибка сохранения: " + (err?.message || err));
+      }
+    };
+  }
+}
+
 async function renderSettingsTab() {
   const contentContainer = document.getElementById('admin-tab-content');
   if (!contentContainer) return;
@@ -327,12 +481,12 @@ async function renderSettingsTab() {
       </div>
 
       <div style="margin-bottom: 15px;">
-        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Количество вопросов в тесте:</label>
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Количество вопросов в тесте (по умолчанию):</label>
         <input type="number" id="setting-test-q-count" value="${escapeAttr(gameConfig.testQuestionCount)}" min="1" max="200" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
       </div>
 
       <div style="margin-bottom: 15px;">
-        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Время теста (в секундах):</label>
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Время теста по умолчанию (в секундах):</label>
         <input type="number" id="setting-test-time" value="${escapeAttr(gameConfig.testTimeSeconds)}" min="10" max="3600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
       </div>
 

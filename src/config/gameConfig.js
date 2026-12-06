@@ -10,11 +10,13 @@ export const DEFAULT_GAME_CONFIG = Object.freeze({
   testPassThreshold: 0.9,
   readinessWindowSize: 20,
   readinessPauseThresholdSeconds: 25,
-  maxElementLevel: 7
+  maxElementLevel: 7,
+  levelTestSettings: Object.freeze({})
 });
 
 export const gameConfig = {
-  ...DEFAULT_GAME_CONFIG
+  ...DEFAULT_GAME_CONFIG,
+  levelTestSettings: {}
 };
 
 function sanitizePositiveInt(value, fallback, min = 1) {
@@ -25,32 +27,114 @@ function sanitizePositiveInt(value, fallback, min = 1) {
   return Math.floor(num);
 }
 
+function normalizeLevelKey(level) {
+  const num = Number(level);
+  if (!Number.isFinite(num) || num < 1) return null;
+  return String(Math.floor(num));
+}
+
+/**
+ * Нормализует карту настроек тестов по уровням:
+ * { "1": { questionCount: 20, timeSeconds: 90 }, ... }
+ */
+export function normalizeLevelTestSettings(rawMap = {}, fallbackConfig = DEFAULT_GAME_CONFIG) {
+  const result = {};
+  if (!rawMap || typeof rawMap !== "object") {
+    return result;
+  }
+
+  const defaultQ = sanitizePositiveInt(
+    fallbackConfig.testQuestionCount,
+    DEFAULT_GAME_CONFIG.testQuestionCount,
+    1
+  );
+  const defaultSec = sanitizePositiveInt(
+    fallbackConfig.testTimeSeconds,
+    DEFAULT_GAME_CONFIG.testTimeSeconds,
+    10
+  );
+
+  for (const [key, entry] of Object.entries(rawMap)) {
+    const lvlKey = normalizeLevelKey(key);
+    if (!lvlKey || !entry || typeof entry !== "object") continue;
+
+    result[lvlKey] = {
+      questionCount: sanitizePositiveInt(entry.questionCount, defaultQ, 1),
+      timeSeconds: sanitizePositiveInt(entry.timeSeconds, defaultSec, 10)
+    };
+  }
+
+  return result;
+}
+
+/**
+ * Возвращает параметры теста { questionCount, timeSeconds } для конкретного уровня.
+ * Если для уровня нет индивидуальной настройки — берёт общие значения из gameConfig.
+ */
+export function getTestSettingsForLevel(level = 1, cfg = gameConfig) {
+  const safeCfg = cfg || gameConfig;
+  const fallbackQ = sanitizePositiveInt(
+    safeCfg.testQuestionCount,
+    DEFAULT_GAME_CONFIG.testQuestionCount,
+    1
+  );
+  const fallbackSec = sanitizePositiveInt(
+    safeCfg.testTimeSeconds,
+    DEFAULT_GAME_CONFIG.testTimeSeconds,
+    10
+  );
+
+  const lvlKey = normalizeLevelKey(level);
+  const levelMap = safeCfg.levelTestSettings && typeof safeCfg.levelTestSettings === "object"
+    ? safeCfg.levelTestSettings
+    : {};
+
+  if (lvlKey && levelMap[lvlKey]) {
+    return {
+      questionCount: sanitizePositiveInt(levelMap[lvlKey].questionCount, fallbackQ, 1),
+      timeSeconds: sanitizePositiveInt(levelMap[lvlKey].timeSeconds, fallbackSec, 10)
+    };
+  }
+
+  return {
+    questionCount: fallbackQ,
+    timeSeconds: fallbackSec
+  };
+}
+
 export function applyGameSettings(rawData = {}) {
+  const safeData = rawData && typeof rawData === "object" ? rawData : {};
+
   gameConfig.stepPerStyleLevel = sanitizePositiveInt(
-    rawData.stepPerStyleLevel,
+    safeData.stepPerStyleLevel,
     DEFAULT_GAME_CONFIG.stepPerStyleLevel,
     1
   );
   gameConfig.stepPerElementLevel = sanitizePositiveInt(
-    rawData.stepPerElementLevel,
+    safeData.stepPerElementLevel,
     DEFAULT_GAME_CONFIG.stepPerElementLevel,
     1
   );
   gameConfig.testQuestionCount = sanitizePositiveInt(
-    rawData.testQuestionCount,
+    safeData.testQuestionCount,
     DEFAULT_GAME_CONFIG.testQuestionCount,
     1
   );
   gameConfig.testTimeSeconds = sanitizePositiveInt(
-    rawData.testTimeSeconds,
+    safeData.testTimeSeconds,
     DEFAULT_GAME_CONFIG.testTimeSeconds,
     10
   );
   gameConfig.readinessPauseThresholdSeconds = sanitizePositiveInt(
-    rawData.readinessPauseThresholdSeconds,
+    safeData.readinessPauseThresholdSeconds,
     DEFAULT_GAME_CONFIG.readinessPauseThresholdSeconds,
     5
   );
+  gameConfig.levelTestSettings = normalizeLevelTestSettings(
+    safeData.levelTestSettings,
+    gameConfig
+  );
+
   return gameConfig;
 }
 
@@ -67,7 +151,14 @@ export async function loadGameSettings() {
   return gameConfig;
 }
 
-export async function saveGameSettings(nextValues) {
+export async function saveGameSettings(nextValues = {}) {
+  const mergedLevelTestSettings = nextValues.levelTestSettings !== undefined
+    ? normalizeLevelTestSettings(nextValues.levelTestSettings, {
+        testQuestionCount: nextValues.testQuestionCount ?? gameConfig.testQuestionCount,
+        testTimeSeconds: nextValues.testTimeSeconds ?? gameConfig.testTimeSeconds
+      })
+    : normalizeLevelTestSettings(gameConfig.levelTestSettings, gameConfig);
+
   const normalized = {
     stepPerStyleLevel: sanitizePositiveInt(
       nextValues.stepPerStyleLevel,
@@ -93,7 +184,8 @@ export async function saveGameSettings(nextValues) {
       nextValues.readinessPauseThresholdSeconds,
       gameConfig.readinessPauseThresholdSeconds,
       5
-    )
+    ),
+    levelTestSettings: mergedLevelTestSettings
   };
 
   const settingsRef = doc(db, "settings", "game");

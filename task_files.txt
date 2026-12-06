@@ -1,244 +1,2608 @@
 
-=== FILE: ./src/firebase.js ===
-// src/firebase.js
-import { initializeApp, getApps, getApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+=== FILE: src/config/gameConfig.js ===
+// src/config/gameConfig.js
+import { doc, getDoc, setDoc } from "firebase/firestore";
+import { db } from "../firebase.js";
 
-// Единая база и авторизация (проект rkai-eng) для тестового и боевого доменов
-const firebaseConfig = {
-  apiKey: "AIzaSyBVrrDM0tDYGn_jawgnUs0vhCQs0zQQwq0",
-  authDomain: "rkai-eng.firebaseapp.com",
-  projectId: "rkai-eng",
-  storageBucket: "rkai-eng.firebasestorage.app",
-  messagingSenderId: "657270448176",
-  appId: "1:657270448176:web:66fcbf90aa4746c5eb0df5"
+export const DEFAULT_GAME_CONFIG = Object.freeze({
+  stepPerStyleLevel: 5,
+  stepPerElementLevel: 5,
+  testQuestionCount: 30,
+  testTimeSeconds: 120,
+  testPassThreshold: 0.9,
+  readinessWindowSize: 20,
+  readinessPauseThresholdSeconds: 25,
+  maxElementLevel: 7
+});
+
+export const gameConfig = {
+  ...DEFAULT_GAME_CONFIG
 };
 
-export function isProductionHost() {
-  if (typeof window === "undefined" || !window.location) {
-    return import.meta.env.MODE === "prod";
+function sanitizePositiveInt(value, fallback, min = 1) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < min) {
+    return fallback;
   }
-  const host = String(window.location.hostname || "").toLowerCase();
-  return host === "eng80.com" || host.endsWith(".eng80.com");
+  return Math.floor(num);
 }
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+export function applyGameSettings(rawData = {}) {
+  gameConfig.stepPerStyleLevel = sanitizePositiveInt(
+    rawData.stepPerStyleLevel,
+    DEFAULT_GAME_CONFIG.stepPerStyleLevel,
+    1
+  );
+  gameConfig.stepPerElementLevel = sanitizePositiveInt(
+    rawData.stepPerElementLevel,
+    DEFAULT_GAME_CONFIG.stepPerElementLevel,
+    1
+  );
+  gameConfig.testQuestionCount = sanitizePositiveInt(
+    rawData.testQuestionCount,
+    DEFAULT_GAME_CONFIG.testQuestionCount,
+    1
+  );
+  gameConfig.testTimeSeconds = sanitizePositiveInt(
+    rawData.testTimeSeconds,
+    DEFAULT_GAME_CONFIG.testTimeSeconds,
+    10
+  );
+  gameConfig.readinessPauseThresholdSeconds = sanitizePositiveInt(
+    rawData.readinessPauseThresholdSeconds,
+    DEFAULT_GAME_CONFIG.readinessPauseThresholdSeconds,
+    5
+  );
+  return gameConfig;
+}
 
-export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-export const db = getFirestore(app);
-=== FILE: ./package.json ===
-{
-  "name": "eng",
-  "version": "0.0.0",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "build:test": "vite build --mode staging",
-    "build:prod": "vite build --mode prod",
-    "preview": "vite preview",
-    "deploy:test": "vite build --mode staging && firebase deploy --only hosting:eng-site --project staging",
-    "deploy:prod": "vite build --mode prod && firebase deploy --only hosting:eng-site --project prod"
-  },
-  "devDependencies": {
-    "vite": "^8.3.5"
-  },
-  "dependencies": {
-    "firebase": "^13.2.0"
+export async function loadGameSettings() {
+  try {
+    const settingsRef = doc(db, "settings", "game");
+    const docSnap = await getDoc(settingsRef);
+    if (docSnap.exists()) {
+      applyGameSettings(docSnap.data());
+    }
+  } catch (err) {
+    console.warn("Не удалось загрузить настройки из Firestore:", err.message);
+  }
+  return gameConfig;
+}
+
+export async function saveGameSettings(nextValues) {
+  const normalized = {
+    stepPerStyleLevel: sanitizePositiveInt(
+      nextValues.stepPerStyleLevel,
+      gameConfig.stepPerStyleLevel,
+      1
+    ),
+    stepPerElementLevel: sanitizePositiveInt(
+      nextValues.stepPerElementLevel,
+      gameConfig.stepPerElementLevel,
+      1
+    ),
+    testQuestionCount: sanitizePositiveInt(
+      nextValues.testQuestionCount,
+      gameConfig.testQuestionCount,
+      1
+    ),
+    testTimeSeconds: sanitizePositiveInt(
+      nextValues.testTimeSeconds,
+      gameConfig.testTimeSeconds,
+      10
+    ),
+    readinessPauseThresholdSeconds: sanitizePositiveInt(
+      nextValues.readinessPauseThresholdSeconds,
+      gameConfig.readinessPauseThresholdSeconds,
+      5
+    )
+  };
+
+  const settingsRef = doc(db, "settings", "game");
+  await setDoc(settingsRef, normalized, { merge: true });
+  applyGameSettings(normalized);
+  return gameConfig;
+}
+
+loadGameSettings();
+
+export function calculateStyleLevel(totalCorrect) {
+  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
+  return Math.floor(safeCorrect / gameConfig.stepPerStyleLevel);
+}
+
+export function calculateElementLevel(totalCorrect) {
+  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
+  const level = Math.floor(safeCorrect / gameConfig.stepPerElementLevel);
+  return Math.min(level, gameConfig.maxElementLevel);
+}
+=== FILE: src/levels/registry.js ===
+// src/levels/registry.js
+import {
+  level1KeyboardRows,
+  level1Words,
+  level1RuEn,
+  level1EnRu
+} from '../data/levels/level1.js';
+
+const levelModules = import.meta.glob('../data/levels/level*.js');
+
+function extractLevelNumber(filePath) {
+  const match = filePath.match(/level(\d+)\.js$/i);
+  return match ? Number(match[1]) : null;
+}
+
+const LEVEL_LOADERS = {};
+for (const [filePath, loader] of Object.entries(levelModules)) {
+  const lvlNum = extractLevelNumber(filePath);
+  if (lvlNum && lvlNum >= 1) {
+    LEVEL_LOADERS[lvlNum] = loader;
   }
 }
-=== FILE: ./vite.config.js ===
-import { defineConfig } from 'vite';
-import fs from 'node:fs';
-import path from 'node:path';
 
-function autoReleaseManifestPlugin(mode = 'development') {
-  const isStaging = mode === 'staging';
+function normalizeLevelData(lvlNum, mod) {
+  const keyboardRows =
+    mod[`level${lvlNum}KeyboardRows`] ||
+    mod.keyboardRows ||
+    level1KeyboardRows;
+
+  const words =
+    mod[`level${lvlNum}Words`] ||
+    mod.words ||
+    [];
+
+  const ruEn =
+    mod[`level${lvlNum}RuEn`] ||
+    mod.ruEn ||
+    [];
+
+  const enRu =
+    mod[`level${lvlNum}EnRu`] ||
+    mod.enRu ||
+    [];
 
   return {
-    name: 'auto-release-manifest',
-    apply: 'build',
-    closeBundle() {
-      const distDir = path.resolve(process.cwd(), 'dist');
-      const versionFile = path.join(distDir, 'version.json');
-      const swFile = path.join(distDir, 'sw.js');
-      const indexFile = path.join(distDir, 'index.html');
-      const manifestFile = path.join(distDir, 'manifest.json');
-
-      let baseVersion = 8;
-      if (fs.existsSync(versionFile)) {
-        try {
-          const parsed = JSON.parse(fs.readFileSync(versionFile, 'utf-8'));
-          if (Number.isFinite(Number(parsed.version))) {
-            baseVersion = Number(parsed.version);
-          }
-        } catch (_) {}
-      }
-
-      const now = new Date();
-      const stamp = now.toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
-      const releasePayload = {
-        version: baseVersion,
-        buildId: `${stamp}-v${baseVersion}`,
-        builtAt: now.toISOString(),
-        env: isStaging ? 'staging' : 'prod'
-      };
-
-      fs.writeFileSync(versionFile, JSON.stringify(releasePayload, null, 2), 'utf-8');
-
-      if (fs.existsSync(swFile)) {
-        const swContent = fs.readFileSync(swFile, 'utf-8');
-        const updatedSw = swContent.replace(
-          /const CACHE_NAME = `\$\{CACHE_PREFIX\}-v\$\{CACHE_VERSION\}`;/,
-          `const CACHE_NAME = "pareto-eng-cache-v${baseVersion}-${stamp}";`
-        );
-        fs.writeFileSync(swFile, updatedSw, 'utf-8');
-      }
-
-      if (isStaging) {
-        if (fs.existsSync(indexFile)) {
-          let htmlContent = fs.readFileSync(indexFile, 'utf-8');
-          htmlContent = htmlContent.replace(
-            /<title>([^<]*)<\/title>/i,
-            '<title>[TEST] $1</title>'
-          );
-          htmlContent = htmlContent.replace(
-            /<meta\s+name="apple-mobile-web-app-title"\s+content="([^"]*)"\s*\/?>/i,
-            '<meta name="apple-mobile-web-app-title" content="Pareto TEST" />'
-          );
-          fs.writeFileSync(indexFile, htmlContent, 'utf-8');
-        }
-
-        if (fs.existsSync(manifestFile)) {
-          try {
-            const manifestData = JSON.parse(fs.readFileSync(manifestFile, 'utf-8'));
-            manifestData.name = 'Pareto TEST';
-            manifestData.short_name = 'TEST';
-            fs.writeFileSync(manifestFile, JSON.stringify(manifestData, null, 2), 'utf-8');
-          } catch (_) {}
-        }
-      }
-    }
+    level: lvlNum,
+    title: mod.levelTitle || `Уровень ${lvlNum}`,
+    keyboardRows,
+    words,
+    tasks: { ruEn, enRu }
   };
 }
 
-export default defineConfig(({ mode }) => ({
-  plugins: [autoReleaseManifestPlugin(mode)],
-  server: {
-    host: '0.0.0.0',
-    port: 5173,
-    hmr: {
-      clientPort: 443
-    }
+export const LEVELS_REGISTRY = {
+  1: {
+    level: 1,
+    title: 'Уровень 1',
+    keyboardRows: level1KeyboardRows,
+    words: level1Words,
+    tasks: { ruEn: level1RuEn, enRu: level1EnRu }
   }
-}));
-=== FILE: ./firebase.json ===
-{
-  "hosting": [
-    {
-      "target": "eng-site",
-      "public": "dist",
-      "ignore": [
-        "firebase.json",
-        "**/.*",
-        "**/node_modules/**"
-      ],
-      "headers": [
-        {
-          "source": "**",
-          "headers": [
-            {
-              "key": "X-Content-Type-Options",
-              "value": "nosniff"
-            },
-            {
-              "key": "X-Frame-Options",
-              "value": "DENY"
-            },
-            {
-              "key": "Referrer-Policy",
-              "value": "strict-origin-when-cross-origin"
-            },
-            {
-              "key": "Permissions-Policy",
-              "value": "camera=(), microphone=(), geolocation=()"
-            },
-            {
-              "key": "Content-Security-Policy",
-              "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://firestore.googleapis.com wss://*.firebaseio.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self';"
-            }
-          ]
-        },
-        {
-          "source": "/sw.js",
-          "headers": [
-            {
-              "key": "Cache-Control",
-              "value": "no-cache, no-store, must-revalidate"
-            }
-          ]
-        },
-        {
-          "source": "/version.json",
-          "headers": [
-            {
-              "key": "Cache-Control",
-              "value": "no-cache, no-store, must-revalidate"
-            }
-          ]
-        },
-        {
-          "source": "/@(index.html|manifest.json)",
-          "headers": [
-            {
-              "key": "Cache-Control",
-              "value": "no-cache, must-revalidate"
-            }
-          ]
-        },
-        {
-          "source": "**/*.@(js|css|woff2|png|jpg|jpeg|webp|svg|ico)",
-          "headers": [
-            {
-              "key": "Cache-Control",
-              "value": "public, max-age=31536000, immutable"
-            }
-          ]
-        }
-      ],
-      "rewrites": [
-        {
-          "source": "**",
-          "destination": "/index.html"
-        }
-      ]
+};
+
+const detectedLevelNumbers = Object.keys(LEVEL_LOADERS).map(Number);
+export const MAX_REGISTERED_LEVEL =
+  detectedLevelNumbers.length > 0 ? Math.max(...detectedLevelNumbers, 1) : 1;
+
+const inFlightLevelLoads = new Map();
+
+/**
+ * Асинхронно загружает модуль уровня N (и при необходимости предыдущие для словаря)
+ * и сохраняет его в LEVELS_REGISTRY.
+ */
+export async function ensureLevelLoaded(level = 1, { preloadDictionaryHistory = false } = {}) {
+  const numericLevel = Math.max(1, Number(level) || 1);
+  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
+
+  const levelsToLoad = [];
+  if (preloadDictionaryHistory) {
+    for (let l = 1; l <= clampedLevel; l++) {
+      levelsToLoad.push(l);
     }
-  ]
+  } else {
+    levelsToLoad.push(clampedLevel);
+  }
+
+  await Promise.all(
+    levelsToLoad.map(async (lvl) => {
+      if (LEVELS_REGISTRY[lvl]) return LEVELS_REGISTRY[lvl];
+      const loader = LEVEL_LOADERS[lvl];
+      if (!loader) return null;
+
+      if (inFlightLevelLoads.has(lvl)) {
+        return inFlightLevelLoads.get(lvl);
+      }
+
+      const promise = loader()
+        .then((mod) => {
+          const normalized = normalizeLevelData(lvl, mod);
+          LEVELS_REGISTRY[lvl] = normalized;
+          return normalized;
+        })
+        .catch((err) => {
+          console.error(`Ошибка загрузки уровня ${lvl}:`, err);
+          return null;
+        })
+        .finally(() => {
+          inFlightLevelLoads.delete(lvl);
+        });
+
+      inFlightLevelLoads.set(lvl, promise);
+      return promise;
+    })
+  );
+
+  return getLevelConfig(clampedLevel);
 }
-=== FILE: .firebaserc ===
-{
-  "projects": {
-    "default": "rkai-eng",
-    "staging": "rkai-eng",
-    "prod": "eng80-319d2"
-  },
-  "targets": {
-    "rkai-eng": {
-      "hosting": {
-        "eng-site": [
-          "rkai-eng"
-        ]
-      }
-    },
-    "eng80-319d2": {
-      "hosting": {
-        "eng-site": [
-          "eng80-319d2"
-        ]
+
+/**
+ * Предзагружает все зарегистрированные уровни в фоне (например, для полного словаря).
+ */
+export async function ensureAllLevelsLoaded() {
+  return ensureLevelLoaded(MAX_REGISTERED_LEVEL, { preloadDictionaryHistory: true });
+}
+
+export function getLevelConfig(level = 1) {
+  const numericLevel = Math.max(1, Number(level) || 1);
+  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
+
+  if (LEVELS_REGISTRY[clampedLevel]) {
+    return LEVELS_REGISTRY[clampedLevel];
+  }
+
+  // Если запрошенный уровень ещё догружается по сети — возвращаем ближайший доступный
+  for (let fallback = clampedLevel - 1; fallback >= 1; fallback--) {
+    if (LEVELS_REGISTRY[fallback]) {
+      return LEVELS_REGISTRY[fallback];
+    }
+  }
+
+  return LEVELS_REGISTRY[1];
+}
+
+export function getTasksForLevel(level = 1) {
+  return getLevelConfig(level).tasks;
+}
+
+export function getKeyboardRowsForLevel(level = 1) {
+  return getLevelConfig(level).keyboardRows;
+}
+
+function getWordKey(wordItem) {
+  const en = String(wordItem?.en || '').trim().toLowerCase();
+  const ru = String(wordItem?.ru || '').trim().toLowerCase();
+  return `${en}::${ru}`;
+}
+
+/**
+ * Возвращает словарь для указанного уровня:
+ * - newWords: собственный словарь текущего уровня
+ * - previousWords: уникальные слова из предыдущих уровней, отсутствующие в текущем словаре
+ */
+export function getDictionaryForLevel(level = 1) {
+  const numericLevel = Math.max(1, Number(level) || 1);
+  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
+
+  const rawNewWords = getLevelConfig(clampedLevel)?.words || [];
+  const seenKeys = new Set();
+  const newWords = [];
+
+  for (const item of rawNewWords) {
+    const key = getWordKey(item);
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      newWords.push(item);
+    }
+  }
+
+  const previousWords = [];
+  for (let lvl = clampedLevel - 1; lvl >= 1; lvl--) {
+    const prevList = LEVELS_REGISTRY[lvl]?.words || [];
+    for (const item of prevList) {
+      const key = getWordKey(item);
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        previousWords.push(item);
       }
     }
   }
+
+  return {
+    level: clampedLevel,
+    newWords,
+    previousWords
+  };
+}
+=== FILE: src/components/admin.js ===
+// src/components/admin.js
+import { collection, getDocs, doc, getDoc, updateDoc, deleteDoc, query, orderBy } from "firebase/firestore";
+import { db, auth } from "../firebase.js";
+import { gameConfig, saveGameSettings } from "../config/gameConfig.js";
+import { getWrongPhrases, saveWrongPhrases, initialWrongPhrases } from "../data/wrongPhrases.js";
+import { resetUserStatsAndCounters } from "../utils/statsTracker.js";
+import {
+  computeAdminAnalytics,
+  renderAnalyticsChart,
+  formatUserMetricsSummary
+} from "../utils/adminStats.js";
+import {
+  getLocalAppliedVersion,
+  triggerForceAppUpdateForAllUsers,
+  performHardPwaRefresh
+} from "../utils/appUpdate.js";
+import { escapeHtml, escapeAttr, sanitizePlainText } from "../utils/security.js";
+import { registerOverlayOpen, closeOverlayByUi, isOverlayOpen } from "../utils/overlayStack.js";
+
+const ADMIN_MODAL_ID = 'admin-modal';
+const ADMIN_OVERLAY_KEY = 'admin-modal';
+const ADMIN_PROFILE_OVERLAY_KEY = 'admin-user-profile';
+
+let allUsers = [];
+let currentActiveTab = 'users';
+let currentOnCloseCallback = null;
+let activeProfileUid = null;
+
+function ensureAdminModalElement() {
+  let adminModal = document.getElementById(ADMIN_MODAL_ID);
+  if (!adminModal) {
+    adminModal = document.createElement('div');
+    adminModal.id = ADMIN_MODAL_ID;
+    adminModal.style.cssText = [
+      'display: none',
+      'position: fixed',
+      'top: 0',
+      'left: 0',
+      'width: 100%',
+      'height: 100%',
+      'background: #f8fafc',
+      'color: #1e293b',
+      'padding: 15px',
+      'box-sizing: border-box',
+      'overflow-y: auto',
+      'text-align: left',
+      'z-index: 2000',
+      'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+    ].join('; ');
+    document.body.appendChild(adminModal);
+  }
+  return adminModal;
+}
+
+function hideAdminModalDom() {
+  activeProfileUid = null;
+  const modal = document.getElementById(ADMIN_MODAL_ID);
+  if (modal) {
+    modal.style.display = 'none';
+    modal.scrollTop = 0;
+  }
+  const onClose = currentOnCloseCallback;
+  currentOnCloseCallback = null;
+  if (typeof onClose === 'function') {
+    onClose();
+  }
+}
+
+function handleProfileBackToList() {
+  if (!activeProfileUid && !isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY)) return;
+  activeProfileUid = null;
+  renderAdminMainView();
+}
+
+export function isAdminModalOpen() {
+  const modal = document.getElementById(ADMIN_MODAL_ID);
+  const visible = Boolean(modal && modal.style.display !== 'none' && modal.style.display !== '');
+  return visible || isOverlayOpen(ADMIN_OVERLAY_KEY) || isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY);
+}
+
+export function closeAdminModal() {
+  const hasProfileStep = isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY);
+  const hasAdminStep = isOverlayOpen(ADMIN_OVERLAY_KEY);
+
+  if (!hasProfileStep && !hasAdminStep) {
+    hideAdminModalDom();
+    return;
+  }
+
+  activeProfileUid = null;
+
+  // Если открыт вложенный экран профиля, убираем оба шага и делаем один history.back()
+  // (pendingHistoryBackCount в overlayStack поглотит popstate без повторного вызова onClose)
+  if (hasProfileStep && hasAdminStep) {
+    closeOverlayByUi(ADMIN_PROFILE_OVERLAY_KEY, null);
+    closeOverlayByUi(ADMIN_OVERLAY_KEY, hideAdminModalDom);
+    return;
+  }
+
+  if (hasProfileStep) {
+    closeOverlayByUi(ADMIN_PROFILE_OVERLAY_KEY, hideAdminModalDom);
+    return;
+  }
+
+  closeOverlayByUi(ADMIN_OVERLAY_KEY, hideAdminModalDom);
+}
+
+export function closeUserProfileToList() {
+  activeProfileUid = null;
+  if (isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY)) {
+    closeOverlayByUi(ADMIN_PROFILE_OVERLAY_KEY, renderAdminMainView);
+  } else {
+    renderAdminMainView();
+  }
+}
+
+export async function openAdminPanel({ onClose } = {}) {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    alert("Доступ запрещен. Требуется авторизация.");
+    return;
+  }
+
+  try {
+    const userDocRef = doc(db, "users", currentUser.uid);
+    const docSnap = await getDoc(userDocRef);
+    if (!docSnap.exists() || !docSnap.data().isAdmin) {
+      alert("У вас нет прав администратора для доступа к этой панели.");
+      return;
+    }
+  } catch (err) {
+    console.error("Ошибка проверки прав администратора:", err);
+    alert("Ошибка проверки прав доступа.");
+    return;
+  }
+
+  if (typeof onClose === 'function') {
+    currentOnCloseCallback = onClose;
+  }
+
+  activeProfileUid = null;
+  const adminModal = ensureAdminModalElement();
+  const wasAlreadyOpen = isOverlayOpen(ADMIN_OVERLAY_KEY);
+  adminModal.style.display = 'block';
+
+  if (!wasAlreadyOpen) {
+    registerOverlayOpen(ADMIN_OVERLAY_KEY, hideAdminModalDom);
+  }
+
+  renderAdminMainView();
+}
+
+function renderAdminMainView() {
+  activeProfileUid = null;
+  const modal = ensureAdminModalElement();
+  modal.style.display = 'block';
+
+  modal.innerHTML = `
+    <div style="max-width: 480px; margin: 0 auto; background: #ffffff; min-height: 100%; padding: 10px;">
+      
+      <div style="display: flex; justify-content: flex-end; align-items: center; padding: 10px 0 15px 0;">
+        <button type="button" id="admin-exit-red-btn" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
+      </div>
+
+      <div style="margin-bottom: 20px;">
+        <h1 style="font-size: 26px; font-weight: 700; margin: 0; color: #0f172a;">Админ-панель</h1>
+      </div>
+
+      <div style="display: flex; gap: 6px; margin-bottom: 20px; flex-wrap: wrap;">
+        <button type="button" class="admin-tab-btn" data-tab="users" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'users' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'users' ? '#ffffff' : '#475569'};">Пользователи</button>
+        <button type="button" class="admin-tab-btn" data-tab="phrases" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'phrases' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'phrases' ? '#ffffff' : '#475569'};">Фразы</button>
+        <button type="button" class="admin-tab-btn" data-tab="analytics" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'analytics' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'analytics' ? '#ffffff' : '#475569'};">Аналитика</button>
+        <button type="button" class="admin-tab-btn" data-tab="settings" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'settings' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'settings' ? '#ffffff' : '#475569'};">Настройки</button>
+      </div>
+
+      <div id="admin-tab-content"></div>
+
+    </div>
+  `;
+
+  const exitBtn = modal.querySelector('#admin-exit-red-btn');
+  if (exitBtn) {
+    exitBtn.onclick = closeAdminModal;
+  }
+
+  modal.querySelectorAll('.admin-tab-btn').forEach(btn => {
+    btn.onclick = (e) => {
+      currentActiveTab = e.currentTarget.getAttribute('data-tab');
+      renderAdminMainView();
+    };
+  });
+
+  if (currentActiveTab === 'users') {
+    renderUsersTab();
+  } else if (currentActiveTab === 'phrases') {
+    renderPhrasesTab();
+  } else if (currentActiveTab === 'analytics') {
+    renderAnalyticsTab();
+  } else {
+    renderSettingsTab();
+  }
+}
+
+function renderPhrasesTab() {
+  const contentContainer = document.getElementById('admin-tab-content');
+  if (!contentContainer) return;
+
+  const phrases = getWrongPhrases();
+
+  let html = `
+    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 15px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+        <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin: 0;">Управление фразами</h3>
+        <button type="button" id="reset-phrases-default" style="background: #f59e0b; color: #fff; border: none; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;">Сбросить по умолч.</button>
+      </div>
+      <p style="font-size: 13px; color: #64748b; margin-bottom: 15px;">Здесь вы можете добавлять или удалять фразы для каждого уровня ошибок.</p>
+  `;
+
+  for (let lvl = 1; lvl <= 5; lvl++) {
+    const list = phrases[lvl] || [];
+    html += `
+      <div style="margin-bottom: 20px; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px;">
+        <h4 style="font-size: 15px; font-weight: 700; color: #1e293b; margin: 0 0 10px 0;">Уровень ${lvl} (${list.length} выраж.)</h4>
+        
+        <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;" id="phrase-list-lvl-${lvl}">
+    `;
+
+    list.forEach((phrase, index) => {
+      html += `
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <input type="text" data-level="${lvl}" data-index="${index}" class="phrase-input-item" value="${escapeAttr(phrase)}" style="flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 14px;" />
+          <button type="button" data-level="${lvl}" data-index="${index}" class="delete-phrase-btn" style="background: #ef4444; color: #fff; border: none; padding: 8px 12px; border-radius: 8px; font-size: 13px; cursor: pointer;">✕</button>
+        </div>
+      `;
+    });
+
+    html += `
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <input type="text" id="new-phrase-lvl-${lvl}" placeholder="Новое выражение..." style="flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #38bdf8; font-size: 14px;" />
+          <button type="button" data-level="${lvl}" class="add-phrase-btn" style="background: #22c55e; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;">Добавить</button>
+        </div>
+      </div>
+    `;
+  }
+
+  html += `</div>`;
+  contentContainer.innerHTML = html;
+
+  contentContainer.querySelectorAll('.delete-phrase-btn').forEach(btn => {
+    btn.onclick = () => {
+      const lvl = btn.getAttribute('data-level');
+      const idx = parseInt(btn.getAttribute('data-index'), 10);
+      if (!Array.isArray(phrases[lvl]) || idx < 0 || idx >= phrases[lvl].length) return;
+      phrases[lvl].splice(idx, 1);
+      saveWrongPhrases(phrases);
+      renderPhrasesTab();
+    };
+  });
+
+  contentContainer.querySelectorAll('.add-phrase-btn').forEach(btn => {
+    btn.onclick = () => {
+      const lvl = btn.getAttribute('data-level');
+      const input = document.getElementById(`new-phrase-lvl-${lvl}`);
+      const val = sanitizePlainText(input.value, 200).trim();
+      if (val) {
+        if (!Array.isArray(phrases[lvl])) phrases[lvl] = [];
+        phrases[lvl].push(val);
+        saveWrongPhrases(phrases);
+        renderPhrasesTab();
+      }
+    };
+  });
+
+  contentContainer.querySelectorAll('.phrase-input-item').forEach(input => {
+    input.onchange = () => {
+      const lvl = input.getAttribute('data-level');
+      const idx = parseInt(input.getAttribute('data-index'), 10);
+      const val = sanitizePlainText(input.value, 200).trim();
+      if (val && Array.isArray(phrases[lvl]) && idx >= 0 && idx < phrases[lvl].length) {
+        phrases[lvl][idx] = val;
+        saveWrongPhrases(phrases);
+      }
+    };
+  });
+
+  const resetBtn = contentContainer.querySelector('#reset-phrases-default');
+  if (resetBtn) {
+    resetBtn.onclick = () => {
+      if (confirm("Сбросить все фразы к стандартным значениям?")) {
+        saveWrongPhrases(initialWrongPhrases);
+        renderPhrasesTab();
+      }
+    };
+  }
+}
+
+async function renderSettingsTab() {
+  const contentContainer = document.getElementById('admin-tab-content');
+  if (!contentContainer) return;
+
+  const activeVer = getLocalAppliedVersion();
+
+  contentContainer.innerHTML = `
+    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px; margin-bottom: 16px;">
+      <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 8px;">Обновление PWA на устройствах</h3>
+      <p style="font-size: 13px; color: #475569; margin: 0 0 12px 0; line-height: 1.45;">
+        Текущая версия сборки на этом устройстве: <b>v${escapeHtml(activeVer)}</b>.<br>
+        Нажмите кнопку после публикации нового релиза, чтобы сбросить кэши и принудительно обновить файлы у пользователей.
+      </p>
+      <button type="button" id="force-update-all-btn" style="width: 100%; background: #0284c7; color: #ffffff; border: none; padding: 13px; border-radius: 25px; font-size: 15px; font-weight: 700; cursor: pointer;">
+        🔄 Обновить приложение у всех пользователей
+      </button>
+    </div>
+
+    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px;">
+      <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 10px;">Игровые настройки</h3>
+      
+      <div style="margin-bottom: 15px;">
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Шаг ответов для смены уровня стиля:</label>
+        <input type="number" id="setting-style-step-input" value="${escapeAttr(gameConfig.stepPerStyleLevel)}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+      </div>
+
+      <div style="margin-bottom: 15px;">
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Шаг ответов для появления элементов интерфейса:</label>
+        <input type="number" id="setting-element-step-input" value="${escapeAttr(gameConfig.stepPerElementLevel)}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+      </div>
+
+      <div style="margin-bottom: 15px;">
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Количество вопросов в тесте:</label>
+        <input type="number" id="setting-test-q-count" value="${escapeAttr(gameConfig.testQuestionCount)}" min="1" max="200" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+      </div>
+
+      <div style="margin-bottom: 15px;">
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Время теста (в секундах):</label>
+        <input type="number" id="setting-test-time" value="${escapeAttr(gameConfig.testTimeSeconds)}" min="10" max="3600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+      </div>
+
+      <div style="margin-bottom: 20px;">
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Порог отсечения пауз для готовности (в секундах):</label>
+        <input type="number" id="setting-pause-threshold-sec" value="${escapeAttr(gameConfig.readinessPauseThresholdSeconds)}" min="5" max="600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+      </div>
+
+      <button type="button" id="save-settings-btn" style="width: 100%; background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">Сохранить настройки</button>
+    </div>
+  `;
+
+  const forceUpdateBtn = contentContainer.querySelector('#force-update-all-btn');
+  if (forceUpdateBtn) {
+    forceUpdateBtn.onclick = async () => {
+      if (!confirm("Выпустить новое принудительное обновление для всех пользователей и очистить кэш?")) {
+        return;
+      }
+      try {
+        const nextVersion = await triggerForceAppUpdateForAllUsers();
+        alert(`Выпущена версия v${nextVersion}. Сейчас устройство обновит кэш и перезагрузится.`);
+        await performHardPwaRefresh(nextVersion);
+      } catch (err) {
+        alert("Ошибка запуска обновления: " + (err?.message || err));
+      }
+    };
+  }
+
+  const saveSettingsBtn = contentContainer.querySelector('#save-settings-btn');
+  if (saveSettingsBtn) {
+    saveSettingsBtn.onclick = async () => {
+      const styleVal = parseInt(document.getElementById('setting-style-step-input').value, 10);
+      const elementVal = parseInt(document.getElementById('setting-element-step-input').value, 10);
+      const testQCountVal = parseInt(document.getElementById('setting-test-q-count').value, 10);
+      const testTimeVal = parseInt(document.getElementById('setting-test-time').value, 10);
+      const pauseThresholdVal = parseInt(document.getElementById('setting-pause-threshold-sec').value, 10);
+
+      if (
+        isNaN(styleVal) || styleVal < 1 ||
+        isNaN(elementVal) || elementVal < 1 ||
+        isNaN(testQCountVal) || testQCountVal < 1 ||
+        isNaN(testTimeVal) || testTimeVal < 10 ||
+        isNaN(pauseThresholdVal) || pauseThresholdVal < 5
+      ) {
+        alert("Введите корректные числовые значения (порог паузы — от 5 сек).");
+        return;
+      }
+
+      try {
+        await saveGameSettings({
+          stepPerStyleLevel: styleVal,
+          stepPerElementLevel: elementVal,
+          testQuestionCount: testQCountVal,
+          testTimeSeconds: testTimeVal,
+          readinessPauseThresholdSeconds: pauseThresholdVal
+        });
+
+        alert("Настройки успешно сохранены!");
+      } catch (err) {
+        alert("Ошибка сохранения: " + (err?.message || err));
+      }
+    };
+  }
+}
+
+async function renderUsersTab() {
+  const contentContainer = document.getElementById('admin-tab-content');
+  if (!contentContainer) return;
+
+  contentContainer.innerHTML = `
+    <div style="margin-bottom: 20px;">
+      <input type="text" id="admin-user-search" placeholder="Поиск по Email или UID..." style="width: 100%; padding: 14px 18px; border-radius: 12px; border: 2px solid #0f172a; font-size: 15px; box-sizing: border-box; outline: none;" />
+    </div>
+    <div id="admin-users-container">
+      <p style="text-align: center; color: #64748b;">Загрузка списка пользователей...</p>
+    </div>
+  `;
+
+  const searchInput = contentContainer.querySelector('#admin-user-search');
+  if (searchInput) {
+    searchInput.addEventListener('input', (e) => {
+      filterAndRenderUsers(e.target.value);
+    });
+  }
+
+  try {
+    const usersQuery = query(collection(db, "users"), orderBy("lastLogin", "desc"));
+    const querySnapshot = await getDocs(usersQuery);
+
+    allUsers = [];
+    querySnapshot.forEach((docSnap) => {
+      allUsers.push({ id: docSnap.id, ...docSnap.data() });
+    });
+
+    filterAndRenderUsers('');
+  } catch (error) {
+    console.error("Ошибка при загрузке пользователей:", error);
+    const container = document.getElementById('admin-users-container');
+    if (container) {
+      container.innerHTML = `<p style="color: #ef4444; text-align: center;">Ошибка загрузки: ${escapeHtml(error?.message || error)}</p>`;
+    }
+  }
+}
+
+function filterAndRenderUsers(searchTerm) {
+  const container = document.getElementById('admin-users-container');
+  if (!container) return;
+
+  const term = String(searchTerm || '').toLowerCase().trim();
+  const filtered = allUsers.filter(u =>
+    (u.email && String(u.email).toLowerCase().includes(term)) ||
+    (u.uid && String(u.uid).toLowerCase().includes(term))
+  );
+
+  let html = `<h3 style="font-size: 18px; font-weight: 700; color: #1e293b; margin-bottom: 12px;">Список пользователей (${filtered.length})</h3>`;
+
+  if (filtered.length === 0) {
+    html += `<p style="color: #94a3b8; text-align: center; margin-top: 20px;">Пользователи не найдены.</p>`;
+    container.innerHTML = html;
+    return;
+  }
+
+  html += `<div style="display: flex; flex-direction: column; gap: 10px;">`;
+
+  filtered.forEach((user) => {
+    const m = formatUserMetricsSummary(user);
+    const statusText = user.isAdmin ? 'Администратор' : 'Активен';
+    const uidVal = String(user.uid || user.id || '');
+
+    html += `
+      <div class="user-card-item" data-uid="${escapeAttr(uidVal)}" style="border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; background: #ffffff; cursor: pointer; transition: all 0.2s ease;">
+        <div style="font-weight: 700; font-size: 16px; color: #0f172a; word-break: break-all;">${escapeHtml(user.email || 'Без email')}</div>
+        <div style="font-size: 12px; color: #94a3b8; margin: 4px 0;">UID: ${escapeHtml(uidVal)}</div>
+        <div style="font-size: 13px; color: #0284c7; font-weight: 600; margin: 4px 0;">
+          Ур. ${escapeHtml(m.level)} · Верно: ${escapeHtml(m.correct)} (${escapeHtml(m.accuracyPercent)}%) · Время: ${escapeHtml(m.timeFormatted)}
+        </div>
+        <div style="font-size: 12px; color: #64748b;">Активность: ${escapeHtml(m.lastActiveFormatted)} | ${escapeHtml(statusText)}</div>
+      </div>
+    `;
+  });
+
+  html += `</div>`;
+  container.innerHTML = html;
+
+  container.querySelectorAll('.user-card-item').forEach(card => {
+    card.addEventListener('click', () => {
+      const uid = card.getAttribute('data-uid');
+      if (uid) openUserProfileView(uid);
+    });
+  });
+}
+
+async function openUserProfileView(uid, { isRefresh = false } = {}) {
+  const modal = ensureAdminModalElement();
+  activeProfileUid = uid;
+  modal.scrollTop = 0;
+
+  // Регистрируем профиль как отдельный вложенный шаг только при новом входе в профиль
+  if (!isRefresh && isOverlayOpen(ADMIN_OVERLAY_KEY)) {
+    registerOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY, handleProfileBackToList);
+  }
+
+  modal.innerHTML = `
+    <div style="max-width: 480px; margin: 0 auto; background: #ffffff; min-height: 100%; padding: 10px;">
+      
+      <div style="display: flex; justify-content: flex-end; align-items: center; padding: 10px 0 15px 0;">
+        <button type="button" id="admin-exit-red-btn-2" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
+      </div>
+
+      <div style="margin: 10px 0 20px 0;">
+        <button type="button" id="back-to-users-list" style="background: #22c55e; color: #ffffff; border: none; padding: 12px 24px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">← Назад к списку</button>
+      </div>
+
+      <div style="margin-bottom: 20px;">
+        <h2 style="font-size: 20px; font-weight: 700; margin: 0 0 5px 0; color: #0f172a;">Профиль:</h2>
+        <div style="font-size: 15px; color: #334155; word-break: break-all; font-weight: 600;">${escapeHtml(uid)}</div>
+      </div>
+
+      <div id="user-details-card" style="background: #f8fafc; border-radius: 16px; border: 1px solid #f1f5f9; padding: 18px; margin-bottom: 20px;">
+        <p style="text-align: center; color: #64748b;">Загрузка профиля...</p>
+      </div>
+
+      <div style="margin-top: 20px;">
+        <h4 style="font-size: 14px; color: #64748b; margin-bottom: 8px;">Данные Firestore (JSON):</h4>
+        <pre id="json-debug-view" style="background: #f1f5f9; padding: 14px; border-radius: 12px; font-size: 12px; color: #334155; overflow-x: auto; white-space: pre-wrap; font-family: monospace;"></pre>
+      </div>
+
+    </div>
+  `;
+
+  const exitBtn2 = modal.querySelector('#admin-exit-red-btn-2');
+  if (exitBtn2) {
+    exitBtn2.onclick = closeAdminModal;
+  }
+
+  const backBtn = modal.querySelector('#back-to-users-list');
+  if (backBtn) {
+    backBtn.onclick = closeUserProfileToList;
+  }
+
+  try {
+    const userDocRef = doc(db, "users", uid);
+    const docSnap = await getDoc(userDocRef);
+
+    if (activeProfileUid !== uid) return;
+
+    if (!docSnap.exists()) {
+      document.getElementById('user-details-card').innerHTML = `<p style="color: #ef4444;">Пользователь не найден.</p>`;
+      return;
+    }
+
+    const userData = docSnap.data();
+    const isAdmin = !!userData.isAdmin;
+    const m = formatUserMetricsSummary(userData);
+
+    const catErrorsHtml = m.categoryErrors.length > 0
+      ? m.categoryErrors.map(c => `<span style="display: inline-block; background: #fee2e2; color: #991b1b; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 600;">${escapeHtml(c.label)}: ${escapeHtml(c.count)}</span>`).join(' ')
+      : `<span style="font-size: 12px; color: #64748b;">Нет зафиксированных ошибок по категориям</span>`;
+
+    document.getElementById('user-details-card').innerHTML = `
+      <div style="font-size: 16px; font-weight: 600; color: #1e293b; margin-bottom: 12px;">
+        Статус: <span style="color: ${isAdmin ? '#16a34a' : '#475569'};">${isAdmin ? 'Администратор' : 'Обычный пользователь'}</span>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; font-size: 13px; color: #334155;">
+        <div><b>Уровень:</b> ${escapeHtml(m.level)}</div>
+        <div><b>Точность:</b> ${escapeHtml(m.accuracyPercent)}%</div>
+        <div><b>Верно:</b> ${escapeHtml(m.correct)}</div>
+        <div><b>Ошибок:</b> ${escapeHtml(m.incorrect)}</div>
+        <div><b>Время:</b> ${escapeHtml(m.timeFormatted)}</div>
+        <div><b>Регистрация:</b> ${escapeHtml(m.regDateFormatted)}</div>
+      </div>
+
+      <div style="margin-bottom: 16px; padding-top: 10px; border-top: 1px solid #e2e8f0;">
+        <div style="font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 6px;">Ошибки по типам заданий:</div>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">${catErrorsHtml}</div>
+        <div style="font-size: 12px; color: #64748b;">Направления ошибок: Рус→Англ (${escapeHtml(m.ruEnErrors)}), Англ→Рус (${escapeHtml(m.enRuErrors)})</div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 12px;">
+        <button type="button" id="toggle-admin-role-btn" style="background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
+          ${isAdmin ? 'Снять права админа' : 'Назначить админом'}
+        </button>
+
+        <button type="button" id="reset-user-counter-btn" style="background: #f59e0b; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
+          Обнулить счётчик заданий
+        </button>
+
+        <button type="button" id="delete-user-data-btn" style="background: #ffffff; color: #ef4444; border: 2px solid #fca5a5; padding: 12px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;">
+          🗑 Удалить данные
+        </button>
+      </div>
+    `;
+
+    document.getElementById('json-debug-view').textContent = JSON.stringify({ id: uid, ...userData }, null, 2);
+
+    document.getElementById('toggle-admin-role-btn').onclick = async () => {
+      try {
+        await updateDoc(userDocRef, { isAdmin: !isAdmin });
+        alert(isAdmin ? "Права администратора сняты." : "Пользователь назначен администратором!");
+        openUserProfileView(uid, { isRefresh: true });
+      } catch (err) {
+        alert("Ошибка изменения роли: " + (err?.message || err));
+      }
+    };
+
+    document.getElementById('reset-user-counter-btn').onclick = async () => {
+      if (confirm("Вы действительно хотите обнулить счётчик пройденных заданий и сбросить уровень?")) {
+        try {
+          await updateDoc(userDocRef, {
+            totalCorrect: 0,
+            totalIncorrect: 0,
+            currentLessonLevel: 1,
+            totalTimeSpent: 0,
+            errorStats: {}
+          });
+          await resetUserStatsAndCounters(uid);
+          alert("Прогресс и статистика сброшены!");
+          openUserProfileView(uid, { isRefresh: true });
+        } catch (err) {
+          alert("Ошибка обнуления: " + (err?.message || err));
+        }
+      }
+    };
+
+    document.getElementById('delete-user-data-btn').onclick = async () => {
+      if (confirm("Вы уверены, что хотите полностью удалить этого пользователя из базы?")) {
+        try {
+          await resetUserStatsAndCounters(uid);
+          await deleteDoc(userDocRef);
+          alert("Пользователь успешно удален.");
+          closeUserProfileToList();
+        } catch (err) {
+          alert("Ошибка удаления: " + (err?.message || err));
+        }
+      }
+    };
+
+  } catch (error) {
+    console.error("Ошибка загрузки профиля:", error);
+  }
+}
+
+async function renderAnalyticsTab() {
+  const contentContainer = document.getElementById('admin-tab-content');
+  if (!contentContainer) return;
+
+  contentContainer.innerHTML = `
+    <p style="text-align: center; color: #64748b; padding: 20px 0;">Расчёт аналитики...</p>
+  `;
+
+  try {
+    const usersSnap = await getDocs(collection(db, "users"));
+    const usersList = [];
+    usersSnap.forEach((docSnap) => {
+      usersList.push({ id: docSnap.id, ...docSnap.data() });
+    });
+
+    const summary = computeAdminAnalytics(usersList, 12);
+
+    const levelsHtml = summary.levelsDistribution.length > 0
+      ? summary.levelsDistribution.map(item => `
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; font-size: 14px;">
+            <span style="font-weight: 600; color: #1e293b;">Уровень ${escapeHtml(item.level)}</span>
+            <span style="font-weight: 700; color: #0284c7;">${escapeHtml(item.count)} чел.</span>
+          </div>
+        `).join('')
+      : `<div style="font-size: 13px; color: #94a3b8;">Нет данных по уровням</div>`;
+
+    const errorCatsHtml = summary.topErrorCategories.length > 0
+      ? summary.topErrorCategories.map(item => `
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 10px; font-size: 14px;">
+            <span style="font-weight: 600; color: #881337;">${escapeHtml(item.label)}</span>
+            <span style="font-weight: 700; color: #e11d48;">${escapeHtml(item.count)} ошибок</span>
+          </div>
+        `).join('')
+      : `<div style="font-size: 13px; color: #94a3b8;">Ошибок по категориям пока не зафиксировано</div>`;
+
+    contentContainer.innerHTML = `
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;">
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
+          <div style="font-size: 22px; font-weight: 800; color: #0f172a;">${escapeHtml(summary.totalUsers)}</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Всего пользователей</div>
+        </div>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
+          <div style="font-size: 22px; font-weight: 800; color: #16a34a;">${escapeHtml(summary.active7dCount)}</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Активных за 7 дней</div>
+        </div>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
+          <div style="font-size: 22px; font-weight: 800; color: #0284c7;">${escapeHtml(summary.accuracyPercent)}%</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Точность ответов</div>
+        </div>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
+          <div style="font-size: 20px; font-weight: 800; color: #0f172a;">${escapeHtml(summary.totalTimeFormatted)}</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Суммарное время</div>
+        </div>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 16px;">
+        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Динамика за 12 дней</div>
+        <div style="display: flex; gap: 16px; justify-content: center; margin-bottom: 12px; font-size: 12px; font-weight: 600;">
+          <div style="display: flex; align-items: center; gap: 6px; color: #334155;">
+            <span style="display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #22c55e;"></span> Активные (DAU)
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px; color: #334155;">
+            <span style="display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #38bdf8;"></span> Новые пользователи
+          </div>
+        </div>
+        <canvas id="analytics-chart" style="width: 100%; height: 210px; display: block;"></canvas>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 16px;">
+        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Распределение по уровням</div>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          ${levelsHtml}
+        </div>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px;">
+        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Ошибки по типам заданий</div>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          ${errorCatsHtml}
+        </div>
+      </div>
+    `;
+
+    const canvas = document.getElementById('analytics-chart');
+    renderAnalyticsChart(canvas, summary.series);
+  } catch (err) {
+    console.error("Ошибка загрузки аналитики:", err);
+    contentContainer.innerHTML = `<p style="color: #ef4444; text-align: center;">Ошибка загрузки аналитики: ${escapeHtml(err?.message || err)}</p>`;
+  }
+}
+=== FILE: src/main.js ===
+// src/main.js
+import './styles/evolution.css';
+import { auth, googleProvider, db } from './firebase.js';
+import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
+import { doc, getDoc, setDoc, updateDoc, onSnapshot, serverTimestamp, increment } from "firebase/firestore";
+import { getCyclicTask, resetTaskPools } from './data/tasks.js';
+import { getTasksForLevel, ensureLevelLoaded } from './levels/registry.js';
+import { getWrongPhrases } from './data/wrongPhrases.js';
+import { setupKeyboard } from './components/keyboard.js';
+import { setupModals } from './components/modals.js';
+import { openAdminPanel } from './components/admin.js';
+import { renderCategoryFilters, getCategoryButtonsForLevel } from './components/categoryFilters.js';
+import { renderTimerStatusBar } from './components/timerStatusBar.js';
+import { isIntroHidden, showProjectPresentation } from './components/onboarding.js';
+import { openSettingsModal } from './components/settingsModal.js';
+import { openPreviousTaskModal } from './components/previousTaskModal.js';
+import { promptLevelUpShare } from './components/levelUpShareModal.js';
+import { createReadinessTracker } from './utils/testReadiness.js';
+import {
+  loadReadinessAttempts,
+  saveReadinessAttempts,
+  clearReadinessAttemptsForLevel,
+  clearReadinessStorage
+} from './utils/readinessStorage.js';
+import {
+  recordCompletedTask,
+  hasCompletedTasksHistory,
+  clearCompletedTasksHistory
+} from './utils/previousTaskHistory.js';
+import {
+  recordDailyProgress,
+  recordAnswerAttempt,
+  flushPendingDailyStats,
+  getLocalCounters,
+  saveLocalCounters
+} from './utils/statsTracker.js';
+import {
+  speakEnglishWord,
+  speakErrorMessage,
+  stopErrorSpeech,
+  isEnglishPhraseSpeechEnabled
+} from './utils/speechFeedback.js';
+import { calculateStyleLevel, calculateElementLevel, gameConfig } from './config/gameConfig.js';
+import { applyStyleLevelToBody } from './utils/styleTheme.js';
+import { applyDynamicSplashScreen } from './utils/pwaBranding.js';
+import {
+  initViewportAdaptation,
+  syncViewportMetrics,
+  applyCustomKeyboardInputGuards,
+  setCustomInputValueWithCaret,
+  resolveCaretIndexFromPoint,
+  ensureCaretVisibleInInput
+} from './utils/platformCompat.js';
+import { attachCaretDragHandle } from './utils/caretHandle.js';
+import {
+  checkAndApplyRemoteVersion,
+  startRemoteVersionWatcher,
+  onUpdateAvailable,
+  applyPendingAppUpdate
+} from './utils/appUpdate.js';
+import {
+  shareProjectContent,
+  buildProjectShareText,
+  buildLevelUpShareText,
+  SHARE_APP_URL
+} from './utils/share.js';
+import { buildGuestResetState } from './utils/sessionReset.js';
+import {
+  loadSavedCategoriesForLevel,
+  saveCategoriesForLevel,
+  normalizeCategoriesForLevel
+} from './utils/categoryPreferences.js';
+import {
+  normalizeTranslationInput,
+  evaluateTranslationAnswer
+} from './utils/answerChecker.js';
+import {
+  isNetworkOnline,
+  subscribeNetworkStatus
+} from './utils/networkStatus.js';
+import { escapeHtml, escapeAttr, toSafeNonNegativeInt } from './utils/security.js';
+
+document.addEventListener('DOMContentLoaded', () => {
+  const app = document.querySelector('#app');
+  initViewportAdaptation();
+  applyDynamicSplashScreen().catch(() => {});
+
+  const readinessTracker = createReadinessTracker({
+    windowSize: gameConfig.readinessWindowSize,
+    passThresholdRatio: gameConfig.testPassThreshold,
+    pauseThresholdMs: gameConfig.readinessPauseThresholdSeconds * 1000,
+    initialAttempts: loadReadinessAttempts(null, 1)
+  });
+
+  function syncReadinessForContext(user = currentUser, level = currentLevel) {
+    readinessTracker.setPauseThresholdMs(
+      (gameConfig.readinessPauseThresholdSeconds || 25) * 1000
+    );
+    const savedAttempts = loadReadinessAttempts(user, level);
+    readinessTracker.loadAttempts(savedAttempts);
+    saveReadinessAttempts(user, level, readinessTracker.getAttempts());
+  }
+
+  function persistCurrentReadiness(user = currentUser, level = currentLevel) {
+    return saveReadinessAttempts(user, level, readinessTracker.getAttempts());
+  }
+
+  function resetReadinessForLevel(user = currentUser, level = currentLevel) {
+    readinessTracker.reset();
+    clearReadinessAttemptsForLevel(user, level);
+  }
+
+  function syncReadinessThresholdFromConfig() {
+    readinessTracker.setPauseThresholdMs(
+      (gameConfig.readinessPauseThresholdSeconds || 25) * 1000
+    );
+    persistCurrentReadiness();
+  }
+
+  let sessionCorrectAnswers = 0;
+  let sessionIncorrectAnswers = 0;
+
+  const initialCounters = getLocalCounters(null);
+  let totalCorrectAnswers = initialCounters.correct;
+  let totalIncorrectAnswers = initialCounters.incorrect;
+
+  let pendingCategoryErrors = {};
+  let pendingDirectionErrors = { ruEn: 0, enRu: 0 };
+  let unsyncedAnswersCount = 0;
+  const CLOUD_SYNC_BATCH_SIZE = 10;
+
+  let sessionIndex = 0;
+  let currentLevel = 1;
+  let activeCategories = loadSavedCategoriesForLevel(null, 1, ['statement']);
+  let consecutiveErrors = 0;
+  let currentTask = null;
+  let isEnglishToRussian = false;
+  let currentInput = "";
+  let lastFeedback = "";
+  let lastFeedbackColor = "";
+  let isAdvancingAfterSpeech = false;
+  let advanceTimeoutId = null;
+  let activeCaretHandle = null;
+
+  let secondsElapsed = 0;
+  let lastSyncedSeconds = 0;
+  let timerInterval = null;
+  let currentUser = null;
+  let isAdminUser = false;
+  let userUnsubscribe = null;
+  let deferredPrompt = null;
+  let hasShownStartupPresentation = false;
+  let availableUpdateVersion = null;
+  let isOnline = isNetworkOnline();
+
+  let isTestMode = false;
+  let testQuestionsAnswered = 0;
+  let testCorrectCount = 0;
+  let testSecondsLeft = gameConfig.testTimeSeconds;
+  let testTimerInterval = null;
+
+  let isSoundEnabled = localStorage.getItem('rkai_sound_enabled') !== 'false';
+  let isEnglishPhraseSpeechActive = isEnglishPhraseSpeechEnabled();
+
+  const MAX_INPUT_LENGTH = 35;
+
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = () => {
+      window.speechSynthesis.getVoices();
+    };
+  }
+
+  function destroyActiveCaretHandle() {
+    if (activeCaretHandle && typeof activeCaretHandle.destroy === 'function') {
+      activeCaretHandle.destroy();
+    }
+    activeCaretHandle = null;
+  }
+
+  function resetViewportPosition() {
+    syncViewportMetrics();
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    } catch (_) {
+      window.scrollTo(0, 0);
+    }
+    if (document.scrollingElement) {
+      document.scrollingElement.scrollTop = 0;
+      document.scrollingElement.scrollLeft = 0;
+    }
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    if (app) {
+      app.scrollTop = 0;
+      app.scrollLeft = 0;
+    }
+  }
+
+  function syncInputWithoutAutoCaret(inputEl, fallbackCaret = null) {
+    if (!inputEl || isEnglishToRussian || isAdvancingAfterSpeech) return;
+    applyCustomKeyboardInputGuards(inputEl);
+    const caretPos = typeof fallbackCaret === 'number'
+      ? Math.max(0, Math.min(fallbackCaret, inputEl.value.length))
+      : inputEl.value.length;
+
+    try {
+      inputEl.selectionStart = inputEl.selectionEnd = caretPos;
+    } catch (_) {}
+    ensureCaretVisibleInInput(inputEl, caretPos);
+    resetViewportPosition();
+  }
+
+  function clearPendingAdvance() {
+    if (advanceTimeoutId) {
+      clearTimeout(advanceTimeoutId);
+      advanceTimeoutId = null;
+    }
+    isAdvancingAfterSpeech = false;
+  }
+
+  function stopTestTimerIfRunning() {
+    if (testTimerInterval) {
+      clearInterval(testTimerInterval);
+      testTimerInterval = null;
+    }
+  }
+
+  function getAvailableCategoriesForLevel(lvl) {
+    return getCategoryButtonsForLevel(lvl).map((item) => item.id);
+  }
+
+  function applyCategoriesForLevel(lvl, user = currentUser, preferredCategories = null) {
+    const available = getAvailableCategoriesForLevel(lvl);
+    const resolved = Array.isArray(preferredCategories)
+      ? normalizeCategoriesForLevel(preferredCategories, available)
+      : loadSavedCategoriesForLevel(user, lvl, available);
+
+    activeCategories = saveCategoriesForLevel(user, lvl, resolved, available);
+    resetTaskPools();
+    return activeCategories;
+  }
+
+  function syncCategoriesWithLevel(lvl, user = currentUser) {
+    return applyCategoriesForLevel(lvl, user, null);
+  }
+
+  function resetAllLevelsAndCountersForLogout() {
+    clearPendingAdvance();
+    stopErrorSpeech();
+    stopTestTimerIfRunning();
+    clearCompletedTasksHistory();
+    readinessTracker.reset();
+    clearReadinessStorage(null);
+
+    const resetState = buildGuestResetState({
+      defaultTestSeconds: gameConfig.testTimeSeconds,
+      resetGuestStorage: true
+    });
+
+    currentUser = resetState.currentUser;
+    isAdminUser = resetState.isAdminUser;
+    currentLevel = resetState.currentLevel;
+    sessionCorrectAnswers = resetState.sessionCorrectAnswers;
+    sessionIncorrectAnswers = resetState.sessionIncorrectAnswers;
+    totalCorrectAnswers = resetState.totalCorrectAnswers;
+    totalIncorrectAnswers = resetState.totalIncorrectAnswers;
+    pendingCategoryErrors = {};
+    pendingDirectionErrors = { ruEn: 0, enRu: 0 };
+    unsyncedAnswersCount = 0;
+    sessionIndex = resetState.sessionIndex;
+    consecutiveErrors = resetState.consecutiveErrors;
+    currentInput = resetState.currentInput;
+    lastFeedback = resetState.lastFeedback;
+    lastFeedbackColor = resetState.lastFeedbackColor;
+    secondsElapsed = resetState.secondsElapsed;
+    lastSyncedSeconds = resetState.lastSyncedSeconds;
+    isTestMode = resetState.isTestMode;
+    testQuestionsAnswered = resetState.testQuestionsAnswered;
+    testCorrectCount = resetState.testCorrectCount;
+    testSecondsLeft = resetState.testSecondsLeft;
+    activeCategories = applyCategoriesForLevel(currentLevel, null, resetState.activeCategories);
+
+    syncReadinessForContext(null, currentLevel);
+    updateStyleLevel();
+    pickNewTask();
+  }
+
+  function handleToggleCategory(cat) {
+    if (isTestMode) return;
+    clearPendingAdvance();
+    stopErrorSpeech();
+    const available = getAvailableCategoriesForLevel(currentLevel);
+    if (!available.includes(cat)) return;
+
+    const currentValid = normalizeCategoriesForLevel(activeCategories, available);
+    let nextCategories;
+
+    if (currentValid.includes(cat)) {
+      const filtered = currentValid.filter(c => c !== cat);
+      nextCategories = filtered.length > 0 ? filtered : [...available];
+    } else {
+      nextCategories = [...currentValid, cat];
+    }
+
+    activeCategories = saveCategoriesForLevel(currentUser, currentLevel, nextCategories, available);
+    resetTaskPools();
+    currentInput = "";
+    lastFeedback = "";
+    pickNewTask();
+    renderTrainer();
+  }
+
+  const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+  const audioCtx = AudioCtxClass ? new AudioCtxClass() : null;
+
+  function playSound(type) {
+    if (!isSoundEnabled || !audioCtx) return;
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    if (type === 'success') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(587.33, audioCtx.currentTime);
+      osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.08);
+      gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.25);
+    } else if (type === 'error') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+      osc.frequency.setValueAtTime(100, audioCtx.currentTime + 0.1);
+      gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.2);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.2);
+    }
+  }
+
+  function speakCorrectAnswerAndWait(spokenText, onDone) {
+    let finished = false;
+    const finishOnce = () => {
+      if (finished) return;
+      finished = true;
+      if (advanceTimeoutId) {
+        clearTimeout(advanceTimeoutId);
+        advanceTimeoutId = null;
+      }
+      if (typeof onDone === 'function') {
+        onDone();
+      }
+    };
+
+    if (!isEnglishPhraseSpeechActive || !spokenText || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      finishOnce();
+      return;
+    }
+
+    const estimatedMs = Math.min(3500, Math.max(1400, spokenText.length * 95 + 600));
+    advanceTimeoutId = setTimeout(finishOnce, estimatedMs);
+
+    speakEnglishWord(spokenText, {
+      rate: 0.92,
+      pitch: 1.0,
+      onEnd: () => {
+        setTimeout(finishOnce, 180);
+      }
+    });
+  }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', async () => {
+      try {
+        const reg = await navigator.serviceWorker.register('/sw.js');
+        await reg.update();
+      } catch (_) {}
+    });
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'SW_UPDATED') {
+        checkAndApplyRemoteVersion(true);
+      }
+    });
+  }
+
+  window.addEventListener('error', (event) => {
+    const isAssetError = event?.target && (event.target.tagName === 'SCRIPT' || event.target.tagName === 'LINK');
+    if (isAssetError) {
+      checkAndApplyRemoteVersion(true);
+    }
+  }, true);
+
+  subscribeNetworkStatus((online) => {
+    if (isOnline === online) return;
+    isOnline = online;
+
+    const prevInput = document.getElementById('answer-display');
+    const savedCaret = prevInput ? prevInput.selectionStart : null;
+
+    renderTrainer();
+
+    const nextInput = document.getElementById('answer-display');
+    syncInputWithoutAutoCaret(nextInput, savedCaret);
+
+    if (online) {
+      checkAndApplyRemoteVersion(true);
+      syncUserProgressToCloud(true);
+    }
+  });
+
+  onUpdateAvailable((ver) => {
+    const nextVer = ver || null;
+    if (availableUpdateVersion === nextVer) return;
+    const wasBannerShown = Boolean(availableUpdateVersion);
+    availableUpdateVersion = nextVer;
+
+    const prevInput = document.getElementById('answer-display');
+    const savedCaret = prevInput ? prevInput.selectionStart : null;
+
+    renderTrainer();
+
+    if (wasBannerShown && !nextVer) {
+      resetViewportPosition();
+      requestAnimationFrame(() => {
+        resetViewportPosition();
+        const nextInput = document.getElementById('answer-display');
+        syncInputWithoutAutoCaret(nextInput, savedCaret);
+      });
+      return;
+    }
+
+    const nextInput = document.getElementById('answer-display');
+    syncInputWithoutAutoCaret(nextInput, savedCaret);
+  });
+
+  checkAndApplyRemoteVersion(true);
+  startRemoteVersionWatcher();
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    renderTrainer();
+  });
+
+  function flushSessionTime(flushCloudNow = false) {
+    const deltaSeconds = secondsElapsed - lastSyncedSeconds;
+    if (deltaSeconds <= 0) return 0;
+    lastSyncedSeconds = secondsElapsed;
+
+    recordDailyProgress({ user: currentUser, secondsDelta: deltaSeconds, flushNow: flushCloudNow });
+
+    if (currentUser && isNetworkOnline()) {
+      const userRef = doc(db, "users", currentUser.uid);
+      updateDoc(userRef, {
+        totalTimeSpent: increment(deltaSeconds),
+        lastActive: serverTimestamp()
+      }).catch(() => {});
+    }
+    return deltaSeconds;
+  }
+
+  window.addEventListener('beforeunload', () => {
+    clearPendingAdvance();
+    stopErrorSpeech();
+    destroyActiveCaretHandle();
+    persistCurrentReadiness();
+    syncUserProgressToCloud(true);
+  });
+
+  window.addEventListener('blur', () => {
+    readinessTracker.handleAwayStart(Date.now());
+  });
+
+  window.addEventListener('focus', () => {
+    readinessTracker.handleAwayEnd(Date.now());
+  });
+
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'hidden') {
+      readinessTracker.handleAwayStart(Date.now());
+      clearPendingAdvance();
+      stopErrorSpeech();
+      if (activeCaretHandle) {
+        activeCaretHandle.deactivate();
+      }
+      persistCurrentReadiness();
+      syncUserProgressToCloud(true);
+    } else if (document.visibilityState === 'visible') {
+      readinessTracker.handleAwayEnd(Date.now());
+      resetViewportPosition();
+      if ('serviceWorker' in navigator) {
+        try {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.update()));
+        } catch (_) {}
+      }
+      checkAndApplyRemoteVersion(true);
+    }
+  });
+
+  function updateStyleLevel() {
+    const styleLevel = calculateStyleLevel(totalCorrectAnswers);
+    applyStyleLevelToBody(styleLevel);
+    return styleLevel;
+  }
+
+  function getWrongPhrase(errorsCount) {
+    const phrases = getWrongPhrases();
+    const lvl = Math.min(Math.max(errorsCount, 1), 5);
+    const list = phrases[lvl] || phrases[1];
+    return list[Math.floor(Math.random() * list.length)];
+  }
+
+  function recordCurrentTaskError() {
+    const cat = currentTask?.category || 'unknown';
+    pendingCategoryErrors[cat] = (pendingCategoryErrors[cat] || 0) + 1;
+
+    if (isEnglishToRussian) {
+      pendingDirectionErrors.enRu = (pendingDirectionErrors.enRu || 0) + 1;
+    } else {
+      pendingDirectionErrors.ruEn = (pendingDirectionErrors.ruEn || 0) + 1;
+    }
+  }
+
+  function buildErrorIncrementPayload() {
+    const payload = {};
+    Object.entries(pendingCategoryErrors).forEach(([cat, cnt]) => {
+      if (cnt > 0) {
+        payload[`errorStats.byCategory.${cat}`] = increment(cnt);
+      }
+    });
+    if (pendingDirectionErrors.ruEn > 0) {
+      payload['errorStats.byDirection.ruEn'] = increment(pendingDirectionErrors.ruEn);
+    }
+    if (pendingDirectionErrors.enRu > 0) {
+      payload['errorStats.byDirection.enRu'] = increment(pendingDirectionErrors.enRu);
+    }
+    return payload;
+  }
+
+  function clearPendingErrorCounters() {
+    pendingCategoryErrors = {};
+    pendingDirectionErrors = { ruEn: 0, enRu: 0 };
+  }
+
+  function saveAcceptedTaskToSessionHistory(acceptedAnswerText) {
+    if (!currentTask) return;
+
+    const questionText = isEnglishToRussian ? currentTask.en : currentTask.ru;
+    const expectedAnswer = isEnglishToRussian
+      ? (currentTask.correct || currentTask.ru || '')
+      : (currentTask.en || '');
+
+    recordCompletedTask({
+      questionText,
+      direction: isEnglishToRussian ? 'en-ru' : 'ru-en',
+      acceptedAnswer: acceptedAnswerText,
+      expectedAnswer,
+      level: currentLevel,
+      category: currentTask.category || 'statement',
+      isTestMode
+    });
+  }
+
+  async function syncUserProgressToCloud(forceCloud = false) {
+    updateStyleLevel();
+    saveLocalCounters(currentUser, {
+      correct: totalCorrectAnswers,
+      incorrect: totalIncorrectAnswers
+    });
+
+    const deltaSeconds = secondsElapsed - lastSyncedSeconds;
+    if (deltaSeconds > 0) {
+      lastSyncedSeconds = secondsElapsed;
+      await recordDailyProgress({
+        user: currentUser,
+        tasksDelta: 0,
+        secondsDelta: deltaSeconds,
+        flushNow: false
+      });
+    }
+
+    if (!currentUser || !isNetworkOnline()) return;
+
+    const hasPendingData =
+      unsyncedAnswersCount > 0 ||
+      deltaSeconds > 0 ||
+      Object.keys(pendingCategoryErrors).length > 0 ||
+      pendingDirectionErrors.ruEn > 0 ||
+      pendingDirectionErrors.enRu > 0;
+
+    if (!forceCloud && unsyncedAnswersCount < CLOUD_SYNC_BATCH_SIZE) {
+      return;
+    }
+
+    if (!forceCloud && !hasPendingData) {
+      return;
+    }
+
+    try {
+      const userRef = doc(db, "users", currentUser.uid);
+      const errorIncrements = buildErrorIncrementPayload();
+
+      const updatePayload = {
+        uid: currentUser.uid,
+        email: currentUser.email || "anonymous",
+        displayName: String(currentUser.displayName || "").slice(0, 120),
+        photoURL: String(currentUser.photoURL || "").slice(0, 500),
+        totalCorrect: toSafeNonNegativeInt(totalCorrectAnswers, 0),
+        totalIncorrect: toSafeNonNegativeInt(totalIncorrectAnswers, 0),
+        currentLessonLevel: Math.max(1, toSafeNonNegativeInt(currentLevel, 1)),
+        lastActive: serverTimestamp(),
+        ...errorIncrements
+      };
+
+      if (deltaSeconds > 0) {
+        updatePayload.totalTimeSpent = increment(toSafeNonNegativeInt(deltaSeconds, 0));
+      }
+
+      await setDoc(userRef, updatePayload, { merge: true });
+      await flushPendingDailyStats(currentUser);
+
+      clearPendingErrorCounters();
+      unsyncedAnswersCount = 0;
+    } catch (error) {
+      console.error("Ошибка сохранения данных:", error);
+    }
+  }
+
+  async function initUserProfile(user) {
+    if (!user) return;
+    try {
+      const userRef = doc(db, "users", user.uid);
+      const docSnap = await getDoc(userRef);
+
+      if (!docSnap.exists()) {
+        const localCounters = getLocalCounters(user);
+        totalCorrectAnswers = toSafeNonNegativeInt(localCounters.correct, 0);
+        totalIncorrectAnswers = toSafeNonNegativeInt(localCounters.incorrect, 0);
+        await ensureLevelLoaded(1, { preloadDictionaryHistory: true });
+        currentLevel = 1;
+        syncCategoriesWithLevel(1, user);
+        syncReadinessForContext(user, currentLevel);
+        pickNewTask();
+        await setDoc(userRef, {
+          uid: user.uid,
+          email: user.email || "anonymous",
+          displayName: String(user.displayName || "").slice(0, 120),
+          photoURL: String(user.photoURL || "").slice(0, 500),
+          isAdmin: false,
+          currentLessonLevel: 1,
+          totalCorrect: totalCorrectAnswers,
+          totalIncorrect: totalIncorrectAnswers,
+          visitCount: 1,
+          totalTimeSpent: 0,
+          createdAt: serverTimestamp(),
+          lastLogin: serverTimestamp(),
+          lastActive: serverTimestamp()
+        });
+      } else {
+        const data = docSnap.data();
+        const localCounters = getLocalCounters(user);
+        totalCorrectAnswers = Math.max(
+          toSafeNonNegativeInt(data.totalCorrect, 0),
+          toSafeNonNegativeInt(localCounters.correct, 0)
+        );
+        totalIncorrectAnswers = Math.max(
+          toSafeNonNegativeInt(data.totalIncorrect, 0),
+          toSafeNonNegativeInt(localCounters.incorrect, 0)
+        );
+        saveLocalCounters(user, {
+          correct: totalCorrectAnswers,
+          incorrect: totalIncorrectAnswers
+        });
+
+        currentLevel = Math.max(1, toSafeNonNegativeInt(data.currentLessonLevel, 1));
+        await ensureLevelLoaded(currentLevel, { preloadDictionaryHistory: true });
+        syncCategoriesWithLevel(currentLevel, user);
+        syncReadinessForContext(user, currentLevel);
+        pickNewTask();
+
+        updateStyleLevel();
+        const extraFields = {
+          lastLogin: serverTimestamp(),
+          lastActive: serverTimestamp(),
+          visitCount: increment(1),
+          totalCorrect: totalCorrectAnswers,
+          totalIncorrect: totalIncorrectAnswers
+        };
+        if (!data.createdAt) {
+          extraFields.createdAt = data.lastLogin || serverTimestamp();
+        }
+        await setDoc(userRef, extraFields, { merge: true });
+      }
+    } catch (error) {
+      console.error("Ошибка инициализации профиля:", error);
+    }
+  }
+
+  onAuthStateChanged(auth, async (user) => {
+    if (userUnsubscribe) {
+      userUnsubscribe();
+      userUnsubscribe = null;
+    }
+
+    if (user) {
+      currentUser = user;
+      await initUserProfile(user);
+
+      const userRef = doc(db, "users", user.uid);
+      userUnsubscribe = onSnapshot(userRef, (docSnap) => {
+        if (docSnap.exists()) {
+          const data = docSnap.data();
+          const newAdminStatus = !!data.isAdmin;
+          if (isAdminUser !== newAdminStatus) {
+            isAdminUser = newAdminStatus;
+            renderTrainer();
+          }
+        }
+      });
+    } else {
+      resetAllLevelsAndCountersForLogout();
+    }
+    renderTrainer();
+  });
+
+  function getCurrentTasksForLevel(lvl) {
+    return getTasksForLevel(lvl);
+  }
+
+  function pickNewTask() {
+    readinessTracker.setPauseThresholdMs(
+      (gameConfig.readinessPauseThresholdSeconds || 25) * 1000
+    );
+    const tasks = getCurrentTasksForLevel(currentLevel);
+    const categoriesToUse = isTestMode ? getAvailableCategoriesForLevel(currentLevel) : activeCategories;
+    const result = getCyclicTask(sessionIndex, tasks, categoriesToUse);
+    currentTask = result.task;
+    isEnglishToRussian = result.isEnglishToRussian;
+    readinessTracker.beginQuestion(Date.now());
+  }
+
+  function formatTime(totalSeconds) {
+    const safeSec = toSafeNonNegativeInt(totalSeconds, 0);
+    const mins = Math.floor(safeSec / 60);
+    const secs = safeSec % 60;
+    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  }
+
+  function startTimer() {
+    if (timerInterval) return;
+    timerInterval = setInterval(() => {
+      secondsElapsed++;
+      const timerEl = document.getElementById('timer-display');
+      const elementLevel = calculateElementLevel(totalCorrectAnswers);
+      if (timerEl && elementLevel >= 3 && !isTestMode) {
+        timerEl.textContent = `${formatTime(secondsElapsed)}`;
+      }
+    }, 1000);
+  }
+
+  function startTestMode() {
+    clearPendingAdvance();
+    stopErrorSpeech();
+    stopTestTimerIfRunning();
+    isTestMode = true;
+    sessionIndex = 0;
+    currentInput = "";
+    testQuestionsAnswered = 0;
+    testCorrectCount = 0;
+    testSecondsLeft = gameConfig.testTimeSeconds;
+    resetTaskPools();
+    pickNewTask();
+    renderTrainer();
+
+    testTimerInterval = setInterval(() => {
+      testSecondsLeft--;
+      const testTimerEl = document.getElementById('test-timer-display');
+      if (testTimerEl) {
+        testTimerEl.textContent = `Осталось времени: ${formatTime(testSecondsLeft)}`;
+      }
+
+      if (testSecondsLeft <= 0) {
+        finishTest(false);
+      }
+    }, 1000);
+  }
+
+  async function finishTest(passed) {
+    clearPendingAdvance();
+    stopErrorSpeech();
+    stopTestTimerIfRunning();
+    isTestMode = false;
+    sessionIndex = 0;
+    currentInput = "";
+
+    const totalQ = gameConfig.testQuestionCount;
+    const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
+    const earnedCorrect = testCorrectCount;
+
+    if (passed && earnedCorrect >= requiredCorrect) {
+      const previousLevel = currentLevel;
+      const unlockedLevel = currentLevel + 1;
+      resetReadinessForLevel(currentUser, previousLevel);
+      resetReadinessForLevel(currentUser, unlockedLevel);
+      await ensureLevelLoaded(unlockedLevel, { preloadDictionaryHistory: true });
+      currentLevel = unlockedLevel;
+      syncCategoriesWithLevel(currentLevel, currentUser);
+      await syncUserProgressToCloud(true);
+
+      pickNewTask();
+      renderTrainer();
+
+      const wantsShare = await promptLevelUpShare({
+        unlockedLevel,
+        correctCount: earnedCorrect,
+        totalCount: totalQ
+      });
+
+      if (wantsShare) {
+        await shareProjectContent({
+          title: `Уровень ${unlockedLevel} в Pareto English`,
+          text: buildLevelUpShareText(unlockedLevel),
+          url: SHARE_APP_URL
+        });
+      }
+      return;
+    }
+
+    await syncUserProgressToCloud(true);
+    alert(`Время вышло или недостаточно правильных ответов (${earnedCorrect}/${totalQ}, нужно >= ${requiredCorrect}). Вы остаетесь на текущем уровне, тренируйтесь дальше!`);
+    resetTaskPools();
+    pickNewTask();
+    renderTrainer();
+  }
+
+  async function handleAnswerResult(
+    isCorrect,
+    spokenEnglishText = "",
+    customErrorHint = "",
+    acceptedAnswerText = ""
+  ) {
+    if (isAdvancingAfterSpeech) return;
+
+    if (!isTestMode) {
+      readinessTracker.setPauseThresholdMs(
+        (gameConfig.readinessPauseThresholdSeconds || 25) * 1000
+      );
+      readinessTracker.recordAttempt(isCorrect, Date.now());
+      persistCurrentReadiness();
+    }
+
+    const elementLevel = calculateElementLevel(totalCorrectAnswers);
+    unsyncedAnswersCount++;
+
+    if (isTestMode) {
+      testQuestionsAnswered++;
+      if (isCorrect) {
+        stopErrorSpeech();
+        testCorrectCount++;
+        sessionCorrectAnswers++;
+        saveAcceptedTaskToSessionHistory(
+          acceptedAnswerText || (isEnglishToRussian ? currentTask?.correct : currentTask?.en) || ""
+        );
+        const updatedCounters = await recordAnswerAttempt({
+          user: currentUser,
+          isCorrect: true,
+          countTowardCompletedTasks: true,
+          flushNow: false
+        });
+        totalCorrectAnswers = updatedCounters.correct;
+        totalIncorrectAnswers = updatedCounters.incorrect;
+        await syncUserProgressToCloud(false);
+        if (elementLevel >= 5) playSound('success');
+      } else {
+        sessionIncorrectAnswers++;
+        recordCurrentTaskError();
+        const updatedCounters = await recordAnswerAttempt({
+          user: currentUser,
+          isCorrect: false,
+          countTowardCompletedTasks: false,
+          flushNow: false
+        });
+        totalCorrectAnswers = updatedCounters.correct;
+        totalIncorrectAnswers = updatedCounters.incorrect;
+        await syncUserProgressToCloud(false);
+        if (elementLevel >= 5) playSound('error');
+      }
+
+      const totalQ = gameConfig.testQuestionCount;
+      const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
+
+      if (testQuestionsAnswered >= totalQ) {
+        if (testCorrectCount >= requiredCorrect) {
+          await finishTest(true);
+        } else {
+          await finishTest(false);
+        }
+        return;
+      }
+      sessionIndex++;
+      currentInput = "";
+      pickNewTask();
+      renderTrainer();
+      return;
+    }
+
+    if (isCorrect) {
+      stopErrorSpeech();
+      sessionCorrectAnswers++;
+      saveAcceptedTaskToSessionHistory(
+        acceptedAnswerText || (isEnglishToRussian ? currentTask?.correct : currentTask?.en) || ""
+      );
+    } else {
+      sessionIncorrectAnswers++;
+      recordCurrentTaskError();
+    }
+
+    const updatedCounters = await recordAnswerAttempt({
+      user: currentUser,
+      isCorrect,
+      countTowardCompletedTasks: isCorrect,
+      flushNow: false
+    });
+    totalCorrectAnswers = updatedCounters.correct;
+    totalIncorrectAnswers = updatedCounters.incorrect;
+
+    if (isCorrect) {
+      consecutiveErrors = 0;
+
+      if (elementLevel >= 1) {
+        lastFeedback = "Правильно";
+        lastFeedbackColor = "#22c55e";
+      }
+
+      const shouldSpeakEnglish =
+        isEnglishPhraseSpeechActive &&
+        elementLevel >= 5 &&
+        !isEnglishToRussian &&
+        Boolean(spokenEnglishText);
+
+      if (shouldSpeakEnglish) {
+        isAdvancingAfterSpeech = true;
+        renderTrainer();
+
+        if (elementLevel >= 6) {
+          const inputEl = document.getElementById('answer-display');
+          if (inputEl) {
+            inputEl.classList.add('success-flash');
+          }
+        }
+
+        await syncUserProgressToCloud(false);
+
+        speakCorrectAnswerAndWait(spokenEnglishText, () => {
+          isAdvancingAfterSpeech = false;
+          sessionIndex++;
+          currentInput = "";
+          pickNewTask();
+          renderTrainer();
+        });
+        return;
+      }
+
+      if (elementLevel >= 5) {
+        playSound('success');
+      }
+
+      if (elementLevel >= 6 && !isEnglishToRussian) {
+        const inputEl = document.getElementById('answer-display');
+        if (inputEl) {
+          inputEl.classList.add('success-flash');
+        }
+
+        sessionIndex++;
+        currentInput = "";
+
+        setTimeout(() => {
+          pickNewTask();
+          renderTrainer();
+        }, 300);
+
+        await syncUserProgressToCloud(false);
+        return;
+      }
+
+      sessionIndex++;
+      currentInput = "";
+      pickNewTask();
+      await syncUserProgressToCloud(false);
+      renderTrainer();
+    } else {
+      consecutiveErrors++;
+
+      if (elementLevel >= 5) {
+        playSound('error');
+      }
+
+      if (elementLevel >= 1 || customErrorHint) {
+        const phrase = customErrorHint || getWrongPhrase(consecutiveErrors);
+        lastFeedback = phrase;
+        lastFeedbackColor = "#ef4444";
+
+        if (!customErrorHint && consecutiveErrors > 1) {
+          speakErrorMessage(phrase, { enabled: isSoundEnabled });
+        }
+      }
+
+      if (elementLevel >= 6 && !isEnglishToRussian) {
+        const inputEl = document.getElementById('answer-display');
+        if (inputEl) {
+          inputEl.classList.add('shake-effect');
+          setTimeout(() => {
+            inputEl.classList.remove('shake-effect');
+          }, 400);
+        }
+      }
+
+      await syncUserProgressToCloud(false);
+      renderTrainer();
+    }
+  }
+
+  function maybeShowStartupPresentation() {
+    if (hasShownStartupPresentation) return;
+    hasShownStartupPresentation = true;
+
+    if (!isIntroHidden()) {
+      showProjectPresentation({
+        onClose: () => {
+          const inputEl = document.getElementById('answer-display');
+          syncInputWithoutAutoCaret(inputEl);
+        }
+      });
+    }
+  }
+
+  function renderTrainer() {
+    destroyActiveCaretHandle();
+
+    if (!currentTask) {
+      pickNewTask();
+    }
+
+    syncReadinessThresholdFromConfig();
+    syncViewportMetrics();
+    updateStyleLevel();
+    const elementLevel = calculateElementLevel(totalCorrectAnswers);
+
+    const showFeedback = elementLevel >= 1;
+    const showCounters = elementLevel >= 2;
+    const showShareButton = !isTestMode && showCounters;
+    const showTimer = elementLevel >= 3 && !isTestMode;
+    const showTestButton = elementLevel >= 4;
+    const showReadiness = showTestButton && !isTestMode;
+    const readinessData = showReadiness ? readinessTracker.getReadiness() : null;
+    const showSoundToggle = elementLevel >= 5;
+    const showSettingsButton = Boolean(currentUser) && elementLevel >= 7;
+    const showPreviousTaskButton = elementLevel >= gameConfig.maxElementLevel;
+    const showSoftUpdateBanner = Boolean(availableUpdateVersion) && !isTestMode;
+    const hasPrevTask = hasCompletedTasksHistory();
+
+    const userLabelHtml = currentUser
+      ? escapeHtml(currentUser.displayName || currentUser.email || 'Пользователь')
+      : 'Гость';
+    const safeFeedbackColor = lastFeedbackColor === '#22c55e' || lastFeedbackColor === '#ef4444' || lastFeedbackColor === '#eab308'
+      ? lastFeedbackColor
+      : 'inherit';
+
+    app.innerHTML = `
+      <div class="app-header">
+        ${showSoftUpdateBanner ? `
+          <div id="soft-update-banner" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: var(--ui-gap); border-radius: 8px; background: var(--accent-bg); border: 1px solid var(--accent); font-size: 12px;">
+            <span style="font-weight: 600; text-align: left; line-height: 1.25;">Доступна версия v${escapeHtml(availableUpdateVersion)}</span>
+            <button type="button" id="apply-soft-update-btn" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; background: var(--accent); color: #fff; border: none; flex-shrink: 0;">Обновить</button>
+          </div>
+        ` : ''}
+
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: var(--ui-gap); gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+            <span style="font-weight: 800; color: var(--accent); background: var(--accent-bg); padding: 2px 7px; border-radius: 6px; border: 1px solid var(--accent); white-space: nowrap; font-size: 12px;">Pareto English</span>
+            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+              ${userLabelHtml} · Ур. ${escapeHtml(currentLevel)}
+            </span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+            ${!isOnline ? `
+              <span id="network-status-badge" title="Нет подключения к интернету. Прогресс сохраняется локально." style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #f59e0b; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); white-space: nowrap;">
+                <span style="width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; display: inline-block;"></span>
+                Офлайн
+              </span>
+            ` : ''}
+            ${showShareButton ? `
+              <button id="share-top-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 14px; color: inherit; padding: 2px; line-height: 1;">📤</button>
+            ` : ''}
+            ${currentUser ? `
+              <button id="logout-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Выйти</button>
+            ` : `
+              <button id="login-trigger-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Войти</button>
+            `}
+          </div>
+        </div>
+
+        <div id="timer-status-bar-container"></div>
+
+        ${showTestButton && !isTestMode ? `
+          <div style="margin-bottom: var(--ui-gap);">
+            <button id="start-test-btn" style="width: 100%; padding: clamp(7px, 1.2dvh, 10px); font-weight: bold; font-size: clamp(13px, 2dvh, 15px); cursor: pointer; border-radius: 8px;">Перейти на ${escapeHtml(currentLevel + 1)} уровень (тест)</button>
+          </div>
+        ` : ''}
+
+        <div id="category-filters-container"></div>
+
+        ${isTestMode ? `
+          <div style="margin-bottom: var(--ui-gap); background: rgba(170,59,255,0.1); padding: 6px 10px; border: 1px solid var(--accent); border-radius: 8px;">
+            <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${escapeHtml(testQuestionsAnswered)}/${escapeHtml(gameConfig.testQuestionCount)})</div>
+            <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${escapeHtml(formatTime(testSecondsLeft))}</div>
+          </div>
+        ` : ''}
+
+        ${deferredPrompt ? `
+          <div style="margin-bottom: var(--ui-gap);">
+            <button id="install-pwa-btn" style="width: 100%; padding: 8px; font-size: 14px; font-weight: bold; cursor: pointer; border-radius: 8px;">📲 Установить приложение</button>
+          </div>
+        ` : ''}
+
+        ${isAdminUser ? `
+          <div style="margin-bottom: var(--ui-gap); text-align: center;">
+            <button id="admin-panel-btn" style="padding: 5px 12px; font-size: 12px; font-weight: bold; cursor: pointer; border-radius: 6px;">📊 Админ-панель</button>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="app-main">
+        ${!isEnglishToRussian ? `
+          <div>
+            <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
+              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionCorrectAnswers)}</div>
+              <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${escapeHtml(currentTask?.ru || '')}</p>
+              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionIncorrectAnswers)}</div>
+            </div>
+
+            <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${escapeAttr(currentInput)}" />
+            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${safeFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px); visibility: ${showFeedback || lastFeedback ? 'visible' : 'hidden'};">${escapeHtml(lastFeedback)}</div>
+          </div>
+        ` : `
+          <div>
+            <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
+              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionCorrectAnswers)}</div>
+              <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${escapeHtml(currentTask?.en || '')}</p>
+              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionIncorrectAnswers)}</div>
+            </div>
+
+            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; margin-bottom: var(--ui-gap); color: ${safeFeedbackColor}; line-height: 1.15; visibility: ${showFeedback ? 'visible' : 'hidden'};">${escapeHtml(lastFeedback)}</div>
+            <div id="options-container" style="display: flex; flex-direction: column; gap: clamp(6px, 1dvh, 10px);">
+              ${(Array.isArray(currentTask?.options) ? currentTask.options : []).map(opt => `
+                <button class="option-btn" style="font-weight: 600; cursor: pointer; text-align: center; border-radius: 8px;">${escapeHtml(opt)}</button>
+              `).join('')}
+            </div>
+          </div>
+        `}
+      </div>
+
+      <div class="app-footer">
+        <div id="keyboard"></div>
+      </div>
+    `;
+
+    renderTimerStatusBar({
+      containerId: 'timer-status-bar-container',
+      formattedTime: formatTime(secondsElapsed),
+      showTimer,
+      showSoundToggle,
+      isSoundEnabled,
+      showSettingsButton,
+      showPreviousTaskButton,
+      hasPreviousTask: hasPrevTask,
+      readiness: readinessData,
+      showReadiness,
+      onToggleSound: () => {
+        isSoundEnabled = !isSoundEnabled;
+        localStorage.setItem('rkai_sound_enabled', isSoundEnabled);
+        if (!isSoundEnabled) {
+          stopErrorSpeech();
+        }
+        renderTrainer();
+      },
+      onOpenSettings: () => {
+        clearPendingAdvance();
+        stopErrorSpeech();
+        openSettingsModal({
+          user: currentUser,
+          currentLevel,
+          onBeforeOpen: () => syncUserProgressToCloud(true),
+          onToggleEnglishSpeech: (enabled) => {
+            isEnglishPhraseSpeechActive = Boolean(enabled);
+          }
+        });
+      },
+      onOpenPreviousTask: () => {
+        if (!hasCompletedTasksHistory()) return;
+        clearPendingAdvance();
+        stopErrorSpeech();
+        openPreviousTaskModal({
+          onClose: () => {
+            const inputEl = document.getElementById('answer-display');
+            syncInputWithoutAutoCaret(inputEl);
+          }
+        });
+      }
+    });
+
+    renderCategoryFilters({
+      containerId: 'category-filters-container',
+      currentLevel,
+      activeCategories,
+      isTestMode,
+      onToggleCategory: handleToggleCategory
+    });
+
+    if (!isEnglishToRussian) {
+      const inputEl = document.getElementById('answer-display');
+      let refreshShift = () => {};
+
+      if (inputEl) {
+        applyCustomKeyboardInputGuards(inputEl);
+
+        activeCaretHandle = attachCaretDragHandle(inputEl, {
+          isEnabled: () => !isEnglishToRussian && !isAdvancingAfterSpeech && inputEl.isConnected
+        });
+
+        if (!isAdvancingAfterSpeech) {
+          setCustomInputValueWithCaret(inputEl, currentInput, currentInput.length);
+          syncInputWithoutAutoCaret(inputEl, currentInput.length);
+        }
+
+        const placeCaretAtClientXByTouch = (clientX) => {
+          if (isAdvancingAfterSpeech || typeof clientX !== 'number') return;
+          currentInput = inputEl.value;
+          const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
+          setCustomInputValueWithCaret(inputEl, currentInput, targetCaret);
+          ensureCaretVisibleInInput(inputEl, targetCaret);
+          if (activeCaretHandle) {
+            activeCaretHandle.activateByTouch(targetCaret);
+          }
+          resetViewportPosition();
+          refreshShift();
+        };
+
+        let touchStartPoint = null;
+        let touchMoved = false;
+
+        inputEl.addEventListener('touchstart', (e) => {
+          if (isAdvancingAfterSpeech || !e.touches || e.touches.length === 0) return;
+          const touch = e.touches[0];
+          touchStartPoint = { x: touch.clientX, y: touch.clientY };
+          touchMoved = false;
+          placeCaretAtClientXByTouch(touch.clientX);
+        }, { passive: true });
+
+        inputEl.addEventListener('touchmove', (e) => {
+          if (!touchStartPoint || !e.touches || e.touches.length === 0) return;
+          const touch = e.touches[0];
+          if (Math.abs(touch.clientX - touchStartPoint.x) > 4 || Math.abs(touch.clientY - touchStartPoint.y) > 8) {
+            touchMoved = true;
+            placeCaretAtClientXByTouch(touch.clientX);
+          }
+        }, { passive: true });
+
+        inputEl.addEventListener('touchend', (e) => {
+          if (isAdvancingAfterSpeech) return;
+          const changedTouch = e.changedTouches && e.changedTouches[0];
+          if (changedTouch) {
+            e.preventDefault();
+            placeCaretAtClientXByTouch(changedTouch.clientX);
+          }
+          touchStartPoint = null;
+          touchMoved = false;
+        });
+
+        inputEl.addEventListener('pointerdown', (e) => {
+          if (isAdvancingAfterSpeech) return;
+          if (e.pointerType === 'touch' && typeof e.clientX === 'number') {
+            placeCaretAtClientXByTouch(e.clientX);
+          }
+        });
+
+        inputEl.addEventListener('keydown', (e) => {
+          if (e.key !== 'Tab' && e.key !== 'Enter') {
+            e.preventDefault();
+          }
+        });
+      }
+
+      const kbApi = setupKeyboard({
+        level: currentLevel,
+        getInputState: () => {
+          if (!inputEl) {
+            return { value: currentInput, selectionStart: currentInput.length, selectionEnd: currentInput.length };
+          }
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          return {
+            value: inputEl.value,
+            selectionStart: start,
+            selectionEnd: end
+          };
+        },
+        onInput: (char) => {
+          if (isAdvancingAfterSpeech || !inputEl) return;
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          const val = inputEl.value;
+
+          if (val.length < MAX_INPUT_LENGTH) {
+            const nextVal = val.substring(0, start) + char + val.substring(end);
+            const nextCaret = start + 1;
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+            ensureCaretVisibleInInput(inputEl, nextCaret);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(nextCaret, false);
+            }
+          }
+        },
+        onBackspace: () => {
+          if (isAdvancingAfterSpeech || !inputEl) return;
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          const val = inputEl.value;
+
+          if (start !== end) {
+            const nextVal = val.substring(0, start) + val.substring(end);
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, start);
+            ensureCaretVisibleInInput(inputEl, start);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(start, false);
+            }
+          } else if (start > 0) {
+            const nextVal = val.substring(0, start - 1) + val.substring(start);
+            const nextCaret = start - 1;
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+            ensureCaretVisibleInInput(inputEl, nextCaret);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(nextCaret, false);
+            }
+          } else {
+            currentInput = val;
+            setCustomInputValueWithCaret(inputEl, val, 0);
+            ensureCaretVisibleInInput(inputEl, 0);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(0, false);
+            }
+          }
+        },
+        onSpace: () => {
+          if (isAdvancingAfterSpeech || !inputEl) return;
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          const val = inputEl.value;
+
+          if (val.length < MAX_INPUT_LENGTH) {
+            const nextVal = val.substring(0, start) + " " + val.substring(end);
+            const nextCaret = start + 1;
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+            ensureCaretVisibleInInput(inputEl, nextCaret);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(nextCaret, false);
+            }
+          }
+        },
+        onOk: async () => {
+          if (isAdvancingAfterSpeech) return;
+          if (inputEl) currentInput = inputEl.value;
+          const normalizedInput = normalizeTranslationInput(currentInput);
+
+          if (!normalizedInput) {
+            lastFeedback = "Сначала введите перевод";
+            lastFeedbackColor = "#eab308";
+            renderTrainer();
+            return;
+          }
+
+          const checkResult = evaluateTranslationAnswer(normalizedInput, currentTask.en);
+          await handleAnswerResult(
+            checkResult.isCorrect,
+            checkResult.isCorrect ? normalizedInput : "",
+            checkResult.hint,
+            normalizedInput
+          );
+        }
+      });
+
+      if (kbApi && typeof kbApi.refreshShiftState === 'function') {
+        refreshShift = kbApi.refreshShiftState;
+        refreshShift();
+      }
+    } else {
+      setupOptions();
+    }
+
+    setupModals({ currentLevel });
+    if (!isTestMode) startTimer();
+
+    const applySoftUpdateBtn = document.getElementById('apply-soft-update-btn');
+    if (applySoftUpdateBtn) {
+      applySoftUpdateBtn.onclick = async () => {
+        const versionToApply = availableUpdateVersion;
+        availableUpdateVersion = null;
+        clearPendingAdvance();
+        stopErrorSpeech();
+        renderTrainer();
+        resetViewportPosition();
+        await syncUserProgressToCloud(true);
+        await applyPendingAppUpdate(versionToApply);
+      };
+    }
+
+    const shareTopBtn = document.getElementById('share-top-btn');
+    if (shareTopBtn) {
+      shareTopBtn.onclick = () => {
+        shareProjectContent({
+          title: "Pareto English — самый эффективный тренажёр английского",
+          text: buildProjectShareText(),
+          url: SHARE_APP_URL
+        });
+      };
+    }
+
+    const startTestBtn = document.getElementById('start-test-btn');
+    if (startTestBtn) {
+      startTestBtn.onclick = () => {
+        const testMins = Math.floor(gameConfig.testTimeSeconds / 60);
+        const testSecs = gameConfig.testTimeSeconds % 60;
+        const timeStr = `${testMins > 0 ? testMins + ' мин. ' : ''}${testSecs > 0 ? testSecs + ' сек.' : ''}`;
+
+        if (confirm(`Вы переходите в режим тестирования на уровень ${currentLevel + 1}. Вам нужно ответить на ${gameConfig.testQuestionCount} вопросов за ${timeStr} (по схеме 7 рус-анг / 3 англ-рус). Начать?`)) {
+          startTestMode();
+        }
+      };
+    }
+
+    const installBtn = document.getElementById('install-pwa-btn');
+    if (installBtn) {
+      installBtn.onclick = async () => {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        if (outcome === 'accepted') {
+          console.log('Пользователь установил PWA');
+        }
+        deferredPrompt = null;
+        renderTrainer();
+      };
+    }
+
+    const adminBtn = document.getElementById('admin-panel-btn');
+    if (adminBtn) {
+      adminBtn.onclick = () => {
+        clearPendingAdvance();
+        stopErrorSpeech();
+        openAdminPanel({
+          onClose: () => {
+            const inputEl = document.getElementById('answer-display');
+            syncInputWithoutAutoCaret(inputEl);
+          }
+        });
+      };
+    }
+
+    const loginTriggerBtn = document.getElementById('login-trigger-btn');
+    if (loginTriggerBtn) {
+      loginTriggerBtn.onclick = async () => {
+        try {
+          await signInWithPopup(auth, googleProvider);
+        } catch (error) {
+          alert("Ошибка входа: " + (error?.message || error));
+        }
+      };
+    }
+
+    const logoutBtn = document.getElementById('logout-btn');
+    if (logoutBtn) {
+      logoutBtn.onclick = async () => {
+        await syncUserProgressToCloud(true);
+        if (userUnsubscribe) {
+          userUnsubscribe();
+          userUnsubscribe = null;
+        }
+        resetAllLevelsAndCountersForLogout();
+        renderTrainer();
+        try {
+          await signOut(auth);
+        } catch (error) {
+          alert("Ошибка выхода: " + (error?.message || error));
+        }
+      };
+    }
+
+    maybeShowStartupPresentation();
+  }
+
+  function setupOptions() {
+    const optionButtons = document.querySelectorAll('.option-btn');
+    optionButtons.forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (isAdvancingAfterSpeech) return;
+        const chosenText = btn.textContent.trim();
+        const isCorrect = chosenText === currentTask.correct;
+        await handleAnswerResult(isCorrect, "", "", chosenText);
+      });
+    });
+  }
+});
+=== FILE: src/utils/sessionReset.js ===
+// src/utils/sessionReset.js
+import { saveLocalCounters } from './statsTracker.js';
+import { resetTaskPools } from '../data/tasks.js';
+import { clearSavedCategories } from './categoryPreferences.js';
+
+/**
+ * Формирует чистое начальное состояние уровней, счётчиков и сессии
+ * при выходе из аккаунта (переходе в гостевой режим).
+ */
+export function buildGuestResetState({ defaultTestSeconds = 120, resetGuestStorage = true } = {}) {
+  if (resetGuestStorage) {
+    saveLocalCounters(null, { correct: 0, incorrect: 0 });
+    clearSavedCategories(null);
+  }
+
+  resetTaskPools();
+
+  return {
+    currentUser: null,
+    isAdminUser: false,
+    currentLevel: 1,
+    sessionCorrectAnswers: 0,
+    sessionIncorrectAnswers: 0,
+    totalCorrectAnswers: 0,
+    totalIncorrectAnswers: 0,
+    sessionIndex: 0,
+    consecutiveErrors: 0,
+    currentInput: '',
+    lastFeedback: '',
+    lastFeedbackColor: '',
+    secondsElapsed: 0,
+    lastSyncedSeconds: 0,
+    isTestMode: false,
+    testQuestionsAnswered: 0,
+    testCorrectCount: 0,
+    testSecondsLeft: Math.max(10, Number(defaultTestSeconds) || 120),
+    activeCategories: ['statement']
+  };
 }
