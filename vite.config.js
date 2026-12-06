@@ -2,7 +2,9 @@ import { defineConfig } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
 
-function autoReleaseManifestPlugin() {
+function autoReleaseManifestPlugin(mode = 'development') {
+  const isStaging = mode === 'staging';
+
   return {
     name: 'auto-release-manifest',
     apply: 'build',
@@ -10,6 +12,8 @@ function autoReleaseManifestPlugin() {
       const distDir = path.resolve(process.cwd(), 'dist');
       const versionFile = path.join(distDir, 'version.json');
       const swFile = path.join(distDir, 'sw.js');
+      const indexFile = path.join(distDir, 'index.html');
+      const manifestFile = path.join(distDir, 'manifest.json');
 
       let baseVersion = 8;
       if (fs.existsSync(versionFile)) {
@@ -26,7 +30,8 @@ function autoReleaseManifestPlugin() {
       const releasePayload = {
         version: baseVersion,
         buildId: `${stamp}-v${baseVersion}`,
-        builtAt: now.toISOString()
+        builtAt: now.toISOString(),
+        env: isStaging ? 'staging' : 'prod'
       };
 
       fs.writeFileSync(versionFile, JSON.stringify(releasePayload, null, 2), 'utf-8');
@@ -39,12 +44,36 @@ function autoReleaseManifestPlugin() {
         );
         fs.writeFileSync(swFile, updatedSw, 'utf-8');
       }
+
+      if (isStaging) {
+        if (fs.existsSync(indexFile)) {
+          let htmlContent = fs.readFileSync(indexFile, 'utf-8');
+          htmlContent = htmlContent.replace(
+            /<title>([^<]*)<\/title>/i,
+            '<title>[TEST] $1</title>'
+          );
+          htmlContent = htmlContent.replace(
+            /<meta\s+name="apple-mobile-web-app-title"\s+content="([^"]*)"\s*\/?>/i,
+            '<meta name="apple-mobile-web-app-title" content="Pareto TEST" />'
+          );
+          fs.writeFileSync(indexFile, htmlContent, 'utf-8');
+        }
+
+        if (fs.existsSync(manifestFile)) {
+          try {
+            const manifestData = JSON.parse(fs.readFileSync(manifestFile, 'utf-8'));
+            manifestData.name = 'Pareto TEST';
+            manifestData.short_name = 'TEST';
+            fs.writeFileSync(manifestFile, JSON.stringify(manifestData, null, 2), 'utf-8');
+          } catch (_) {}
+        }
+      }
     }
   };
 }
 
-export default defineConfig({
-  plugins: [autoReleaseManifestPlugin()],
+export default defineConfig(({ mode }) => ({
+  plugins: [autoReleaseManifestPlugin(mode)],
   server: {
     host: '0.0.0.0',
     port: 5173,
@@ -52,4 +81,4 @@ export default defineConfig({
       clientPort: 443
     }
   }
-});
+}));

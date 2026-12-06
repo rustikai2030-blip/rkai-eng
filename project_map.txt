@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
   "devDependencies": {
     "vite": "^8.3.5"
   "dependencies": {
@@ -1543,7 +1543,8 @@
       "purpose": "maskable"
 === ./public/sw.js ===
 const CACHE_VERSION = 8;
-const CACHE_NAME = `eng-rkai-cache-v${CACHE_VERSION}`;
+const CACHE_PREFIX = "pareto-eng-cache";
+const CACHE_NAME = `${CACHE_PREFIX}-v${CACHE_VERSION}`;
 const CORE_ASSETS = [
 function isCacheableResponse(response) {
 async function putInCache(request, response) {
@@ -1667,7 +1668,9 @@ export function getDictionaryForLevel(level = 1) {
 === ./src/styles/evolution.css ===
 === ./src/firebase.js ===
 const firebaseConfig = {
-const app = initializeApp(firebaseConfig);
+export function isProductionHost() {
+  const host = String(window.location.hostname || "").toLowerCase();
+const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 export const db = getFirestore(app);
@@ -2984,7 +2987,10 @@ export function setCustomInputValueWithCaret(inputEl, nextValue, caretIndex) {
   const safeValue = String(nextValue ?? '');
   const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, safeValue.length));
 === ./src/utils/share.js ===
-export const SHARE_APP_URL = "https://eng80.com";
+export const PROD_SHARE_URL = "https://eng80.com";
+export const STAGING_SHARE_URL = "https://eng.rkai.app";
+export const SHARE_APP_URL = PROD_SHARE_URL;
+export function getShareAppUrl() {
 export function buildProjectShareText() {
 export function buildLevelUpShareText(nextLevel) {
   const safeLevel = Math.max(2, Number(nextLevel) || 2);
@@ -2994,17 +3000,21 @@ function formatShareMessage(text, url) {
 async function copyTextFallback(text) {
   const textarea = document.createElement("textarea");
   let copied = false;
-  const fullShareMessage = formatShareMessage(text, url);
+  const resolvedUrl = url || getShareAppUrl();
+  const fullShareMessage = formatShareMessage(text, resolvedUrl);
   const copied = await copyTextFallback(fullShareMessage);
 === ./src/counter.js ===
 export function setupCounter(element) {
   let counter = 0
   const setCounter = (count) => {
 === ./vite.config.js ===
-function autoReleaseManifestPlugin() {
+function autoReleaseManifestPlugin(mode = 'development') {
+  const isStaging = mode === 'staging';
       const distDir = path.resolve(process.cwd(), 'dist');
       const versionFile = path.join(distDir, 'version.json');
       const swFile = path.join(distDir, 'sw.js');
+      const indexFile = path.join(distDir, 'index.html');
+      const manifestFile = path.join(distDir, 'manifest.json');
       let baseVersion = 8;
           const parsed = JSON.parse(fs.readFileSync(versionFile, 'utf-8'));
       const now = new Date();
@@ -3012,6 +3022,8 @@ function autoReleaseManifestPlugin() {
       const releasePayload = {
         const swContent = fs.readFileSync(swFile, 'utf-8');
         const updatedSw = swContent.replace(
+          let htmlContent = fs.readFileSync(indexFile, 'utf-8');
+            const manifestData = JSON.parse(fs.readFileSync(manifestFile, 'utf-8'));
 === ./firebase.json ===
   "hosting": [
       "target": "eng-site",
