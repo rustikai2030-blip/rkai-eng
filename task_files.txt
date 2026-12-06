@@ -1,1047 +1,173 @@
 
-=== FILE: src/config/gameConfig.js ===
-// src/config/gameConfig.js
-import { doc, getDoc, setDoc } from "firebase/firestore";
-import { db } from "../firebase.js";
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Pareto English — Тренажер английского языка</title>
+    
+    <!-- Подключение PWA манифеста -->
+    <link rel="manifest" href="/manifest.json" />
+    
+    <!-- Настройка цвета темы для браузера -->
+    <meta name="theme-color" content="#0284c7" />
+    
+    <!-- Настройки для iOS (Apple) -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Pareto English" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+  </head>
+  <body data-level="0">
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
+=== FILE: firebase.json ===
+{
+  "hosting": [
+    {
+      "target": "eng-site",
+      "public": "dist",
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
+      "headers": [
+        {
+          "source": "**",
+          "headers": [
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            },
+            {
+              "key": "X-Frame-Options",
+              "value": "DENY"
+            },
+            {
+              "key": "Referrer-Policy",
+              "value": "strict-origin-when-cross-origin"
+            },
+            {
+              "key": "Permissions-Policy",
+              "value": "camera=(), microphone=(), geolocation=()"
+            },
+            {
+              "key": "Content-Security-Policy",
+              "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://firestore.googleapis.com wss://*.firebaseio.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self';"
+            }
+          ]
+        },
+        {
+          "source": "/sw.js",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
+            }
+          ]
+        },
+        {
+          "source": "/version.json",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
+            }
+          ]
+        },
+        {
+          "source": "/@(index.html|manifest.json)",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, must-revalidate"
+            }
+          ]
+        },
+        {
+          "source": "**/*.@(js|css|woff2|png|jpg|jpeg|webp|svg|ico)",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=31536000, immutable"
+            }
+          ]
+        }
+      ],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ]
+    }
+  ]
+}
+=== FILE: src/firebase.js ===
+// src/firebase.js
+import { initializeApp, getApps, getApp } from "firebase/app";
+import { getAuth, GoogleAuthProvider } from "firebase/auth";
+import { getFirestore } from "firebase/firestore";
 
-export const DEFAULT_GAME_CONFIG = Object.freeze({
-  stepPerStyleLevel: 5,
-  stepPerElementLevel: 5,
-  testQuestionCount: 30,
-  testTimeSeconds: 120,
-  testPassThreshold: 0.9,
-  readinessWindowSize: 20,
-  readinessPauseThresholdSeconds: 25,
-  maxElementLevel: 7
-});
-
-export const gameConfig = {
-  ...DEFAULT_GAME_CONFIG
+const STAGING_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBVrrDM0tDYGn_jawgnUs0vhCQs0zQQwq0",
+  authDomain: "rkai-eng.firebaseapp.com",
+  projectId: "rkai-eng",
+  storageBucket: "rkai-eng.firebasestorage.app",
+  messagingSenderId: "657270448176",
+  appId: "1:657270448176:web:66fcbf90aa4746c5eb0df5"
 };
 
-function sanitizePositiveInt(value, fallback, min = 1) {
-  const num = Number(value);
-  if (!Number.isFinite(num) || num < min) {
-    return fallback;
-  }
-  return Math.floor(num);
-}
-
-export function applyGameSettings(rawData = {}) {
-  gameConfig.stepPerStyleLevel = sanitizePositiveInt(
-    rawData.stepPerStyleLevel,
-    DEFAULT_GAME_CONFIG.stepPerStyleLevel,
-    1
-  );
-  gameConfig.stepPerElementLevel = sanitizePositiveInt(
-    rawData.stepPerElementLevel,
-    DEFAULT_GAME_CONFIG.stepPerElementLevel,
-    1
-  );
-  gameConfig.testQuestionCount = sanitizePositiveInt(
-    rawData.testQuestionCount,
-    DEFAULT_GAME_CONFIG.testQuestionCount,
-    1
-  );
-  gameConfig.testTimeSeconds = sanitizePositiveInt(
-    rawData.testTimeSeconds,
-    DEFAULT_GAME_CONFIG.testTimeSeconds,
-    10
-  );
-  gameConfig.readinessPauseThresholdSeconds = sanitizePositiveInt(
-    rawData.readinessPauseThresholdSeconds,
-    DEFAULT_GAME_CONFIG.readinessPauseThresholdSeconds,
-    5
-  );
-  return gameConfig;
-}
-
-export async function loadGameSettings() {
-  try {
-    const settingsRef = doc(db, "settings", "game");
-    const docSnap = await getDoc(settingsRef);
-    if (docSnap.exists()) {
-      applyGameSettings(docSnap.data());
-    }
-  } catch (err) {
-    console.warn("Не удалось загрузить настройки из Firestore:", err.message);
-  }
-  return gameConfig;
-}
-
-export async function saveGameSettings(nextValues) {
-  const normalized = {
-    stepPerStyleLevel: sanitizePositiveInt(
-      nextValues.stepPerStyleLevel,
-      gameConfig.stepPerStyleLevel,
-      1
-    ),
-    stepPerElementLevel: sanitizePositiveInt(
-      nextValues.stepPerElementLevel,
-      gameConfig.stepPerElementLevel,
-      1
-    ),
-    testQuestionCount: sanitizePositiveInt(
-      nextValues.testQuestionCount,
-      gameConfig.testQuestionCount,
-      1
-    ),
-    testTimeSeconds: sanitizePositiveInt(
-      nextValues.testTimeSeconds,
-      gameConfig.testTimeSeconds,
-      10
-    ),
-    readinessPauseThresholdSeconds: sanitizePositiveInt(
-      nextValues.readinessPauseThresholdSeconds,
-      gameConfig.readinessPauseThresholdSeconds,
-      5
-    )
-  };
-
-  const settingsRef = doc(db, "settings", "game");
-  await setDoc(settingsRef, normalized, { merge: true });
-  applyGameSettings(normalized);
-  return gameConfig;
-}
-
-loadGameSettings();
-
-export function calculateStyleLevel(totalCorrect) {
-  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
-  return Math.floor(safeCorrect / gameConfig.stepPerStyleLevel);
-}
-
-export function calculateElementLevel(totalCorrect) {
-  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
-  const level = Math.floor(safeCorrect / gameConfig.stepPerElementLevel);
-  return Math.min(level, gameConfig.maxElementLevel);
-}
-=== FILE: src/levels/registry.js ===
-// src/levels/registry.js
-import {
-  level1KeyboardRows,
-  level1Words,
-  level1RuEn,
-  level1EnRu
-} from '../data/levels/level1.js';
-
-const levelModules = import.meta.glob('../data/levels/level*.js');
-
-function extractLevelNumber(filePath) {
-  const match = filePath.match(/level(\d+)\.js$/i);
-  return match ? Number(match[1]) : null;
-}
-
-const LEVEL_LOADERS = {};
-for (const [filePath, loader] of Object.entries(levelModules)) {
-  const lvlNum = extractLevelNumber(filePath);
-  if (lvlNum && lvlNum >= 1) {
-    LEVEL_LOADERS[lvlNum] = loader;
-  }
-}
-
-function normalizeLevelData(lvlNum, mod) {
-  const keyboardRows =
-    mod[`level${lvlNum}KeyboardRows`] ||
-    mod.keyboardRows ||
-    level1KeyboardRows;
-
-  const words =
-    mod[`level${lvlNum}Words`] ||
-    mod.words ||
-    [];
-
-  const ruEn =
-    mod[`level${lvlNum}RuEn`] ||
-    mod.ruEn ||
-    [];
-
-  const enRu =
-    mod[`level${lvlNum}EnRu`] ||
-    mod.enRu ||
-    [];
-
-  return {
-    level: lvlNum,
-    title: mod.levelTitle || `Уровень ${lvlNum}`,
-    keyboardRows,
-    words,
-    tasks: { ruEn, enRu }
-  };
-}
-
-export const LEVELS_REGISTRY = {
-  1: {
-    level: 1,
-    title: 'Уровень 1',
-    keyboardRows: level1KeyboardRows,
-    words: level1Words,
-    tasks: { ruEn: level1RuEn, enRu: level1EnRu }
-  }
+const PROD_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyC2O7aKMat-XZOFwOt2dv6_ig-sgsyfYcU",
+  authDomain: "eng80-319d2.firebaseapp.com",
+  projectId: "eng80-319d2",
+  storageBucket: "eng80-319d2.firebasestorage.app",
+  messagingSenderId: "937422631051",
+  appId: "1:937422631051:web:52e960d9b2ce65cfd1248e",
+  measurementId: "G-9TRG4D0LNR"
 };
 
-const detectedLevelNumbers = Object.keys(LEVEL_LOADERS).map(Number);
-export const MAX_REGISTERED_LEVEL =
-  detectedLevelNumbers.length > 0 ? Math.max(...detectedLevelNumbers, 1) : 1;
-
-const inFlightLevelLoads = new Map();
-
-/**
- * Асинхронно загружает модуль уровня N (и при необходимости предыдущие для словаря)
- * и сохраняет его в LEVELS_REGISTRY.
- */
-export async function ensureLevelLoaded(level = 1, { preloadDictionaryHistory = false } = {}) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-
-  const levelsToLoad = [];
-  if (preloadDictionaryHistory) {
-    for (let l = 1; l <= clampedLevel; l++) {
-      levelsToLoad.push(l);
-    }
-  } else {
-    levelsToLoad.push(clampedLevel);
+function isProductionHostname() {
+  if (typeof window === "undefined" || !window.location) {
+    return false;
   }
-
-  await Promise.all(
-    levelsToLoad.map(async (lvl) => {
-      if (LEVELS_REGISTRY[lvl]) return LEVELS_REGISTRY[lvl];
-      const loader = LEVEL_LOADERS[lvl];
-      if (!loader) return null;
-
-      if (inFlightLevelLoads.has(lvl)) {
-        return inFlightLevelLoads.get(lvl);
-      }
-
-      const promise = loader()
-        .then((mod) => {
-          const normalized = normalizeLevelData(lvl, mod);
-          LEVELS_REGISTRY[lvl] = normalized;
-          return normalized;
-        })
-        .catch((err) => {
-          console.error(`Ошибка загрузки уровня ${lvl}:`, err);
-          return null;
-        })
-        .finally(() => {
-          inFlightLevelLoads.delete(lvl);
-        });
-
-      inFlightLevelLoads.set(lvl, promise);
-      return promise;
-    })
-  );
-
-  return getLevelConfig(clampedLevel);
+  const host = String(window.location.hostname || "").toLowerCase();
+  return host === "eng80.com" || host.endsWith(".eng80.com");
 }
 
-/**
- * Предзагружает все зарегистрированные уровни в фоне (например, для полного словаря).
- */
-export async function ensureAllLevelsLoaded() {
-  return ensureLevelLoaded(MAX_REGISTERED_LEVEL, { preloadDictionaryHistory: true });
+function isStagingHostname() {
+  if (typeof window === "undefined" || !window.location) {
+    return false;
+  }
+  const host = String(window.location.hostname || "").toLowerCase();
+  return host === "eng.rkai.app" || host.endsWith(".rkai.app");
 }
 
-export function getLevelConfig(level = 1) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-
-  if (LEVELS_REGISTRY[clampedLevel]) {
-    return LEVELS_REGISTRY[clampedLevel];
+export function isProductionHost() {
+  if (isProductionHostname()) {
+    return true;
   }
-
-  // Если запрошенный уровень ещё догружается по сети — возвращаем ближайший доступный
-  for (let fallback = clampedLevel - 1; fallback >= 1; fallback--) {
-    if (LEVELS_REGISTRY[fallback]) {
-      return LEVELS_REGISTRY[fallback];
-    }
+  if (isStagingHostname()) {
+    return false;
   }
-
-  return LEVELS_REGISTRY[1];
+  return import.meta.env.MODE === "prod";
 }
 
-export function getTasksForLevel(level = 1) {
-  return getLevelConfig(level).tasks;
+function resolveFirebaseConfig() {
+  return isProductionHost() ? PROD_FIREBASE_CONFIG : STAGING_FIREBASE_CONFIG;
 }
 
-export function getKeyboardRowsForLevel(level = 1) {
-  return getLevelConfig(level).keyboardRows;
-}
-
-function getWordKey(wordItem) {
-  const en = String(wordItem?.en || '').trim().toLowerCase();
-  const ru = String(wordItem?.ru || '').trim().toLowerCase();
-  return `${en}::${ru}`;
-}
-
-/**
- * Возвращает словарь для указанного уровня:
- * - newWords: собственный словарь текущего уровня
- * - previousWords: уникальные слова из предыдущих уровней, отсутствующие в текущем словаре
- */
-export function getDictionaryForLevel(level = 1) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-
-  const rawNewWords = getLevelConfig(clampedLevel)?.words || [];
-  const seenKeys = new Set();
-  const newWords = [];
-
-  for (const item of rawNewWords) {
-    const key = getWordKey(item);
-    if (!seenKeys.has(key)) {
-      seenKeys.add(key);
-      newWords.push(item);
-    }
-  }
-
-  const previousWords = [];
-  for (let lvl = clampedLevel - 1; lvl >= 1; lvl--) {
-    const prevList = LEVELS_REGISTRY[lvl]?.words || [];
-    for (const item of prevList) {
-      const key = getWordKey(item);
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        previousWords.push(item);
-      }
-    }
-  }
-
-  return {
-    level: clampedLevel,
-    newWords,
-    previousWords
-  };
-}
-=== FILE: src/components/admin.js ===
-// src/components/admin.js
-import { collection, getDocs, doc, getDoc, updateDoc, deleteDoc, query, orderBy } from "firebase/firestore";
-import { db, auth } from "../firebase.js";
-import { gameConfig, saveGameSettings } from "../config/gameConfig.js";
-import { getWrongPhrases, saveWrongPhrases, initialWrongPhrases } from "../data/wrongPhrases.js";
-import { resetUserStatsAndCounters } from "../utils/statsTracker.js";
-import {
-  computeAdminAnalytics,
-  renderAnalyticsChart,
-  formatUserMetricsSummary
-} from "../utils/adminStats.js";
-import {
-  getLocalAppliedVersion,
-  triggerForceAppUpdateForAllUsers,
-  performHardPwaRefresh
-} from "../utils/appUpdate.js";
-import { escapeHtml, escapeAttr, sanitizePlainText } from "../utils/security.js";
-import { registerOverlayOpen, closeOverlayByUi, isOverlayOpen } from "../utils/overlayStack.js";
-
-const ADMIN_MODAL_ID = 'admin-modal';
-const ADMIN_OVERLAY_KEY = 'admin-modal';
-const ADMIN_PROFILE_OVERLAY_KEY = 'admin-user-profile';
-
-let allUsers = [];
-let currentActiveTab = 'users';
-let currentOnCloseCallback = null;
-let activeProfileUid = null;
-
-function ensureAdminModalElement() {
-  let adminModal = document.getElementById(ADMIN_MODAL_ID);
-  if (!adminModal) {
-    adminModal = document.createElement('div');
-    adminModal.id = ADMIN_MODAL_ID;
-    adminModal.style.cssText = [
-      'display: none',
-      'position: fixed',
-      'top: 0',
-      'left: 0',
-      'width: 100%',
-      'height: 100%',
-      'background: #f8fafc',
-      'color: #1e293b',
-      'padding: 15px',
-      'box-sizing: border-box',
-      'overflow-y: auto',
-      'text-align: left',
-      'z-index: 2000',
-      'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
-    ].join('; ');
-    document.body.appendChild(adminModal);
-  }
-  return adminModal;
-}
-
-function hideAdminModalDom() {
-  activeProfileUid = null;
-  const modal = document.getElementById(ADMIN_MODAL_ID);
-  if (modal) {
-    modal.style.display = 'none';
-    modal.scrollTop = 0;
-  }
-  const onClose = currentOnCloseCallback;
-  currentOnCloseCallback = null;
-  if (typeof onClose === 'function') {
-    onClose();
-  }
-}
-
-function handleProfileBackToList() {
-  if (!activeProfileUid && !isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY)) return;
-  activeProfileUid = null;
-  renderAdminMainView();
-}
-
-export function isAdminModalOpen() {
-  const modal = document.getElementById(ADMIN_MODAL_ID);
-  const visible = Boolean(modal && modal.style.display !== 'none' && modal.style.display !== '');
-  return visible || isOverlayOpen(ADMIN_OVERLAY_KEY) || isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY);
-}
-
-export function closeAdminModal() {
-  const hasProfileStep = isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY);
-  const hasAdminStep = isOverlayOpen(ADMIN_OVERLAY_KEY);
-
-  if (!hasProfileStep && !hasAdminStep) {
-    hideAdminModalDom();
-    return;
-  }
-
-  activeProfileUid = null;
-
-  // Если открыт вложенный экран профиля, убираем оба шага и делаем один history.back()
-  // (pendingHistoryBackCount в overlayStack поглотит popstate без повторного вызова onClose)
-  if (hasProfileStep && hasAdminStep) {
-    closeOverlayByUi(ADMIN_PROFILE_OVERLAY_KEY, null);
-    closeOverlayByUi(ADMIN_OVERLAY_KEY, hideAdminModalDom);
-    return;
-  }
-
-  if (hasProfileStep) {
-    closeOverlayByUi(ADMIN_PROFILE_OVERLAY_KEY, hideAdminModalDom);
-    return;
-  }
-
-  closeOverlayByUi(ADMIN_OVERLAY_KEY, hideAdminModalDom);
-}
-
-export function closeUserProfileToList() {
-  activeProfileUid = null;
-  if (isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY)) {
-    closeOverlayByUi(ADMIN_PROFILE_OVERLAY_KEY, renderAdminMainView);
-  } else {
-    renderAdminMainView();
-  }
-}
-
-export async function openAdminPanel({ onClose } = {}) {
-  const currentUser = auth.currentUser;
-  if (!currentUser) {
-    alert("Доступ запрещен. Требуется авторизация.");
-    return;
-  }
-
-  try {
-    const userDocRef = doc(db, "users", currentUser.uid);
-    const docSnap = await getDoc(userDocRef);
-    if (!docSnap.exists() || !docSnap.data().isAdmin) {
-      alert("У вас нет прав администратора для доступа к этой панели.");
-      return;
-    }
-  } catch (err) {
-    console.error("Ошибка проверки прав администратора:", err);
-    alert("Ошибка проверки прав доступа.");
-    return;
-  }
-
-  if (typeof onClose === 'function') {
-    currentOnCloseCallback = onClose;
-  }
-
-  activeProfileUid = null;
-  const adminModal = ensureAdminModalElement();
-  const wasAlreadyOpen = isOverlayOpen(ADMIN_OVERLAY_KEY);
-  adminModal.style.display = 'block';
-
-  if (!wasAlreadyOpen) {
-    registerOverlayOpen(ADMIN_OVERLAY_KEY, hideAdminModalDom);
-  }
-
-  renderAdminMainView();
-}
-
-function renderAdminMainView() {
-  activeProfileUid = null;
-  const modal = ensureAdminModalElement();
-  modal.style.display = 'block';
-
-  modal.innerHTML = `
-    <div style="max-width: 480px; margin: 0 auto; background: #ffffff; min-height: 100%; padding: 10px;">
-      
-      <div style="display: flex; justify-content: flex-end; align-items: center; padding: 10px 0 15px 0;">
-        <button type="button" id="admin-exit-red-btn" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
-      </div>
-
-      <div style="margin-bottom: 20px;">
-        <h1 style="font-size: 26px; font-weight: 700; margin: 0; color: #0f172a;">Админ-панель</h1>
-      </div>
-
-      <div style="display: flex; gap: 6px; margin-bottom: 20px; flex-wrap: wrap;">
-        <button type="button" class="admin-tab-btn" data-tab="users" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'users' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'users' ? '#ffffff' : '#475569'};">Пользователи</button>
-        <button type="button" class="admin-tab-btn" data-tab="phrases" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'phrases' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'phrases' ? '#ffffff' : '#475569'};">Фразы</button>
-        <button type="button" class="admin-tab-btn" data-tab="analytics" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'analytics' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'analytics' ? '#ffffff' : '#475569'};">Аналитика</button>
-        <button type="button" class="admin-tab-btn" data-tab="settings" style="flex: 1; min-width: 100px; padding: 10px; border-radius: 16px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; background: ${currentActiveTab === 'settings' ? '#38bdf8' : '#cbd5e1'}; color: ${currentActiveTab === 'settings' ? '#ffffff' : '#475569'};">Настройки</button>
-      </div>
-
-      <div id="admin-tab-content"></div>
-
-    </div>
-  `;
-
-  const exitBtn = modal.querySelector('#admin-exit-red-btn');
-  if (exitBtn) {
-    exitBtn.onclick = closeAdminModal;
-  }
-
-  modal.querySelectorAll('.admin-tab-btn').forEach(btn => {
-    btn.onclick = (e) => {
-      currentActiveTab = e.currentTarget.getAttribute('data-tab');
-      renderAdminMainView();
-    };
-  });
-
-  if (currentActiveTab === 'users') {
-    renderUsersTab();
-  } else if (currentActiveTab === 'phrases') {
-    renderPhrasesTab();
-  } else if (currentActiveTab === 'analytics') {
-    renderAnalyticsTab();
-  } else {
-    renderSettingsTab();
-  }
-}
-
-function renderPhrasesTab() {
-  const contentContainer = document.getElementById('admin-tab-content');
-  if (!contentContainer) return;
-
-  const phrases = getWrongPhrases();
-
-  let html = `
-    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 15px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
-        <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin: 0;">Управление фразами</h3>
-        <button type="button" id="reset-phrases-default" style="background: #f59e0b; color: #fff; border: none; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;">Сбросить по умолч.</button>
-      </div>
-      <p style="font-size: 13px; color: #64748b; margin-bottom: 15px;">Здесь вы можете добавлять или удалять фразы для каждого уровня ошибок.</p>
-  `;
-
-  for (let lvl = 1; lvl <= 5; lvl++) {
-    const list = phrases[lvl] || [];
-    html += `
-      <div style="margin-bottom: 20px; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px;">
-        <h4 style="font-size: 15px; font-weight: 700; color: #1e293b; margin: 0 0 10px 0;">Уровень ${lvl} (${list.length} выраж.)</h4>
-        
-        <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;" id="phrase-list-lvl-${lvl}">
-    `;
-
-    list.forEach((phrase, index) => {
-      html += `
-        <div style="display: flex; gap: 8px; align-items: center;">
-          <input type="text" data-level="${lvl}" data-index="${index}" class="phrase-input-item" value="${escapeAttr(phrase)}" style="flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 14px;" />
-          <button type="button" data-level="${lvl}" data-index="${index}" class="delete-phrase-btn" style="background: #ef4444; color: #fff; border: none; padding: 8px 12px; border-radius: 8px; font-size: 13px; cursor: pointer;">✕</button>
-        </div>
-      `;
-    });
-
-    html += `
-        </div>
-        <div style="display: flex; gap: 8px;">
-          <input type="text" id="new-phrase-lvl-${lvl}" placeholder="Новое выражение..." style="flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #38bdf8; font-size: 14px;" />
-          <button type="button" data-level="${lvl}" class="add-phrase-btn" style="background: #22c55e; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;">Добавить</button>
-        </div>
-      </div>
-    `;
-  }
-
-  html += `</div>`;
-  contentContainer.innerHTML = html;
-
-  contentContainer.querySelectorAll('.delete-phrase-btn').forEach(btn => {
-    btn.onclick = () => {
-      const lvl = btn.getAttribute('data-level');
-      const idx = parseInt(btn.getAttribute('data-index'), 10);
-      if (!Array.isArray(phrases[lvl]) || idx < 0 || idx >= phrases[lvl].length) return;
-      phrases[lvl].splice(idx, 1);
-      saveWrongPhrases(phrases);
-      renderPhrasesTab();
-    };
-  });
-
-  contentContainer.querySelectorAll('.add-phrase-btn').forEach(btn => {
-    btn.onclick = () => {
-      const lvl = btn.getAttribute('data-level');
-      const input = document.getElementById(`new-phrase-lvl-${lvl}`);
-      const val = sanitizePlainText(input.value, 200).trim();
-      if (val) {
-        if (!Array.isArray(phrases[lvl])) phrases[lvl] = [];
-        phrases[lvl].push(val);
-        saveWrongPhrases(phrases);
-        renderPhrasesTab();
-      }
-    };
-  });
-
-  contentContainer.querySelectorAll('.phrase-input-item').forEach(input => {
-    input.onchange = () => {
-      const lvl = input.getAttribute('data-level');
-      const idx = parseInt(input.getAttribute('data-index'), 10);
-      const val = sanitizePlainText(input.value, 200).trim();
-      if (val && Array.isArray(phrases[lvl]) && idx >= 0 && idx < phrases[lvl].length) {
-        phrases[lvl][idx] = val;
-        saveWrongPhrases(phrases);
-      }
-    };
-  });
-
-  const resetBtn = contentContainer.querySelector('#reset-phrases-default');
-  if (resetBtn) {
-    resetBtn.onclick = () => {
-      if (confirm("Сбросить все фразы к стандартным значениям?")) {
-        saveWrongPhrases(initialWrongPhrases);
-        renderPhrasesTab();
-      }
-    };
-  }
-}
-
-async function renderSettingsTab() {
-  const contentContainer = document.getElementById('admin-tab-content');
-  if (!contentContainer) return;
-
-  const activeVer = getLocalAppliedVersion();
-
-  contentContainer.innerHTML = `
-    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px; margin-bottom: 16px;">
-      <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 8px;">Обновление PWA на устройствах</h3>
-      <p style="font-size: 13px; color: #475569; margin: 0 0 12px 0; line-height: 1.45;">
-        Текущая версия сборки на этом устройстве: <b>v${escapeHtml(activeVer)}</b>.<br>
-        Нажмите кнопку после публикации нового релиза, чтобы сбросить кэши и принудительно обновить файлы у пользователей.
-      </p>
-      <button type="button" id="force-update-all-btn" style="width: 100%; background: #0284c7; color: #ffffff; border: none; padding: 13px; border-radius: 25px; font-size: 15px; font-weight: 700; cursor: pointer;">
-        🔄 Обновить приложение у всех пользователей
-      </button>
-    </div>
-
-    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px;">
-      <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 10px;">Игровые настройки</h3>
-      
-      <div style="margin-bottom: 15px;">
-        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Шаг ответов для смены уровня стиля:</label>
-        <input type="number" id="setting-style-step-input" value="${escapeAttr(gameConfig.stepPerStyleLevel)}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-      </div>
-
-      <div style="margin-bottom: 15px;">
-        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Шаг ответов для появления элементов интерфейса:</label>
-        <input type="number" id="setting-element-step-input" value="${escapeAttr(gameConfig.stepPerElementLevel)}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-      </div>
-
-      <div style="margin-bottom: 15px;">
-        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Количество вопросов в тесте:</label>
-        <input type="number" id="setting-test-q-count" value="${escapeAttr(gameConfig.testQuestionCount)}" min="1" max="200" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-      </div>
-
-      <div style="margin-bottom: 15px;">
-        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Время теста (в секундах):</label>
-        <input type="number" id="setting-test-time" value="${escapeAttr(gameConfig.testTimeSeconds)}" min="10" max="3600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-      </div>
-
-      <div style="margin-bottom: 20px;">
-        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Порог отсечения пауз для готовности (в секундах):</label>
-        <input type="number" id="setting-pause-threshold-sec" value="${escapeAttr(gameConfig.readinessPauseThresholdSeconds)}" min="5" max="600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-      </div>
-
-      <button type="button" id="save-settings-btn" style="width: 100%; background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">Сохранить настройки</button>
-    </div>
-  `;
-
-  const forceUpdateBtn = contentContainer.querySelector('#force-update-all-btn');
-  if (forceUpdateBtn) {
-    forceUpdateBtn.onclick = async () => {
-      if (!confirm("Выпустить новое принудительное обновление для всех пользователей и очистить кэш?")) {
-        return;
-      }
-      try {
-        const nextVersion = await triggerForceAppUpdateForAllUsers();
-        alert(`Выпущена версия v${nextVersion}. Сейчас устройство обновит кэш и перезагрузится.`);
-        await performHardPwaRefresh(nextVersion);
-      } catch (err) {
-        alert("Ошибка запуска обновления: " + (err?.message || err));
-      }
-    };
-  }
-
-  const saveSettingsBtn = contentContainer.querySelector('#save-settings-btn');
-  if (saveSettingsBtn) {
-    saveSettingsBtn.onclick = async () => {
-      const styleVal = parseInt(document.getElementById('setting-style-step-input').value, 10);
-      const elementVal = parseInt(document.getElementById('setting-element-step-input').value, 10);
-      const testQCountVal = parseInt(document.getElementById('setting-test-q-count').value, 10);
-      const testTimeVal = parseInt(document.getElementById('setting-test-time').value, 10);
-      const pauseThresholdVal = parseInt(document.getElementById('setting-pause-threshold-sec').value, 10);
-
-      if (
-        isNaN(styleVal) || styleVal < 1 ||
-        isNaN(elementVal) || elementVal < 1 ||
-        isNaN(testQCountVal) || testQCountVal < 1 ||
-        isNaN(testTimeVal) || testTimeVal < 10 ||
-        isNaN(pauseThresholdVal) || pauseThresholdVal < 5
-      ) {
-        alert("Введите корректные числовые значения (порог паузы — от 5 сек).");
-        return;
-      }
-
-      try {
-        await saveGameSettings({
-          stepPerStyleLevel: styleVal,
-          stepPerElementLevel: elementVal,
-          testQuestionCount: testQCountVal,
-          testTimeSeconds: testTimeVal,
-          readinessPauseThresholdSeconds: pauseThresholdVal
-        });
-
-        alert("Настройки успешно сохранены!");
-      } catch (err) {
-        alert("Ошибка сохранения: " + (err?.message || err));
-      }
-    };
-  }
-}
-
-async function renderUsersTab() {
-  const contentContainer = document.getElementById('admin-tab-content');
-  if (!contentContainer) return;
-
-  contentContainer.innerHTML = `
-    <div style="margin-bottom: 20px;">
-      <input type="text" id="admin-user-search" placeholder="Поиск по Email или UID..." style="width: 100%; padding: 14px 18px; border-radius: 12px; border: 2px solid #0f172a; font-size: 15px; box-sizing: border-box; outline: none;" />
-    </div>
-    <div id="admin-users-container">
-      <p style="text-align: center; color: #64748b;">Загрузка списка пользователей...</p>
-    </div>
-  `;
-
-  const searchInput = contentContainer.querySelector('#admin-user-search');
-  if (searchInput) {
-    searchInput.addEventListener('input', (e) => {
-      filterAndRenderUsers(e.target.value);
-    });
-  }
-
-  try {
-    const usersQuery = query(collection(db, "users"), orderBy("lastLogin", "desc"));
-    const querySnapshot = await getDocs(usersQuery);
-
-    allUsers = [];
-    querySnapshot.forEach((docSnap) => {
-      allUsers.push({ id: docSnap.id, ...docSnap.data() });
-    });
-
-    filterAndRenderUsers('');
-  } catch (error) {
-    console.error("Ошибка при загрузке пользователей:", error);
-    const container = document.getElementById('admin-users-container');
-    if (container) {
-      container.innerHTML = `<p style="color: #ef4444; text-align: center;">Ошибка загрузки: ${escapeHtml(error?.message || error)}</p>`;
-    }
-  }
-}
-
-function filterAndRenderUsers(searchTerm) {
-  const container = document.getElementById('admin-users-container');
-  if (!container) return;
-
-  const term = String(searchTerm || '').toLowerCase().trim();
-  const filtered = allUsers.filter(u =>
-    (u.email && String(u.email).toLowerCase().includes(term)) ||
-    (u.uid && String(u.uid).toLowerCase().includes(term))
-  );
-
-  let html = `<h3 style="font-size: 18px; font-weight: 700; color: #1e293b; margin-bottom: 12px;">Список пользователей (${filtered.length})</h3>`;
-
-  if (filtered.length === 0) {
-    html += `<p style="color: #94a3b8; text-align: center; margin-top: 20px;">Пользователи не найдены.</p>`;
-    container.innerHTML = html;
-    return;
-  }
-
-  html += `<div style="display: flex; flex-direction: column; gap: 10px;">`;
-
-  filtered.forEach((user) => {
-    const m = formatUserMetricsSummary(user);
-    const statusText = user.isAdmin ? 'Администратор' : 'Активен';
-    const uidVal = String(user.uid || user.id || '');
-
-    html += `
-      <div class="user-card-item" data-uid="${escapeAttr(uidVal)}" style="border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; background: #ffffff; cursor: pointer; transition: all 0.2s ease;">
-        <div style="font-weight: 700; font-size: 16px; color: #0f172a; word-break: break-all;">${escapeHtml(user.email || 'Без email')}</div>
-        <div style="font-size: 12px; color: #94a3b8; margin: 4px 0;">UID: ${escapeHtml(uidVal)}</div>
-        <div style="font-size: 13px; color: #0284c7; font-weight: 600; margin: 4px 0;">
-          Ур. ${escapeHtml(m.level)} · Верно: ${escapeHtml(m.correct)} (${escapeHtml(m.accuracyPercent)}%) · Время: ${escapeHtml(m.timeFormatted)}
-        </div>
-        <div style="font-size: 12px; color: #64748b;">Активность: ${escapeHtml(m.lastActiveFormatted)} | ${escapeHtml(statusText)}</div>
-      </div>
-    `;
-  });
-
-  html += `</div>`;
-  container.innerHTML = html;
-
-  container.querySelectorAll('.user-card-item').forEach(card => {
-    card.addEventListener('click', () => {
-      const uid = card.getAttribute('data-uid');
-      if (uid) openUserProfileView(uid);
-    });
-  });
-}
-
-async function openUserProfileView(uid, { isRefresh = false } = {}) {
-  const modal = ensureAdminModalElement();
-  activeProfileUid = uid;
-  modal.scrollTop = 0;
-
-  // Регистрируем профиль как отдельный вложенный шаг только при новом входе в профиль
-  if (!isRefresh && isOverlayOpen(ADMIN_OVERLAY_KEY)) {
-    registerOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY, handleProfileBackToList);
-  }
-
-  modal.innerHTML = `
-    <div style="max-width: 480px; margin: 0 auto; background: #ffffff; min-height: 100%; padding: 10px;">
-      
-      <div style="display: flex; justify-content: flex-end; align-items: center; padding: 10px 0 15px 0;">
-        <button type="button" id="admin-exit-red-btn-2" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
-      </div>
-
-      <div style="margin: 10px 0 20px 0;">
-        <button type="button" id="back-to-users-list" style="background: #22c55e; color: #ffffff; border: none; padding: 12px 24px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">← Назад к списку</button>
-      </div>
-
-      <div style="margin-bottom: 20px;">
-        <h2 style="font-size: 20px; font-weight: 700; margin: 0 0 5px 0; color: #0f172a;">Профиль:</h2>
-        <div style="font-size: 15px; color: #334155; word-break: break-all; font-weight: 600;">${escapeHtml(uid)}</div>
-      </div>
-
-      <div id="user-details-card" style="background: #f8fafc; border-radius: 16px; border: 1px solid #f1f5f9; padding: 18px; margin-bottom: 20px;">
-        <p style="text-align: center; color: #64748b;">Загрузка профиля...</p>
-      </div>
-
-      <div style="margin-top: 20px;">
-        <h4 style="font-size: 14px; color: #64748b; margin-bottom: 8px;">Данные Firestore (JSON):</h4>
-        <pre id="json-debug-view" style="background: #f1f5f9; padding: 14px; border-radius: 12px; font-size: 12px; color: #334155; overflow-x: auto; white-space: pre-wrap; font-family: monospace;"></pre>
-      </div>
-
-    </div>
-  `;
-
-  const exitBtn2 = modal.querySelector('#admin-exit-red-btn-2');
-  if (exitBtn2) {
-    exitBtn2.onclick = closeAdminModal;
-  }
-
-  const backBtn = modal.querySelector('#back-to-users-list');
-  if (backBtn) {
-    backBtn.onclick = closeUserProfileToList;
-  }
-
-  try {
-    const userDocRef = doc(db, "users", uid);
-    const docSnap = await getDoc(userDocRef);
-
-    if (activeProfileUid !== uid) return;
-
-    if (!docSnap.exists()) {
-      document.getElementById('user-details-card').innerHTML = `<p style="color: #ef4444;">Пользователь не найден.</p>`;
-      return;
-    }
-
-    const userData = docSnap.data();
-    const isAdmin = !!userData.isAdmin;
-    const m = formatUserMetricsSummary(userData);
-
-    const catErrorsHtml = m.categoryErrors.length > 0
-      ? m.categoryErrors.map(c => `<span style="display: inline-block; background: #fee2e2; color: #991b1b; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 600;">${escapeHtml(c.label)}: ${escapeHtml(c.count)}</span>`).join(' ')
-      : `<span style="font-size: 12px; color: #64748b;">Нет зафиксированных ошибок по категориям</span>`;
-
-    document.getElementById('user-details-card').innerHTML = `
-      <div style="font-size: 16px; font-weight: 600; color: #1e293b; margin-bottom: 12px;">
-        Статус: <span style="color: ${isAdmin ? '#16a34a' : '#475569'};">${isAdmin ? 'Администратор' : 'Обычный пользователь'}</span>
-      </div>
-
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; font-size: 13px; color: #334155;">
-        <div><b>Уровень:</b> ${escapeHtml(m.level)}</div>
-        <div><b>Точность:</b> ${escapeHtml(m.accuracyPercent)}%</div>
-        <div><b>Верно:</b> ${escapeHtml(m.correct)}</div>
-        <div><b>Ошибок:</b> ${escapeHtml(m.incorrect)}</div>
-        <div><b>Время:</b> ${escapeHtml(m.timeFormatted)}</div>
-        <div><b>Регистрация:</b> ${escapeHtml(m.regDateFormatted)}</div>
-      </div>
-
-      <div style="margin-bottom: 16px; padding-top: 10px; border-top: 1px solid #e2e8f0;">
-        <div style="font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 6px;">Ошибки по типам заданий:</div>
-        <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">${catErrorsHtml}</div>
-        <div style="font-size: 12px; color: #64748b;">Направления ошибок: Рус→Англ (${escapeHtml(m.ruEnErrors)}), Англ→Рус (${escapeHtml(m.enRuErrors)})</div>
-      </div>
-
-      <div style="display: flex; flex-direction: column; gap: 12px;">
-        <button type="button" id="toggle-admin-role-btn" style="background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
-          ${isAdmin ? 'Снять права админа' : 'Назначить админом'}
-        </button>
-
-        <button type="button" id="reset-user-counter-btn" style="background: #f59e0b; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
-          Обнулить счётчик заданий
-        </button>
-
-        <button type="button" id="delete-user-data-btn" style="background: #ffffff; color: #ef4444; border: 2px solid #fca5a5; padding: 12px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;">
-          🗑 Удалить данные
-        </button>
-      </div>
-    `;
-
-    document.getElementById('json-debug-view').textContent = JSON.stringify({ id: uid, ...userData }, null, 2);
-
-    document.getElementById('toggle-admin-role-btn').onclick = async () => {
-      try {
-        await updateDoc(userDocRef, { isAdmin: !isAdmin });
-        alert(isAdmin ? "Права администратора сняты." : "Пользователь назначен администратором!");
-        openUserProfileView(uid, { isRefresh: true });
-      } catch (err) {
-        alert("Ошибка изменения роли: " + (err?.message || err));
-      }
-    };
-
-    document.getElementById('reset-user-counter-btn').onclick = async () => {
-      if (confirm("Вы действительно хотите обнулить счётчик пройденных заданий и сбросить уровень?")) {
-        try {
-          await updateDoc(userDocRef, {
-            totalCorrect: 0,
-            totalIncorrect: 0,
-            currentLessonLevel: 1,
-            totalTimeSpent: 0,
-            errorStats: {}
-          });
-          await resetUserStatsAndCounters(uid);
-          alert("Прогресс и статистика сброшены!");
-          openUserProfileView(uid, { isRefresh: true });
-        } catch (err) {
-          alert("Ошибка обнуления: " + (err?.message || err));
-        }
-      }
-    };
-
-    document.getElementById('delete-user-data-btn').onclick = async () => {
-      if (confirm("Вы уверены, что хотите полностью удалить этого пользователя из базы?")) {
-        try {
-          await resetUserStatsAndCounters(uid);
-          await deleteDoc(userDocRef);
-          alert("Пользователь успешно удален.");
-          closeUserProfileToList();
-        } catch (err) {
-          alert("Ошибка удаления: " + (err?.message || err));
-        }
-      }
-    };
-
-  } catch (error) {
-    console.error("Ошибка загрузки профиля:", error);
-  }
-}
-
-async function renderAnalyticsTab() {
-  const contentContainer = document.getElementById('admin-tab-content');
-  if (!contentContainer) return;
-
-  contentContainer.innerHTML = `
-    <p style="text-align: center; color: #64748b; padding: 20px 0;">Расчёт аналитики...</p>
-  `;
-
-  try {
-    const usersSnap = await getDocs(collection(db, "users"));
-    const usersList = [];
-    usersSnap.forEach((docSnap) => {
-      usersList.push({ id: docSnap.id, ...docSnap.data() });
-    });
-
-    const summary = computeAdminAnalytics(usersList, 12);
-
-    const levelsHtml = summary.levelsDistribution.length > 0
-      ? summary.levelsDistribution.map(item => `
-          <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; font-size: 14px;">
-            <span style="font-weight: 600; color: #1e293b;">Уровень ${escapeHtml(item.level)}</span>
-            <span style="font-weight: 700; color: #0284c7;">${escapeHtml(item.count)} чел.</span>
-          </div>
-        `).join('')
-      : `<div style="font-size: 13px; color: #94a3b8;">Нет данных по уровням</div>`;
-
-    const errorCatsHtml = summary.topErrorCategories.length > 0
-      ? summary.topErrorCategories.map(item => `
-          <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 10px; font-size: 14px;">
-            <span style="font-weight: 600; color: #881337;">${escapeHtml(item.label)}</span>
-            <span style="font-weight: 700; color: #e11d48;">${escapeHtml(item.count)} ошибок</span>
-          </div>
-        `).join('')
-      : `<div style="font-size: 13px; color: #94a3b8;">Ошибок по категориям пока не зафиксировано</div>`;
-
-    contentContainer.innerHTML = `
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;">
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
-          <div style="font-size: 22px; font-weight: 800; color: #0f172a;">${escapeHtml(summary.totalUsers)}</div>
-          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Всего пользователей</div>
-        </div>
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
-          <div style="font-size: 22px; font-weight: 800; color: #16a34a;">${escapeHtml(summary.active7dCount)}</div>
-          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Активных за 7 дней</div>
-        </div>
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
-          <div style="font-size: 22px; font-weight: 800; color: #0284c7;">${escapeHtml(summary.accuracyPercent)}%</div>
-          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Точность ответов</div>
-        </div>
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
-          <div style="font-size: 20px; font-weight: 800; color: #0f172a;">${escapeHtml(summary.totalTimeFormatted)}</div>
-          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Суммарное время</div>
-        </div>
-      </div>
-
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 16px;">
-        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Динамика за 12 дней</div>
-        <div style="display: flex; gap: 16px; justify-content: center; margin-bottom: 12px; font-size: 12px; font-weight: 600;">
-          <div style="display: flex; align-items: center; gap: 6px; color: #334155;">
-            <span style="display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #22c55e;"></span> Активные (DAU)
-          </div>
-          <div style="display: flex; align-items: center; gap: 6px; color: #334155;">
-            <span style="display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #38bdf8;"></span> Новые пользователи
-          </div>
-        </div>
-        <canvas id="analytics-chart" style="width: 100%; height: 210px; display: block;"></canvas>
-      </div>
-
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 16px;">
-        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Распределение по уровням</div>
-        <div style="display: flex; flex-direction: column; gap: 8px;">
-          ${levelsHtml}
-        </div>
-      </div>
-
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px;">
-        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Ошибки по типам заданий</div>
-        <div style="display: flex; flex-direction: column; gap: 8px;">
-          ${errorCatsHtml}
-        </div>
-      </div>
-    `;
-
-    const canvas = document.getElementById('analytics-chart');
-    renderAnalyticsChart(canvas, summary.series);
-  } catch (err) {
-    console.error("Ошибка загрузки аналитики:", err);
-    contentContainer.innerHTML = `<p style="color: #ef4444; text-align: center;">Ошибка загрузки аналитики: ${escapeHtml(err?.message || err)}</p>`;
-  }
-}
+const activeConfig = resolveFirebaseConfig();
+const app = getApps().length > 0 ? getApp() : initializeApp(activeConfig);
+
+export const auth = getAuth(app);
+export const googleProvider = new GoogleAuthProvider();
+export const db = getFirestore(app);
 === FILE: src/main.js ===
 // src/main.js
 import './styles/evolution.css';
@@ -1085,7 +211,12 @@ import {
   stopErrorSpeech,
   isEnglishPhraseSpeechEnabled
 } from './utils/speechFeedback.js';
-import { calculateStyleLevel, calculateElementLevel, gameConfig } from './config/gameConfig.js';
+import {
+  calculateStyleLevel,
+  calculateElementLevel,
+  gameConfig,
+  getTestSettingsForLevel
+} from './config/gameConfig.js';
 import { applyStyleLevelToBody } from './utils/styleTheme.js';
 import { applyDynamicSplashScreen } from './utils/pwaBranding.js';
 import {
@@ -1198,10 +329,12 @@ document.addEventListener('DOMContentLoaded', () => {
   let availableUpdateVersion = null;
   let isOnline = isNetworkOnline();
 
+  const initialTestSettings = getTestSettingsForLevel(1, gameConfig);
   let isTestMode = false;
   let testQuestionsAnswered = 0;
   let testCorrectCount = 0;
-  let testSecondsLeft = gameConfig.testTimeSeconds;
+  let activeTestQuestionCount = initialTestSettings.questionCount;
+  let testSecondsLeft = initialTestSettings.timeSeconds;
   let testTimerInterval = null;
 
   let isSoundEnabled = localStorage.getItem('rkai_sound_enabled') !== 'false';
@@ -1214,6 +347,10 @@ document.addEventListener('DOMContentLoaded', () => {
     window.speechSynthesis.onvoiceschanged = () => {
       window.speechSynthesis.getVoices();
     };
+  }
+
+  function getActiveLevelTestConfig(lvl = currentLevel) {
+    return getTestSettingsForLevel(lvl, gameConfig);
   }
 
   function destroyActiveCaretHandle() {
@@ -1298,8 +435,9 @@ document.addEventListener('DOMContentLoaded', () => {
     readinessTracker.reset();
     clearReadinessStorage(null);
 
+    const guestTestSettings = getTestSettingsForLevel(1, gameConfig);
     const resetState = buildGuestResetState({
-      defaultTestSeconds: gameConfig.testTimeSeconds,
+      defaultTestSeconds: guestTestSettings.timeSeconds,
       resetGuestStorage: true
     });
 
@@ -1323,6 +461,7 @@ document.addEventListener('DOMContentLoaded', () => {
     isTestMode = resetState.isTestMode;
     testQuestionsAnswered = resetState.testQuestionsAnswered;
     testCorrectCount = resetState.testCorrectCount;
+    activeTestQuestionCount = guestTestSettings.questionCount;
     testSecondsLeft = resetState.testSecondsLeft;
     activeCategories = applyCategoriesForLevel(currentLevel, null, resetState.activeCategories);
 
@@ -1814,12 +953,15 @@ document.addEventListener('DOMContentLoaded', () => {
     clearPendingAdvance();
     stopErrorSpeech();
     stopTestTimerIfRunning();
+
+    const levelTestCfg = getActiveLevelTestConfig(currentLevel);
     isTestMode = true;
     sessionIndex = 0;
     currentInput = "";
     testQuestionsAnswered = 0;
     testCorrectCount = 0;
-    testSecondsLeft = gameConfig.testTimeSeconds;
+    activeTestQuestionCount = levelTestCfg.questionCount;
+    testSecondsLeft = levelTestCfg.timeSeconds;
     resetTaskPools();
     pickNewTask();
     renderTrainer();
@@ -1841,13 +983,14 @@ document.addEventListener('DOMContentLoaded', () => {
     clearPendingAdvance();
     stopErrorSpeech();
     stopTestTimerIfRunning();
+
+    const totalQ = activeTestQuestionCount;
+    const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
+    const earnedCorrect = testCorrectCount;
+
     isTestMode = false;
     sessionIndex = 0;
     currentInput = "";
-
-    const totalQ = gameConfig.testQuestionCount;
-    const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
-    const earnedCorrect = testCorrectCount;
 
     if (passed && earnedCorrect >= requiredCorrect) {
       const previousLevel = currentLevel;
@@ -1938,7 +1081,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (elementLevel >= 5) playSound('error');
       }
 
-      const totalQ = gameConfig.testQuestionCount;
+      const totalQ = activeTestQuestionCount;
       const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
 
       if (testQuestionsAnswered >= totalQ) {
@@ -2097,6 +1240,8 @@ document.addEventListener('DOMContentLoaded', () => {
     syncViewportMetrics();
     updateStyleLevel();
     const elementLevel = calculateElementLevel(totalCorrectAnswers);
+    const levelTestCfg = getActiveLevelTestConfig(currentLevel);
+    const displayTestTotalQ = isTestMode ? activeTestQuestionCount : levelTestCfg.questionCount;
 
     const showFeedback = elementLevel >= 1;
     const showCounters = elementLevel >= 2;
@@ -2164,7 +1309,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         ${isTestMode ? `
           <div style="margin-bottom: var(--ui-gap); background: rgba(170,59,255,0.1); padding: 6px 10px; border: 1px solid var(--accent); border-radius: 8px;">
-            <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${escapeHtml(testQuestionsAnswered)}/${escapeHtml(gameConfig.testQuestionCount)})</div>
+            <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${escapeHtml(testQuestionsAnswered)}/${escapeHtml(displayTestTotalQ)})</div>
             <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${escapeHtml(formatTime(testSecondsLeft))}</div>
           </div>
         ` : ''}
@@ -2484,11 +1629,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const startTestBtn = document.getElementById('start-test-btn');
     if (startTestBtn) {
       startTestBtn.onclick = () => {
-        const testMins = Math.floor(gameConfig.testTimeSeconds / 60);
-        const testSecs = gameConfig.testTimeSeconds % 60;
+        const lvlTestCfg = getActiveLevelTestConfig(currentLevel);
+        const testMins = Math.floor(lvlTestCfg.timeSeconds / 60);
+        const testSecs = lvlTestCfg.timeSeconds % 60;
         const timeStr = `${testMins > 0 ? testMins + ' мин. ' : ''}${testSecs > 0 ? testSecs + ' сек.' : ''}`;
 
-        if (confirm(`Вы переходите в режим тестирования на уровень ${currentLevel + 1}. Вам нужно ответить на ${gameConfig.testQuestionCount} вопросов за ${timeStr} (по схеме 7 рус-анг / 3 англ-рус). Начать?`)) {
+        if (confirm(`Вы переходите в режим тестирования на уровень ${currentLevel + 1}. Вам нужно ответить на ${lvlTestCfg.questionCount} вопросов за ${timeStr} (по схеме 7 рус-анг / 3 англ-рус). Начать?`)) {
           startTestMode();
         }
       };
@@ -2566,43 +1712,3 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
-=== FILE: src/utils/sessionReset.js ===
-// src/utils/sessionReset.js
-import { saveLocalCounters } from './statsTracker.js';
-import { resetTaskPools } from '../data/tasks.js';
-import { clearSavedCategories } from './categoryPreferences.js';
-
-/**
- * Формирует чистое начальное состояние уровней, счётчиков и сессии
- * при выходе из аккаунта (переходе в гостевой режим).
- */
-export function buildGuestResetState({ defaultTestSeconds = 120, resetGuestStorage = true } = {}) {
-  if (resetGuestStorage) {
-    saveLocalCounters(null, { correct: 0, incorrect: 0 });
-    clearSavedCategories(null);
-  }
-
-  resetTaskPools();
-
-  return {
-    currentUser: null,
-    isAdminUser: false,
-    currentLevel: 1,
-    sessionCorrectAnswers: 0,
-    sessionIncorrectAnswers: 0,
-    totalCorrectAnswers: 0,
-    totalIncorrectAnswers: 0,
-    sessionIndex: 0,
-    consecutiveErrors: 0,
-    currentInput: '',
-    lastFeedback: '',
-    lastFeedbackColor: '',
-    secondsElapsed: 0,
-    lastSyncedSeconds: 0,
-    isTestMode: false,
-    testQuestionsAnswered: 0,
-    testCorrectCount: 0,
-    testSecondsLeft: Math.max(10, Number(defaultTestSeconds) || 120),
-    activeCategories: ['statement']
-  };
-}

@@ -83,12 +83,14 @@ import {
   isNetworkOnline,
   subscribeNetworkStatus
 } from './utils/networkStatus.js';
+import { initExternalAnalytics, trackAnalyticsEvent } from './utils/externalAnalytics.js';
 import { escapeHtml, escapeAttr, toSafeNonNegativeInt } from './utils/security.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   const app = document.querySelector('#app');
   initViewportAdaptation();
   applyDynamicSplashScreen().catch(() => {});
+  initExternalAnalytics();
 
   const readinessTracker = createReadinessTracker({
     windowSize: gameConfig.readinessWindowSize,
@@ -795,6 +797,12 @@ document.addEventListener('DOMContentLoaded', () => {
     pickNewTask();
     renderTrainer();
 
+    trackAnalyticsEvent('test_start', {
+      level: currentLevel,
+      question_count: activeTestQuestionCount,
+      time_seconds: levelTestCfg.timeSeconds
+    });
+
     testTimerInterval = setInterval(() => {
       testSecondsLeft--;
       const testTimerEl = document.getElementById('test-timer-display');
@@ -816,12 +824,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const totalQ = activeTestQuestionCount;
     const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
     const earnedCorrect = testCorrectCount;
+    const isPassed = Boolean(passed && earnedCorrect >= requiredCorrect);
 
     isTestMode = false;
     sessionIndex = 0;
     currentInput = "";
 
-    if (passed && earnedCorrect >= requiredCorrect) {
+    if (isPassed) {
       const previousLevel = currentLevel;
       const unlockedLevel = currentLevel + 1;
       resetReadinessForLevel(currentUser, previousLevel);
@@ -830,6 +839,13 @@ document.addEventListener('DOMContentLoaded', () => {
       currentLevel = unlockedLevel;
       syncCategoriesWithLevel(currentLevel, currentUser);
       await syncUserProgressToCloud(true);
+
+      trackAnalyticsEvent('level_up', {
+        from_level: previousLevel,
+        to_level: unlockedLevel,
+        correct_count: earnedCorrect,
+        total_count: totalQ
+      });
 
       pickNewTask();
       renderTrainer();
@@ -849,6 +865,13 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       return;
     }
+
+    trackAnalyticsEvent('test_fail', {
+      level: currentLevel,
+      correct_count: earnedCorrect,
+      total_count: totalQ,
+      required_correct: requiredCorrect
+    });
 
     await syncUserProgressToCloud(true);
     alert(`Время вышло или недостаточно правильных ответов (${earnedCorrect}/${totalQ}, нужно >= ${requiredCorrect}). Вы остаетесь на текущем уровне, тренируйтесь дальше!`);
