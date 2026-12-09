@@ -86,6 +86,29 @@ import {
 import { initExternalAnalytics, trackAnalyticsEvent } from './utils/externalAnalytics.js';
 import { escapeHtml, escapeAttr, toSafeNonNegativeInt } from './utils/security.js';
 
+const REGISTERED_FLAG_STORAGE_KEY = 'rkai_has_registered_google';
+
+function readHasRegisteredBefore() {
+  try {
+    return localStorage.getItem(REGISTERED_FLAG_STORAGE_KEY) === 'true';
+  } catch (_) {
+    return false;
+  }
+}
+
+function markHasRegisteredBefore() {
+  try {
+    localStorage.setItem(REGISTERED_FLAG_STORAGE_KEY, 'true');
+  } catch (_) {}
+}
+
+function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+  if (user) {
+    return 'Выйти';
+  }
+  return hasRegisteredBefore ? 'Войти' : 'Регистрация';
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const app = document.querySelector('#app');
   initViewportAdaptation();
@@ -153,6 +176,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let lastSyncedSeconds = 0;
   let timerInterval = null;
   let currentUser = null;
+  let hasRegisteredBefore = readHasRegisteredBefore();
+  let isAuthActionInProgress = false;
   let isAdminUser = false;
   let userUnsubscribe = null;
   let deferredPrompt = null;
@@ -299,6 +324,48 @@ document.addEventListener('DOMContentLoaded', () => {
     syncReadinessForContext(null, currentLevel);
     updateStyleLevel();
     pickNewTask();
+  }
+
+  async function handleGoogleAuthAction() {
+    if (isAuthActionInProgress) return;
+    isAuthActionInProgress = true;
+    renderTrainer();
+
+    try {
+      const credential = await signInWithPopup(auth, googleProvider);
+      if (credential && credential.user) {
+        hasRegisteredBefore = true;
+        markHasRegisteredBefore();
+      }
+    } catch (error) {
+      if (error?.code !== 'auth/popup-closed-by-user' && error?.code !== 'auth/cancelled-popup-request') {
+        alert("Ошибка входа через Google: " + (error?.message || error));
+      }
+    } finally {
+      isAuthActionInProgress = false;
+      renderTrainer();
+    }
+  }
+
+  async function handleLogoutAction() {
+    if (isAuthActionInProgress) return;
+    isAuthActionInProgress = true;
+    renderTrainer();
+
+    try {
+      await syncUserProgressToCloud(true);
+      if (userUnsubscribe) {
+        userUnsubscribe();
+        userUnsubscribe = null;
+      }
+      resetAllLevelsAndCountersForLogout();
+      await signOut(auth);
+    } catch (error) {
+      alert("Ошибка выхода: " + (error?.message || error));
+    } finally {
+      isAuthActionInProgress = false;
+      renderTrainer();
+    }
   }
 
   function handleToggleCategory(cat) {
@@ -726,6 +793,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (user) {
       currentUser = user;
+      hasRegisteredBefore = true;
+      markHasRegisteredBefore();
       await initUserProfile(user);
 
       const userRef = doc(db, "users", user.uid);
@@ -1111,6 +1180,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const userLabelHtml = currentUser
       ? escapeHtml(currentUser.displayName || currentUser.email || 'Пользователь')
       : 'Гость';
+    const authButtonLabel = escapeHtml(getAuthActionButtonLabel(currentUser, hasRegisteredBefore));
     const safeFeedbackColor = lastFeedbackColor === '#22c55e' || lastFeedbackColor === '#ef4444' || lastFeedbackColor === '#eab308'
       ? lastFeedbackColor
       : 'inherit';
@@ -1142,9 +1212,9 @@ document.addEventListener('DOMContentLoaded', () => {
               <button id="share-top-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 14px; color: inherit; padding: 2px; line-height: 1;">📤</button>
             ` : ''}
             ${currentUser ? `
-              <button id="logout-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Выйти</button>
+              <button id="logout-btn" ${isAuthActionInProgress ? 'disabled' : ''} style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px; white-space: nowrap;">${authButtonLabel}</button>
             ` : `
-              <button id="login-trigger-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Войти</button>
+              <button id="login-trigger-btn" ${isAuthActionInProgress ? 'disabled' : ''} style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px; white-space: nowrap;">${authButtonLabel}</button>
             `}
           </div>
         </div>
@@ -1522,31 +1592,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const loginTriggerBtn = document.getElementById('login-trigger-btn');
     if (loginTriggerBtn) {
-      loginTriggerBtn.onclick = async () => {
-        try {
-          await signInWithPopup(auth, googleProvider);
-        } catch (error) {
-          alert("Ошибка входа: " + (error?.message || error));
-        }
-      };
+      loginTriggerBtn.onclick = handleGoogleAuthAction;
     }
 
     const logoutBtn = document.getElementById('logout-btn');
     if (logoutBtn) {
-      logoutBtn.onclick = async () => {
-        await syncUserProgressToCloud(true);
-        if (userUnsubscribe) {
-          userUnsubscribe();
-          userUnsubscribe = null;
-        }
-        resetAllLevelsAndCountersForLogout();
-        renderTrainer();
-        try {
-          await signOut(auth);
-        } catch (error) {
-          alert("Ошибка выхода: " + (error?.message || error));
-        }
-      };
+      logoutBtn.onclick = handleLogoutAction;
     }
 
     maybeShowStartupPresentation();

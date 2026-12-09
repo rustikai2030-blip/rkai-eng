@@ -130,7 +130,7 @@
 --- ./src/components/timerStatusBar.js ---
 3: function clampReadinessPercent(value) {
 --- ./src/components/onboarding.js ---
-115: function hideIntroModalDom() {
+122: function hideIntroModalDom() {
 --- ./src/components/teachersModal.js ---
 21: function ensureTeachersStyles() {
 120: function getTeachersModalElement() {
