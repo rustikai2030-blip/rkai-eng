@@ -52,6 +52,7 @@
 ./src/utils/adminStats.js
 ./src/utils/answerChecker.js
 ./src/utils/appUpdate.js
+./src/utils/authPrompt.js
 ./src/utils/caretHandle.js
 ./src/utils/categoryPreferences.js
 ./src/utils/externalAnalytics.js
@@ -156,9 +157,9 @@
 22: function sanitizePositiveInt(value, fallback, min = 1) {
 30: function normalizeLevelKey(level) {
 --- ./src/main.js ---
-91: function readHasRegisteredBefore() {
-99: function markHasRegisteredBefore() {
-105: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+97: function readHasRegisteredBefore() {
+105: function markHasRegisteredBefore() {
+111: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
 11: function extractDate(rawVal) {
 186: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
@@ -185,6 +186,11 @@
 8: function ensurePopstateListener() {
 --- ./src/utils/styleTheme.js ---
 6: function normalizeHue(hue) {
+--- ./src/utils/authPrompt.js ---
+12: function isPromptPermanentlyDismissed() {
+20: function setPromptPermanentlyDismissed(dismissed) {
+50: function ensureAuthPromptStyles() {
+202: function getOrCreateModalElement() {
 --- ./src/utils/externalAnalytics.js ---
 9: function hasValidMetrikaId(counterId) {
 14: function injectExternalScript(src, { async = true, defer = false, id = '' } = {}) {

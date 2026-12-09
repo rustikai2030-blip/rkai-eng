@@ -14,6 +14,7 @@ function autoReleaseManifestPlugin(mode = 'development') {
       const swFile = path.join(distDir, 'sw.js');
       const indexFile = path.join(distDir, 'index.html');
       const manifestFile = path.join(distDir, 'manifest.json');
+      const robotsFile = path.join(distDir, 'robots.txt');
 
       let baseVersion = 8;
       if (fs.existsSync(versionFile)) {
@@ -36,6 +37,12 @@ function autoReleaseManifestPlugin(mode = 'development') {
 
       fs.writeFileSync(versionFile, JSON.stringify(releasePayload, null, 2), 'utf-8');
 
+      // Генерируем robots.txt под окружение сборки
+      const robotsContent = isStaging
+        ? 'User-agent: *\nDisallow: /\n'
+        : 'User-agent: *\nAllow: /\n';
+      fs.writeFileSync(robotsFile, robotsContent, 'utf-8');
+
       if (fs.existsSync(swFile)) {
         const swContent = fs.readFileSync(swFile, 'utf-8');
         const updatedSw = swContent.replace(
@@ -56,6 +63,10 @@ function autoReleaseManifestPlugin(mode = 'development') {
             /<meta\s+name="apple-mobile-web-app-title"\s+content="([^"]*)"\s*\/?>/i,
             '<meta name="apple-mobile-web-app-title" content="Pareto TEST" />'
           );
+          htmlContent = htmlContent.replace(
+            /<meta\s+id="pareto-robots-meta"\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+            '<meta id="pareto-robots-meta" name="robots" content="noindex, nofollow, noarchive, nosnippet" />'
+          );
           fs.writeFileSync(indexFile, htmlContent, 'utf-8');
         }
 
@@ -67,6 +78,13 @@ function autoReleaseManifestPlugin(mode = 'development') {
             fs.writeFileSync(manifestFile, JSON.stringify(manifestData, null, 2), 'utf-8');
           } catch (_) {}
         }
+      } else if (fs.existsSync(indexFile)) {
+        let htmlContent = fs.readFileSync(indexFile, 'utf-8');
+        htmlContent = htmlContent.replace(
+          /<meta\s+id="pareto-robots-meta"\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+          '<meta id="pareto-robots-meta" name="robots" content="index, follow" />'
+        );
+        fs.writeFileSync(indexFile, htmlContent, 'utf-8');
       }
     }
   };

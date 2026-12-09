@@ -84,6 +84,7 @@ import {
   subscribeNetworkStatus
 } from './utils/networkStatus.js';
 import { initExternalAnalytics, trackAnalyticsEvent } from './utils/externalAnalytics.js';
+import { syncIndexingMeta } from './utils/indexingControl.js';
 import { escapeHtml, escapeAttr, toSafeNonNegativeInt } from './utils/security.js';
 import {
   shouldTriggerAuthPrompt,
@@ -117,6 +118,7 @@ function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 
 document.addEventListener('DOMContentLoaded', () => {
   const app = document.querySelector('#app');
+  syncIndexingMeta();
   initViewportAdaptation();
   applyDynamicSplashScreen().catch(() => {});
   initExternalAnalytics();
@@ -1654,4 +1656,4 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
   }
-}); 
+});
