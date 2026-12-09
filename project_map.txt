@@ -1,1604 +1,210 @@
-=== ./index.html ===
-    <div id="app"></div>
-=== ./package.json ===
-  "name": "eng",
-  "version": "0.0.0",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
-  "devDependencies": {
-    "vite": "^8.3.5"
-  "dependencies": {
-    "firebase": "^13.2.0"
-=== ./public/version.json ===
-  "version": 8,
-  "buildId": "2026-11-30-v8"
-=== ./public/manifest.json ===
-  "id": "/",
-  "name": "Pareto English",
-  "short_name": "Pareto",
-  "description": "Тренажёр английского языка по принципу Парето",
-  "lang": "ru",
-  "start_url": "/",
-  "scope": "/",
-  "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#0f172a",
-  "theme_color": "#0284c7",
-  "prefer_related_applications": false,
-  "icons": [
-      "src": "/icon-48.png",
-      "sizes": "48x48",
-      "type": "image/png",
-      "purpose": "any"
-      "src": "/icon-72.png",
-      "sizes": "72x72",
-      "type": "image/png",
-      "purpose": "any"
-      "src": "/icon-96.png",
-      "sizes": "96x96",
-      "type": "image/png",
-      "purpose": "any"
-      "src": "/icon-144.png",
-      "sizes": "144x144",
-      "type": "image/png",
-      "purpose": "any"
-      "src": "/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-      "src": "/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "maskable"
-      "src": "/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-      "src": "/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-=== ./public/sw.js ===
-const CACHE_VERSION = 8;
-const CACHE_PREFIX = "pareto-eng-cache";
-const CACHE_NAME = `${CACHE_PREFIX}-v${CACHE_VERSION}`;
-const CORE_ASSETS = [
-function isCacheableResponse(response) {
-    const cache = await caches.open(CACHE_NAME);
-    const clientList = await self.clients.matchAll({
-        const cache = await caches.open(CACHE_NAME);
-            const resp = await fetch(new Request(assetUrl, { cache: "reload" }));
-      const keys = await caches.keys();
-  const url = new URL(request.url);
-  const isVersionManifest = url.pathname === "/version.json";
-  const isNavigation =
-          const networkRequest = new Request(request, { cache: "no-store" });
-          const networkResponse = await fetch(networkRequest);
-            const cachedVersion = await caches.match("/version.json");
-          const cachedExact = await caches.match(request);
-          const cachedIndex = await caches.match("/index.html");
-          const cachedRoot = await caches.match("/");
-      const cachedResponse = await caches.match(request);
-      const networkFetchPromise = fetch(request)
-      const freshResponse = await networkFetchPromise;
-=== ./src/data/levels/level5.js ===
-export const level5KeyboardRows = [
-export const level5Words = [
-const level5ExtraRuEn = [
-const level5ExtraEnRu = [
-export const level5RuEn = [...level4RuEn, ...level5ExtraRuEn];
-export const level5EnRu = [...level4EnRu, ...level5ExtraEnRu];
-=== ./src/data/levels/level2.js ===
-export const level2KeyboardRows = [
-export const level2Words = level1Words.map((item) => ({ ...item }));
-export const level2NegativesRuEn = [
-export const level2NegativesEnRu = [
-export const level2RuEn = [...level1RuEn, ...level2NegativesRuEn];
-export const level2EnRu = [...level1EnRu, ...level2NegativesEnRu];
-=== ./src/data/levels/level1.js ===
-export const level1KeyboardRows = [
-export const level1Words = [
-export const level1RuEn = [
-export const level1EnRu = [
-=== ./src/data/levels/level3.js ===
-export const level3KeyboardRows = [
-export const level3Words = level2Words.map((item) => ({ ...item }));
-export const level3QuestionsRuEn = [
-export const level3QuestionsEnRu = [
-export const level3RuEn = [...level2RuEn, ...level3QuestionsRuEn];
-export const level3EnRu = [...level2EnRu, ...level3QuestionsEnRu];
-=== ./src/data/levels/level4.js ===
-export const level4KeyboardRows = [
-export const level4Words = [
-const level4ExtraRuEn = [
-const level4ExtraEnRu = [
-export const level4RuEn = [...level3RuEn, ...level4ExtraRuEn];
-export const level4EnRu = [...level3EnRu, ...level4ExtraEnRu];
-=== ./src/data/wrongPhrases.js ===
-export const initialWrongPhrases = {
-export function getWrongPhrases() {
-  const saved = localStorage.getItem('rkai_wrong_phrases');
-export function saveWrongPhrases(phrasesObj) {
-=== ./src/data/tasks.js ===
-export function getFullDictionaryWords() {
-  const fullDict = getDictionaryForLevel(MAX_REGISTERED_LEVEL);
-export const dictionaryWords = getFullDictionaryWords();
-export const grammarRules = `
-export const level1Tasks = {
-function shuffleArray(array) {
-  const arr = [...array];
-    const j = Math.floor(Math.random() * (i + 1));
-let shuffledRuEnPool = [];
-let shuffledEnRuPool = [];
-export function resetTaskPools() {
-function getNextTaskFromPool(poolType, sourcePool) {
-export function getCyclicTask(sessionIndex, levelTasks, activeCategories = null) {
-  const positionInCycle = sessionIndex % 10;
-  const isEnRu = positionInCycle >= 7;
-  let sourcePool = isEnRu ? levelTasks.enRu : levelTasks.ruEn;
-    const filtered = sourcePool.filter(t => activeCategories.includes(t.category));
-  const poolType = isEnRu ? 'enRu' : 'ruEn';
-  const rawTask = getNextTaskFromPool(poolType, sourcePool);
-  let task = { ...rawTask };
-=== ./src/levels/registry.js ===
-const levelModules = import.meta.glob('../data/levels/level*.js');
-function extractLevelNumber(filePath) {
-  const match = filePath.match(/level(\d+)\.js$/i);
-const LEVEL_LOADERS = {};
-  const lvlNum = extractLevelNumber(filePath);
-function normalizeLevelData(lvlNum, mod) {
-  const keyboardRows =
-  const words =
-  const ruEn =
-  const enRu =
-export const LEVELS_REGISTRY = {
-const detectedLevelNumbers = Object.keys(LEVEL_LOADERS).map(Number);
-export const MAX_REGISTERED_LEVEL =
-const inFlightLevelLoads = new Map();
-export async function ensureLevelLoaded(level = 1, { preloadDictionaryHistory = false } = {}) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-  const levelsToLoad = [];
-      const loader = LEVEL_LOADERS[lvl];
-      const promise = loader()
-          const normalized = normalizeLevelData(lvl, mod);
-export async function ensureAllLevelsLoaded() {
-export function getLevelConfig(level = 1) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-export function getTasksForLevel(level = 1) {
-export function getKeyboardRowsForLevel(level = 1) {
-function getWordKey(wordItem) {
-  const en = String(wordItem?.en || '').trim().toLowerCase();
-  const ru = String(wordItem?.ru || '').trim().toLowerCase();
-export function getDictionaryForLevel(level = 1) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-  const rawNewWords = getLevelConfig(clampedLevel)?.words || [];
-  const seenKeys = new Set();
-  const newWords = [];
-    const key = getWordKey(item);
-  const previousWords = [];
-    const prevList = LEVELS_REGISTRY[lvl]?.words || [];
-      const key = getWordKey(item);
-=== ./src/style.css ===
-=== ./src/styles/evolution.css ===
-=== ./src/firebase.js ===
-const STAGING_FIREBASE_CONFIG = {
-const PROD_FIREBASE_CONFIG = {
-function isProductionHostname() {
-  const host = String(window.location.hostname || "").toLowerCase();
-function isStagingHostname() {
-  const host = String(window.location.hostname || "").toLowerCase();
-export function isProductionHost() {
-function resolveFirebaseConfig() {
-const activeConfig = resolveFirebaseConfig();
-const app = getApps().length > 0 ? getApp() : initializeApp(activeConfig);
-export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-export const db = getFirestore(app);
-=== ./src/components/settingsModal.js ===
-const SETTINGS_MODAL_ID = 'settings-modal';
-const SETTINGS_STYLE_ID = 'settings-modal-styles';
-const SETTINGS_OVERLAY_KEY = 'settings-modal';
-const STATS_OVERLAY_KEY = 'settings-stats';
-const MONTH_NAMES = [
-const WEEKDAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-let currentStatsPeriod = 'days'; // 'days' | 'months' | 'years'
-let selectedYear = new Date().getFullYear();
-let selectedMonth = new Date().getMonth(); // 0..11
-let cachedStatsMap = {};
-let currentStatsUser = null;
-let currentModalCallbacks = {};
-function getGoogleAccountName(user) {
-function escapeHtml(text) {
-function ensureSettingsStyles() {
-  const style = document.createElement('style');
-function getSettingsModalElement() {
-  let modal = document.getElementById(SETTINGS_MODAL_ID);
-function hideSettingsModalDom() {
-  const modal = document.getElementById(SETTINGS_MODAL_ID);
-function returnFromStatsToMenuDom() {
-  const modal = document.getElementById(SETTINGS_MODAL_ID);
-function backFromStatsToMenu() {
-export function isSettingsModalOpen() {
-  const modal = document.getElementById(SETTINGS_MODAL_ID);
-export function closeSettingsModal() {
-function openSubmenuFromSettings(openSubmenuFn) {
-  const modal = getSettingsModalElement();
-export function openSettingsModal({ user, onBeforeOpen, onToggleEnglishSpeech } = {}) {
-  const wasAlreadyOpen = isSettingsModalOpen();
-  const modal = getSettingsModalElement();
-function renderSettingsMenu(user) {
-  const modal = getSettingsModalElement();
-  const enSpeechEnabled = isEnglishPhraseSpeechEnabled();
-        <button type="button" id="st-close-btn" class="st-btn-icon">✕ Закрыть</button>
-            <input type="checkbox" id="st-en-speech-toggle" ${enSpeechEnabled ? 'checked' : ''} />
-        <button type="button" id="st-open-how-to-learn-btn" class="st-menu-item">
-        <button type="button" id="st-open-teachers-btn" class="st-menu-item">
-        <button type="button" id="st-open-about-btn" class="st-menu-item">
-        <button type="button" id="st-open-stats-btn" class="st-menu-item">
-        <button type="button" id="st-open-feedback-btn" class="st-menu-item">
-  const speechToggle = modal.querySelector('#st-en-speech-toggle');
-      const nextEnabled = setEnglishPhraseSpeechEnabled(e.target.checked);
-    const now = new Date();
-    const wasStatsOpen = isOverlayOpen(STATS_OVERLAY_KEY);
-          <button type="button" id="st-back-menu-btn" class="st-btn-icon">← Назад</button>
-          <button type="button" id="st-close-btn" class="st-btn-icon">✕</button>
-function buildGoogleUserFieldHtml(user) {
-  const accountName = escapeHtml(getGoogleAccountName(user));
-function renderStatsView(user) {
-  const modal = getSettingsModalElement();
-  let bodyHtml = '';
-        <button type="button" id="st-back-menu-btn" class="st-btn-icon">← Настройки</button>
-        <button type="button" id="st-close-btn" class="st-btn-icon">✕</button>
-  const prevBtn = modal.querySelector('#st-prev-period');
-  const nextBtn = modal.querySelector('#st-next-period');
-function buildDaysViewHtml() {
-  const daysInMonth = new Date(selectedYear, selectedMonth + 1, 0).getDate();
-  const firstDayJs = new Date(selectedYear, selectedMonth, 1).getDay(); // 0 (Вс) .. 6 (Сб)
-  const startOffset = (firstDayJs + 6) % 7; // Сдвиг под понедельник (0 = Пн .. 6 = Вс)
-  const todayKey = getLocalDateKey();
-  let monthTasks = 0;
-  let monthSeconds = 0;
-  const monthPrefix = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-`;
-    const key = `${monthPrefix}${String(d).padStart(2, '0')}`;
-    const item = cachedStatsMap[key];
-  let cellsHtml = '';
-    const key = `${monthPrefix}${String(d).padStart(2, '0')}`;
-    const item = cachedStatsMap[key] || { tasks: 0, seconds: 0 };
-    const hasActivity = item.tasks > 0 || item.seconds > 0;
-    const isToday = key === todayKey;
-      <button type="button" id="st-prev-period" class="st-nav-arrow">‹</button>
-      <button type="button" id="st-next-period" class="st-nav-arrow">›</button>
-function buildMonthsViewHtml() {
-  let yearTasks = 0;
-  let yearSeconds = 0;
-  const monthRows = [];
-    const prefix = `${selectedYear}-${String(m + 1).padStart(2, '0')}-`;
-    let mTasks = 0;
-    let mSeconds = 0;
-      <button type="button" id="st-prev-period" class="st-nav-arrow">‹</button>
-      <button type="button" id="st-next-period" class="st-nav-arrow">›</button>
-        const hasActivity = row.tasks > 0 || row.seconds > 0;
-function buildYearsViewHtml() {
-  const yearAgg = {};
-  const currentYear = new Date().getFullYear();
-  let totalTasks = 0;
-  let totalSeconds = 0;
-    const year = parseInt(dateKey.slice(0, 4), 10);
-  const sortedYears = Object.keys(yearAgg)
-        const info = yearAgg[yr];
-        const hasActivity = info.tasks > 0 || info.seconds > 0;
-=== ./src/components/admin.js ===
-const ADMIN_MODAL_ID = 'admin-modal';
-const ADMIN_OVERLAY_KEY = 'admin-modal';
-const ADMIN_PROFILE_OVERLAY_KEY = 'admin-user-profile';
-let allUsers = [];
-let currentActiveTab = 'users';
-let currentOnCloseCallback = null;
-let activeProfileUid = null;
-function ensureAdminModalElement() {
-  let adminModal = document.getElementById(ADMIN_MODAL_ID);
-function hideAdminModalDom() {
-  const modal = document.getElementById(ADMIN_MODAL_ID);
-  const onClose = currentOnCloseCallback;
-function handleProfileBackToList() {
-export function isAdminModalOpen() {
-  const modal = document.getElementById(ADMIN_MODAL_ID);
-  const visible = Boolean(modal && modal.style.display !== 'none' && modal.style.display !== '');
-export function closeAdminModal() {
-  const hasProfileStep = isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY);
-  const hasAdminStep = isOverlayOpen(ADMIN_OVERLAY_KEY);
-export function closeUserProfileToList() {
-export async function openAdminPanel({ onClose } = {}) {
-  const currentUser = auth.currentUser;
-    const userDocRef = doc(db, "users", currentUser.uid);
-    const docSnap = await getDoc(userDocRef);
-  const adminModal = ensureAdminModalElement();
-  const wasAlreadyOpen = isOverlayOpen(ADMIN_OVERLAY_KEY);
-function renderAdminMainView() {
-  const modal = ensureAdminModalElement();
-        <button type="button" id="admin-exit-red-btn" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
-      <div id="admin-tab-content"></div>
-  const exitBtn = modal.querySelector('#admin-exit-red-btn');
-function renderPhrasesTab() {
-  const contentContainer = document.getElementById('admin-tab-content');
-  const phrases = getWrongPhrases();
-  let html = `
-        <button type="button" id="reset-phrases-default" style="background: #f59e0b; color: #fff; border: none; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;">Сбросить по умолч.</button>
-    const list = phrases[lvl] || [];
-        <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;" id="phrase-list-lvl-${lvl}">
-          <input type="text" id="new-phrase-lvl-${lvl}" placeholder="Новое выражение..." style="flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #38bdf8; font-size: 14px;" />
-      const lvl = btn.getAttribute('data-level');
-      const idx = parseInt(btn.getAttribute('data-index'), 10);
-      const lvl = btn.getAttribute('data-level');
-      const input = document.getElementById(`new-phrase-lvl-${lvl}`);
-      const val = sanitizePlainText(input.value, 200).trim();
-      const lvl = input.getAttribute('data-level');
-      const idx = parseInt(input.getAttribute('data-index'), 10);
-      const val = sanitizePlainText(input.value, 200).trim();
-  const resetBtn = contentContainer.querySelector('#reset-phrases-default');
-  const contentContainer = document.getElementById('admin-tab-content');
-  const activeVer = getLocalAppliedVersion();
-      <button type="button" id="force-update-all-btn" style="width: 100%; background: #0284c7; color: #ffffff; border: none; padding: 13px; border-radius: 25px; font-size: 15px; font-weight: 700; cursor: pointer;">
-        <input type="number" id="setting-style-step-input" value="${escapeAttr(gameConfig.stepPerStyleLevel)}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-        <input type="number" id="setting-element-step-input" value="${escapeAttr(gameConfig.stepPerElementLevel)}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-        <input type="number" id="setting-test-q-count" value="${escapeAttr(gameConfig.testQuestionCount)}" min="1" max="200" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-        <input type="number" id="setting-test-time" value="${escapeAttr(gameConfig.testTimeSeconds)}" min="10" max="3600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-        <input type="number" id="setting-pause-threshold-sec" value="${escapeAttr(gameConfig.readinessPauseThresholdSeconds)}" min="5" max="600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
-      <button type="button" id="save-settings-btn" style="width: 100%; background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">Сохранить настройки</button>
-  const forceUpdateBtn = contentContainer.querySelector('#force-update-all-btn');
-        const nextVersion = await triggerForceAppUpdateForAllUsers();
-  const saveSettingsBtn = contentContainer.querySelector('#save-settings-btn');
-      const styleVal = parseInt(document.getElementById('setting-style-step-input').value, 10);
-      const elementVal = parseInt(document.getElementById('setting-element-step-input').value, 10);
-      const testQCountVal = parseInt(document.getElementById('setting-test-q-count').value, 10);
-      const testTimeVal = parseInt(document.getElementById('setting-test-time').value, 10);
-      const pauseThresholdVal = parseInt(document.getElementById('setting-pause-threshold-sec').value, 10);
-  const contentContainer = document.getElementById('admin-tab-content');
-      <input type="text" id="admin-user-search" placeholder="Поиск по Email или UID..." style="width: 100%; padding: 14px 18px; border-radius: 12px; border: 2px solid #0f172a; font-size: 15px; box-sizing: border-box; outline: none;" />
-    <div id="admin-users-container">
-  const searchInput = contentContainer.querySelector('#admin-user-search');
-    const usersQuery = query(collection(db, "users"), orderBy("lastLogin", "desc"));
-    const querySnapshot = await getDocs(usersQuery);
-    const container = document.getElementById('admin-users-container');
-function filterAndRenderUsers(searchTerm) {
-  const container = document.getElementById('admin-users-container');
-  const term = String(searchTerm || '').toLowerCase().trim();
-  const filtered = allUsers.filter(u =>
-  let html = `<h3 style="font-size: 18px; font-weight: 700; color: #1e293b; margin-bottom: 12px;">Список пользователей (${filtered.length})</h3>`;
-    const m = formatUserMetricsSummary(user);
-    const statusText = user.isAdmin ? 'Администратор' : 'Активен';
-    const uidVal = String(user.uid || user.id || '');
-      const uid = card.getAttribute('data-uid');
-  const modal = ensureAdminModalElement();
-        <button type="button" id="admin-exit-red-btn-2" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
-        <button type="button" id="back-to-users-list" style="background: #22c55e; color: #ffffff; border: none; padding: 12px 24px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">← Назад к списку</button>
-      <div id="user-details-card" style="background: #f8fafc; border-radius: 16px; border: 1px solid #f1f5f9; padding: 18px; margin-bottom: 20px;">
-        <pre id="json-debug-view" style="background: #f1f5f9; padding: 14px; border-radius: 12px; font-size: 12px; color: #334155; overflow-x: auto; white-space: pre-wrap; font-family: monospace;"></pre>
-  const exitBtn2 = modal.querySelector('#admin-exit-red-btn-2');
-  const backBtn = modal.querySelector('#back-to-users-list');
-    const userDocRef = doc(db, "users", uid);
-    const docSnap = await getDoc(userDocRef);
-    const userData = docSnap.data();
-    const isAdmin = !!userData.isAdmin;
-    const m = formatUserMetricsSummary(userData);
-    const catErrorsHtml = m.categoryErrors.length > 0
-        <button type="button" id="toggle-admin-role-btn" style="background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
-        <button type="button" id="reset-user-counter-btn" style="background: #f59e0b; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
-        <button type="button" id="delete-user-data-btn" style="background: #ffffff; color: #ef4444; border: 2px solid #fca5a5; padding: 12px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;">
-  const contentContainer = document.getElementById('admin-tab-content');
-    const usersSnap = await getDocs(collection(db, "users"));
-    const usersList = [];
-    const summary = computeAdminAnalytics(usersList, 12);
-    const levelsHtml = summary.levelsDistribution.length > 0
-    const errorCatsHtml = summary.topErrorCategories.length > 0
-        <canvas id="analytics-chart" style="width: 100%; height: 210px; display: block;"></canvas>
-    const canvas = document.getElementById('analytics-chart');
-=== ./src/components/keyboard.js ===
-function shouldAutoCapitalize(getInputState) {
-  const state = getInputState();
-  const value = String(state.value ?? '');
-  const start = typeof state.selectionStart === 'number' ? state.selectionStart : value.length;
-  const end = typeof state.selectionEnd === 'number' ? state.selectionEnd : start;
-  const textBeforeCursor = value.slice(0, start);
-export function setupKeyboard({ level = 1, rows, getInputState, onInput, onBackspace, onSpace, onOk }) {
-  const rowsData = Array.isArray(rows) && rows.length > 0
-  const kbContainer = document.getElementById('keyboard');
-  const oldActionContainer = kbContainer.nextElementSibling;
-  let manualShiftOverride = null;
-  function isUpperCaseActive() {
-  function syncShiftVisual(shiftBtn) {
-    const upper = isUpperCaseActive();
-  let shiftButtonRef = null;
-  function refreshShiftState() {
-      const baseChar = btn.getAttribute('data-key');
-  function renderRows() {
-      const rowDiv = document.createElement('div');
-        const btn = document.createElement('button');
-          let backspaceInterval = null;
-          let backspaceTimeout = null;
-          const runBackspace = () => {
-          const startDeleting = (e) => {
-          const stopDeleting = () => {
-          const char = key;
-            const charToAdd = isUpperCaseActive() ? char.toUpperCase() : char;
-=== ./src/components/categoryFilters.js ===
-const LEVEL_CATEGORY_BUTTONS = Object.freeze([
-export function getCategoryButtonsForLevel(level = 1) {
-  const safeLevel = Math.max(1, Number(level) || 1);
-export function renderCategoryFilters({
-  const container = document.getElementById(containerId);
-  const buttons = getCategoryButtonsForLevel(currentLevel);
-  const activeList = Array.isArray(activeCategories) ? activeCategories : [];
-        const isActive = activeList.includes(btn.id);
-      const cat = btn.getAttribute('data-cat');
-=== ./src/components/howToLearnModal.js ===
-const HOW_TO_LEARN_MODAL_ID = 'how-to-learn-modal';
-const HOW_TO_LEARN_STYLE_ID = 'how-to-learn-modal-styles';
-const HOW_TO_LEARN_OVERLAY_KEY = 'how-to-learn-modal';
-export const HOW_TO_LEARN_SECTION_TITLE = 'Как обучаться?';
-export const HOW_TO_LEARN_SECTIONS = Object.freeze([
-function escapeHtml(text) {
-function ensureHowToLearnStyles() {
-  const style = document.createElement('style');
-function getHowToLearnModalElement() {
-  let modal = document.getElementById(HOW_TO_LEARN_MODAL_ID);
-function hideHowToLearnModalDom() {
-  const modal = document.getElementById(HOW_TO_LEARN_MODAL_ID);
-export function isHowToLearnModalOpen() {
-  const modal = document.getElementById(HOW_TO_LEARN_MODAL_ID);
-export function closeHowToLearnModal() {
-export function openHowToLearnModal() {
-  const wasAlreadyOpen = isHowToLearnModalOpen();
-  const modal = getHowToLearnModalElement();
-  const sectionsHtml = HOW_TO_LEARN_SECTIONS.map((section) => {
-    const paragraphsHtml = section.paragraphs
-        <button type="button" id="htl-close-btn" class="htl-btn-icon">✕ Закрыть</button>
-  const closeBtn = modal.querySelector('#htl-close-btn');
-=== ./src/components/simpleHint.js ===
-const HINT_MODAL_ID = 'simple-hint-modal';
-const HINT_STYLE_ID = 'simple-hint-styles';
-const OVERLAY_KEY = 'simple-hint';
-const COLUMNS_DATA = {
-function getHintConfigForLevel(level = 1) {
-  const safeLevel = Math.max(1, Number(level) || 1);
-function ensureHintStyles() {
-  const style = document.createElement('style');
-function getSimpleHintModalElement() {
-  let modal = document.getElementById(HINT_MODAL_ID);
-function hideSimpleHintDom() {
-  const modal = document.getElementById(HINT_MODAL_ID);
-function renderHintContent(modal, { columns, defaultIndex }) {
-    <button type="button" class="sh-floating-close" id="sh-close-btn" aria-label="Закрыть подсказку">✕</button>
-    <div class="sh-tabs" id="sh-tabs" style="grid-template-columns: repeat(${columns.length}, 1fr);">
-    <div class="sh-scroll-area" id="sh-scroll">
-        <div class="sh-col" data-col-id="${col.id}">
-  const closeBtn = modal.querySelector('#sh-close-btn');
-  const scrollArea = modal.querySelector('#sh-scroll');
-  const tabButtons = modal.querySelectorAll('#sh-tabs button');
-  function setActiveTab(index) {
-      const colIndex = Number(btn.getAttribute('data-col'));
-    const index = Math.round(scrollArea.scrollLeft / scrollArea.clientWidth);
-export function openSimpleHint(level = 1) {
-  const modal = getSimpleHintModalElement();
-  const alreadyOpen = isSimpleHintOpen();
-export function closeSimpleHint() {
-export function isSimpleHintOpen() {
-  const modal = document.getElementById(HINT_MODAL_ID);
-=== ./src/components/levelUpShareModal.js ===
-const MODAL_ID = 'level-up-share-modal';
-const STYLE_ID = 'level-up-share-styles';
-const OVERLAY_KEY = 'level-up-share';
-let activeOnFinish = null;
-let hasSettledChoice = false;
-function ensureStyles() {
-  const style = document.createElement('style');
-function getModalElement() {
-  let modal = document.getElementById(MODAL_ID);
-function hideModalDom() {
-  const modal = document.getElementById(MODAL_ID);
-  const callback = activeOnFinish;
-function resolveChoice(agreed) {
-  const callback = activeOnFinish;
-    const modal = document.getElementById(MODAL_ID);
-export function isLevelUpShareModalOpen() {
-  const modal = document.getElementById(MODAL_ID);
-export function promptLevelUpShare({ unlockedLevel, correctCount, totalCount }) {
-    const modal = getModalElement();
-    const wasAlreadyOpen = isLevelUpShareModalOpen();
-    const safeLevel = Math.max(2, Number(unlockedLevel) || 2);
-    const safeCorrect = Math.max(0, Number(correctCount) || 0);
-    const safeTotal = Math.max(1, Number(totalCount) || 1);
-          <button type="button" id="lus-no-btn" class="lus-btn lus-btn-no">Нет</button>
-          <button type="button" id="lus-yes-btn" class="lus-btn lus-btn-yes">Да</button>
-    const noBtn = modal.querySelector('#lus-no-btn');
-    const yesBtn = modal.querySelector('#lus-yes-btn');
-=== ./src/components/timerStatusBar.js ===
-function clampReadinessPercent(value) {
-  const num = Number(value);
-export function renderTimerStatusBar({
-  const container = document.getElementById(containerId);
-  const isPrevInteractive = showPreviousTaskButton && hasPreviousTask;
-  const readinessPercent = readiness ? clampReadinessPercent(readiness.percent) : 0;
-  const readinessStatus = readiness ? readiness.status : 'collecting';
-  const readinessHint = readiness ? readiness.hint : '';
-  const readinessTitle = readiness
-          <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;">Слова</button>
-            id="prev-task-btn"
-            id="sound-toggle-btn"
-            id="timer-display"
-            id="settings-btn"
-        <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>
-          id="test-readiness-indicator"
-  const prevTaskBtn = container.querySelector('#prev-task-btn');
-  const soundBtn = container.querySelector('#sound-toggle-btn');
-  const settingsBtn = container.querySelector('#settings-btn');
-=== ./src/components/onboarding.js ===
-const HIDE_INTRO_STORAGE_KEY = 'rkai_hide_intro';
-const INTRO_OVERLAY_KEY = 'intro-presentation';
-let activeIntroOnClose = null;
-export const projectPresentationHtml = `
-export const helpGuideHtml = `
-    <button id="open-simple-scheme-btn" style="width: 100%; padding: 14px 18px; background: #3b82f6; color: #ffffff; border: none; border-radius: 12px; font-size: 18px; font-weight: 700; cursor: pointer;">
-    <button id="reopen-intro-btn" style="width: 100%; padding: 14px 18px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 2px solid #38bdf8; border-radius: 12px; font-size: 18px; font-weight: 700; cursor: pointer;">
-export function bindHelpGuideActions(onRequestCloseParentModal) {
-  const schemeBtn = document.getElementById('open-simple-scheme-btn');
-export function isIntroHidden() {
-export function setIntroHidden(hidden) {
-function hideIntroModalDom() {
-  const introModal = document.getElementById('intro-presentation-modal');
-  const checkbox = document.getElementById('dont-show-intro-checkbox');
-  const onCloseCallback = activeIntroOnClose;
-export function closeProjectPresentation() {
-export function showProjectPresentation({ onClose } = {}) {
-  let introModal = document.getElementById('intro-presentation-modal');
-  const wasAlreadyOpen =
-          <h2 id="intro-modal-title" style="margin: 0; font-size: 22px; font-weight: 700; color: #ffffff; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">О проекте "Pareto English"</h2>
-            <button id="intro-share-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 16px; color: inherit; padding: 4px 6px; line-height: 1;">📤</button>
-            <button id="intro-close-top-btn" style="padding: 9px 15px; background: #272935; color: #f3f4f6; border: 1px solid #3f4254; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer;">✕</button>
-        <div id="intro-modal-body" style="flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 18px 2px; text-align: left;">
-            <input type="checkbox" id="dont-show-intro-checkbox" style="width: 20px; height: 20px; accent-color: #38bdf8; cursor: pointer;" />
-  const checkbox = document.getElementById('dont-show-intro-checkbox');
-  const closeIntroByButton = () => {
-  const closeTopBtn = document.getElementById('intro-close-top-btn');
-  const shareBtn = document.getElementById('intro-share-btn');
-  const bodyEl = document.getElementById('intro-modal-body');
-=== ./src/components/teachersModal.js ===
-const TEACHERS_MODAL_ID = 'teachers-modal';
-const TEACHERS_STYLE_ID = 'teachers-modal-styles';
-const TEACHERS_OVERLAY_KEY = 'teachers-modal';
-export const TEACHERS_SECTION_TITLE = 'Для преподавателей';
-export const TEACHERS_INFO_PARAGRAPHS = Object.freeze([
-function ensureTeachersStyles() {
-  const style = document.createElement('style');
-function getTeachersModalElement() {
-  let modal = document.getElementById(TEACHERS_MODAL_ID);
-function hideTeachersModalDom() {
-  const modal = document.getElementById(TEACHERS_MODAL_ID);
-export function isTeachersModalOpen() {
-  const modal = document.getElementById(TEACHERS_MODAL_ID);
-export function closeTeachersModal() {
-export function openTeachersModal() {
-  const wasAlreadyOpen = isTeachersModalOpen();
-  const modal = getTeachersModalElement();
-        <button type="button" id="tc-close-btn" class="tc-btn-icon">✕ Закрыть</button>
-  const closeBtn = modal.querySelector('#tc-close-btn');
-=== ./src/components/modals.js ===
-const MAIN_MODAL_OVERLAY_KEY = 'main-modal';
-let activeLessonLevel = 1;
-function renderDictionaryWordRow(wordItem) {
-  const safeEnAttr = escapeAttr(wordItem?.en || '');
-  const safeEnHtml = escapeHtml(wordItem?.en || '');
-  const safeRuHtml = escapeHtml(wordItem?.ru || '');
-  const safeNoteHtml = wordItem?.note
-function renderDictionarySectionDivider(labelText = 'Ранее изученные слова') {
-function hideMainModalDom() {
-  const modal = document.getElementById('modal');
-export function setupModals({ currentLevel = 1 } = {}) {
-    const modalDiv = document.createElement('div');
-          <h2 id="modal-title" style="margin: 0; font-size: 22px; font-weight: 800; color: #f8fafc;">Словарь</h2>
-            id="close-modal"
-        <div id="modal-content" style="display: flex; flex-direction: column; gap: 10px; line-height: 1.4;"></div>
-  const modal = document.getElementById('modal');
-  const modalTitle = document.getElementById('modal-title');
-  const modalContent = document.getElementById('modal-content');
-  function openModal(titleText, contentHtml) {
-    const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
-  const wordsBtn = document.getElementById('words-btn');
-      const targetLevel = activeLessonLevel;
-      const previousSectionHtml = previousWords.length > 0
-      const html = `
-      const wordRows = modalContent.querySelectorAll('.dict-word-row');
-        const triggerSpeak = () => {
-          const wordToSpeak = row.getAttribute('data-en');
-  const rulesBtn = document.getElementById('rules-btn');
-  const closeModal = document.getElementById('close-modal');
-export function openHelpGuideModal() {
-  const modal = document.getElementById('modal');
-  const modalTitle = document.getElementById('modal-title');
-  const modalContent = document.getElementById('modal-content');
-  const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
-  const reopenIntroBtn = document.getElementById('reopen-intro-btn');
-=== ./src/components/feedbackModal.js ===
-const FEEDBACK_MODAL_ID = 'feedback-modal';
-const FEEDBACK_STYLE_ID = 'feedback-modal-styles';
-const FEEDBACK_OVERLAY_KEY = 'feedback-modal';
-export const FEEDBACK_TARGET_EMAIL = 'rustikai2030@gmail.com';
-export const FEEDBACK_SECTION_TITLE = 'Ошибки и идеи';
-function escapeHtml(text) {
-function ensureFeedbackStyles() {
-  const style = document.createElement('style');
-function getFeedbackModalElement() {
-  let modal = document.getElementById(FEEDBACK_MODAL_ID);
-function hideFeedbackModalDom() {
-  const modal = document.getElementById(FEEDBACK_MODAL_ID);
-export function isFeedbackModalOpen() {
-  const modal = document.getElementById(FEEDBACK_MODAL_ID);
-export function closeFeedbackModal() {
-function buildDeviceInfoBlock(user) {
-  const lines = [];
-function buildMailPayload({ topicLabel, messageText, includeDeviceInfo, user }) {
-  const subject = `[Pareto English] ${topicLabel}`;
-  const parts = [messageText.trim()];
-    const meta = buildDeviceInfoBlock(user);
-    const textarea = document.createElement('textarea');
-    const ok = document.execCommand('copy');
-export function openFeedbackModal({ user = null } = {}) {
-  const wasAlreadyOpen = isFeedbackModalOpen();
-  const modal = getFeedbackModalElement();
-  let selectedTopic = 'Ошибка';
-        <button type="button" id="fb-close-btn" class="fb-btn-icon">✕ Закрыть</button>
-            id="fb-message-input"
-          <input type="checkbox" id="fb-include-meta" checked />
-          <button type="button" id="fb-send-btn" class="fb-primary-btn">
-          <button type="button" id="fb-copy-btn" class="fb-secondary-btn">
-        <div id="fb-status-msg" class="fb-status" role="status" aria-live="polite"></div>
-  const closeBtn = modal.querySelector('#fb-close-btn');
-  const topicButtons = modal.querySelectorAll('.fb-topic-btn');
-  const messageInput = modal.querySelector('#fb-message-input');
-  const includeMetaCheckbox = modal.querySelector('#fb-include-meta');
-  const sendBtn = modal.querySelector('#fb-send-btn');
-  const copyBtn = modal.querySelector('#fb-copy-btn');
-  const statusEl = modal.querySelector('#fb-status-msg');
-  const setStatus = (msg, isError = false) => {
-    const text = messageInput.value.trim();
-    const mailtoUrl =
-    const text = messageInput.value.trim();
-    const fullCopyText = `Кому: ${FEEDBACK_TARGET_EMAIL}\nТема: ${subject}\n\n${body}`;
-    const copied = await copyToClipboard(fullCopyText);
-=== ./src/components/previousTaskModal.js ===
-const PREV_TASK_MODAL_ID = 'previous-task-modal';
-const PREV_TASK_STYLE_ID = 'previous-task-modal-styles';
-const PREV_TASK_OVERLAY_KEY = 'previous-task-modal';
-function escapeHtml(text) {
-function ensurePreviousTaskStyles() {
-  const style = document.createElement('style');
-function getPreviousTaskModalElement() {
-  let modal = document.getElementById(PREV_TASK_MODAL_ID);
-function hidePreviousTaskModalDom() {
-  const modal = document.getElementById(PREV_TASK_MODAL_ID);
-export function isPreviousTaskModalOpen() {
-  const modal = document.getElementById(PREV_TASK_MODAL_ID);
-export function closePreviousTaskModal() {
-function renderTaskCardHtml(item, isLatest) {
-  const directionLabel = item.direction === 'en-ru' ? 'Англ → Рус' : 'Рус → Англ';
-  const showExpectedDiff =
-export function openPreviousTaskModal({ onClose } = {}) {
-  const modal = getPreviousTaskModalElement();
-  const wasAlreadyOpen = isPreviousTaskModalOpen();
-  const historyList = getCompletedTasksHistory({ newestFirst: true });
-  const contentHtml = historyList.length > 0
-        <h2 id="pt-modal-title" class="pt-title">Предыдущее задание</h2>
-        <button type="button" id="pt-close-btn" class="pt-close-btn">✕ Закрыть</button>
-  const handleClose = () => {
-  const closeBtn = modal.querySelector('#pt-close-btn');
-=== ./src/config/gameConfig.js ===
-export const DEFAULT_GAME_CONFIG = Object.freeze({
-export const gameConfig = {
-function sanitizePositiveInt(value, fallback, min = 1) {
-  const num = Number(value);
-export function applyGameSettings(rawData = {}) {
-export async function loadGameSettings() {
-    const settingsRef = doc(db, "settings", "game");
-    const docSnap = await getDoc(settingsRef);
-export async function saveGameSettings(nextValues) {
-  const normalized = {
-  const settingsRef = doc(db, "settings", "game");
-export function calculateStyleLevel(totalCorrect) {
-  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
-export function calculateElementLevel(totalCorrect) {
-  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
-  const level = Math.floor(safeCorrect / gameConfig.stepPerElementLevel);
-=== ./src/main.js ===
-  const app = document.querySelector('#app');
-  const readinessTracker = createReadinessTracker({
-  function syncReadinessForContext(user = currentUser, level = currentLevel) {
-    const savedAttempts = loadReadinessAttempts(user, level);
-  function persistCurrentReadiness(user = currentUser, level = currentLevel) {
-  function resetReadinessForLevel(user = currentUser, level = currentLevel) {
-  function syncReadinessThresholdFromConfig() {
-  let sessionCorrectAnswers = 0;
-  let sessionIncorrectAnswers = 0;
-  const initialCounters = getLocalCounters(null);
-  let totalCorrectAnswers = initialCounters.correct;
-  let totalIncorrectAnswers = initialCounters.incorrect;
-  let pendingCategoryErrors = {};
-  let pendingDirectionErrors = { ruEn: 0, enRu: 0 };
-  let unsyncedAnswersCount = 0;
-  const CLOUD_SYNC_BATCH_SIZE = 10;
-  let sessionIndex = 0;
-  let currentLevel = 1;
-  let activeCategories = loadSavedCategoriesForLevel(null, 1, ['statement']);
-  let consecutiveErrors = 0;
-  let currentTask = null;
-  let isEnglishToRussian = false;
-  let currentInput = "";
-  let lastFeedback = "";
-  let lastFeedbackColor = "";
-  let isAdvancingAfterSpeech = false;
-  let advanceTimeoutId = null;
-  let activeCaretHandle = null;
-  let secondsElapsed = 0;
-  let lastSyncedSeconds = 0;
-  let timerInterval = null;
-  let currentUser = null;
-  let isAdminUser = false;
-  let userUnsubscribe = null;
-  let deferredPrompt = null;
-  let hasShownStartupPresentation = false;
-  let availableUpdateVersion = null;
-  let isOnline = isNetworkOnline();
-  let isTestMode = false;
-  let testQuestionsAnswered = 0;
-  let testCorrectCount = 0;
-  let testSecondsLeft = gameConfig.testTimeSeconds;
-  let testTimerInterval = null;
-  let isSoundEnabled = localStorage.getItem('rkai_sound_enabled') !== 'false';
-  let isEnglishPhraseSpeechActive = isEnglishPhraseSpeechEnabled();
-  const MAX_INPUT_LENGTH = 35;
-  function destroyActiveCaretHandle() {
-  function resetViewportPosition() {
-  function syncInputWithoutAutoCaret(inputEl, fallbackCaret = null) {
-    const caretPos = typeof fallbackCaret === 'number'
-  function clearPendingAdvance() {
-  function stopTestTimerIfRunning() {
-  function getAvailableCategoriesForLevel(lvl) {
-  function applyCategoriesForLevel(lvl, user = currentUser, preferredCategories = null) {
-    const available = getAvailableCategoriesForLevel(lvl);
-    const resolved = Array.isArray(preferredCategories)
-  function syncCategoriesWithLevel(lvl, user = currentUser) {
-  function resetAllLevelsAndCountersForLogout() {
-    const resetState = buildGuestResetState({
-  function handleToggleCategory(cat) {
-    const available = getAvailableCategoriesForLevel(currentLevel);
-    const currentValid = normalizeCategoriesForLevel(activeCategories, available);
-      const filtered = currentValid.filter(c => c !== cat);
-  const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
-  const audioCtx = AudioCtxClass ? new AudioCtxClass() : null;
-  function playSound(type) {
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-  function speakCorrectAnswerAndWait(spokenText, onDone) {
-    let finished = false;
-    const finishOnce = () => {
-    const estimatedMs = Math.min(3500, Math.max(1400, spokenText.length * 95 + 600));
-        const reg = await navigator.serviceWorker.register('/sw.js');
-    const isAssetError = event?.target && (event.target.tagName === 'SCRIPT' || event.target.tagName === 'LINK');
-    const prevInput = document.getElementById('answer-display');
-    const savedCaret = prevInput ? prevInput.selectionStart : null;
-    const nextInput = document.getElementById('answer-display');
-    const nextVer = ver || null;
-    const wasBannerShown = Boolean(availableUpdateVersion);
-    const prevInput = document.getElementById('answer-display');
-    const savedCaret = prevInput ? prevInput.selectionStart : null;
-        const nextInput = document.getElementById('answer-display');
-    const nextInput = document.getElementById('answer-display');
-  function flushSessionTime(flushCloudNow = false) {
-    const deltaSeconds = secondsElapsed - lastSyncedSeconds;
-      const userRef = doc(db, "users", currentUser.uid);
-          const regs = await navigator.serviceWorker.getRegistrations();
-  function updateStyleLevel() {
-    const styleLevel = calculateStyleLevel(totalCorrectAnswers);
-  function getWrongPhrase(errorsCount) {
-    const phrases = getWrongPhrases();
-    const lvl = Math.min(Math.max(errorsCount, 1), 5);
-    const list = phrases[lvl] || phrases[1];
-  function recordCurrentTaskError() {
-    const cat = currentTask?.category || 'unknown';
-  function buildErrorIncrementPayload() {
-    const payload = {};
-  function clearPendingErrorCounters() {
-  function saveAcceptedTaskToSessionHistory(acceptedAnswerText) {
-    const questionText = isEnglishToRussian ? currentTask.en : currentTask.ru;
-    const expectedAnswer = isEnglishToRussian
-    const deltaSeconds = secondsElapsed - lastSyncedSeconds;
-    const hasPendingData =
-      const userRef = doc(db, "users", currentUser.uid);
-      const errorIncrements = buildErrorIncrementPayload();
-      const updatePayload = {
-      const userRef = doc(db, "users", user.uid);
-      const docSnap = await getDoc(userRef);
-        const localCounters = getLocalCounters(user);
-        const data = docSnap.data();
-        const localCounters = getLocalCounters(user);
-        const extraFields = {
-      const userRef = doc(db, "users", user.uid);
-          const data = docSnap.data();
-          const newAdminStatus = !!data.isAdmin;
-  function getCurrentTasksForLevel(lvl) {
-  function pickNewTask() {
-    const tasks = getCurrentTasksForLevel(currentLevel);
-    const categoriesToUse = isTestMode ? getAvailableCategoriesForLevel(currentLevel) : activeCategories;
-    const result = getCyclicTask(sessionIndex, tasks, categoriesToUse);
-  function formatTime(totalSeconds) {
-    const safeSec = toSafeNonNegativeInt(totalSeconds, 0);
-    const mins = Math.floor(safeSec / 60);
-    const secs = safeSec % 60;
-  function startTimer() {
-      const timerEl = document.getElementById('timer-display');
-      const elementLevel = calculateElementLevel(totalCorrectAnswers);
-  function startTestMode() {
-      const testTimerEl = document.getElementById('test-timer-display');
-    const totalQ = gameConfig.testQuestionCount;
-    const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
-    const earnedCorrect = testCorrectCount;
-      const previousLevel = currentLevel;
-      const unlockedLevel = currentLevel + 1;
-      const wantsShare = await promptLevelUpShare({
-    const elementLevel = calculateElementLevel(totalCorrectAnswers);
-        const updatedCounters = await recordAnswerAttempt({
-        const updatedCounters = await recordAnswerAttempt({
-      const totalQ = gameConfig.testQuestionCount;
-      const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
-    const updatedCounters = await recordAnswerAttempt({
-      const shouldSpeakEnglish =
-          const inputEl = document.getElementById('answer-display');
-        const inputEl = document.getElementById('answer-display');
-        const phrase = customErrorHint || getWrongPhrase(consecutiveErrors);
-        const inputEl = document.getElementById('answer-display');
-  function maybeShowStartupPresentation() {
-          const inputEl = document.getElementById('answer-display');
-  function renderTrainer() {
-    const elementLevel = calculateElementLevel(totalCorrectAnswers);
-    const showFeedback = elementLevel >= 1;
-    const showCounters = elementLevel >= 2;
-    const showShareButton = !isTestMode && showCounters;
-    const showTimer = elementLevel >= 3 && !isTestMode;
-    const showTestButton = elementLevel >= 4;
-    const showReadiness = showTestButton && !isTestMode;
-    const readinessData = showReadiness ? readinessTracker.getReadiness() : null;
-    const showSoundToggle = elementLevel >= 5;
-    const showSettingsButton = Boolean(currentUser) && elementLevel >= 7;
-    const showPreviousTaskButton = elementLevel >= gameConfig.maxElementLevel;
-    const showSoftUpdateBanner = Boolean(availableUpdateVersion) && !isTestMode;
-    const hasPrevTask = hasCompletedTasksHistory();
-    const userLabelHtml = currentUser
-    const safeFeedbackColor = lastFeedbackColor === '#22c55e' || lastFeedbackColor === '#ef4444' || lastFeedbackColor === '#eab308'
-          <div id="soft-update-banner" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: var(--ui-gap); border-radius: 8px; background: var(--accent-bg); border: 1px solid var(--accent); font-size: 12px;">
-            <button type="button" id="apply-soft-update-btn" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; background: var(--accent); color: #fff; border: none; flex-shrink: 0;">Обновить</button>
-              <span id="network-status-badge" title="Нет подключения к интернету. Прогресс сохраняется локально." style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #f59e0b; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); white-space: nowrap;">
-              <button id="share-top-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 14px; color: inherit; padding: 2px; line-height: 1;">📤</button>
-              <button id="logout-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Выйти</button>
-              <button id="login-trigger-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Войти</button>
-        <div id="timer-status-bar-container"></div>
-            <button id="start-test-btn" style="width: 100%; padding: clamp(7px, 1.2dvh, 10px); font-weight: bold; font-size: clamp(13px, 2dvh, 15px); cursor: pointer; border-radius: 8px;">Перейти на ${escapeHtml(currentLevel + 1)} уровень (тест)</button>
-        <div id="category-filters-container"></div>
-            <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${escapeHtml(formatTime(testSecondsLeft))}</div>
-            <button id="install-pwa-btn" style="width: 100%; padding: 8px; font-size: 14px; font-weight: bold; cursor: pointer; border-radius: 8px;">📲 Установить приложение</button>
-            <button id="admin-panel-btn" style="padding: 5px 12px; font-size: 12px; font-weight: bold; cursor: pointer; border-radius: 6px;">📊 Админ-панель</button>
-            <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${escapeAttr(currentInput)}" />
-            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${safeFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px); visibility: ${showFeedback || lastFeedback ? 'visible' : 'hidden'};">${escapeHtml(lastFeedback)}</div>
-            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; margin-bottom: var(--ui-gap); color: ${safeFeedbackColor}; line-height: 1.15; visibility: ${showFeedback ? 'visible' : 'hidden'};">${escapeHtml(lastFeedback)}</div>
-            <div id="options-container" style="display: flex; flex-direction: column; gap: clamp(6px, 1dvh, 10px);">
-        <div id="keyboard"></div>
-            const inputEl = document.getElementById('answer-display');
-      const inputEl = document.getElementById('answer-display');
-      let refreshShift = () => {};
-        const placeCaretAtClientXByTouch = (clientX) => {
-          const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
-        let touchStartPoint = null;
-        let touchMoved = false;
-          const touch = e.touches[0];
-          const touch = e.touches[0];
-          const changedTouch = e.changedTouches && e.changedTouches[0];
-      const kbApi = setupKeyboard({
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          const val = inputEl.value;
-            const nextVal = val.substring(0, start) + char + val.substring(end);
-            const nextCaret = start + 1;
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          const val = inputEl.value;
-            const nextVal = val.substring(0, start) + val.substring(end);
-            const nextVal = val.substring(0, start - 1) + val.substring(start);
-            const nextCaret = start - 1;
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          const val = inputEl.value;
-            const nextVal = val.substring(0, start) + " " + val.substring(end);
-            const nextCaret = start + 1;
-          const normalizedInput = normalizeTranslationInput(currentInput);
-          const checkResult = evaluateTranslationAnswer(normalizedInput, currentTask.en);
-    const applySoftUpdateBtn = document.getElementById('apply-soft-update-btn');
-        const versionToApply = availableUpdateVersion;
-    const shareTopBtn = document.getElementById('share-top-btn');
-    const startTestBtn = document.getElementById('start-test-btn');
-        const testMins = Math.floor(gameConfig.testTimeSeconds / 60);
-        const testSecs = gameConfig.testTimeSeconds % 60;
-        const timeStr = `${testMins > 0 ? testMins + ' мин. ' : ''}${testSecs > 0 ? testSecs + ' сек.' : ''}`;
-    const installBtn = document.getElementById('install-pwa-btn');
-    const adminBtn = document.getElementById('admin-panel-btn');
-            const inputEl = document.getElementById('answer-display');
-    const loginTriggerBtn = document.getElementById('login-trigger-btn');
-    const logoutBtn = document.getElementById('logout-btn');
-  function setupOptions() {
-    const optionButtons = document.querySelectorAll('.option-btn');
-        const chosenText = btn.textContent.trim();
-        const isCorrect = chosenText === currentTask.correct;
-=== ./src/utils/adminStats.js ===
-const CATEGORY_LABELS = {
-function extractDate(rawVal) {
-    const d = rawVal.toDate();
-    const d = new Date(rawVal);
-    const d = new Date(rawVal);
-export function formatUserMetricsSummary(userData = {}) {
-  const correct = Math.max(0, Number(userData.totalCorrect) || 0);
-  const incorrect = Math.max(0, Number(userData.totalIncorrect) || 0);
-  const totalAnswers = correct + incorrect;
-  const accuracyPercent = totalAnswers > 0
-  const level = Math.max(1, Number(userData.currentLessonLevel) || 1);
-  const timeFormatted = formatStatsDuration(userData.totalTimeSpent || 0);
-  const byCategoryRaw = userData.errorStats?.byCategory || {};
-  const categoryErrors = Object.entries(byCategoryRaw)
-  const byDirectionRaw = userData.errorStats?.byDirection || {};
-  const ruEnErrors = Math.max(0, Number(byDirectionRaw.ruEn) || 0);
-  const enRuErrors = Math.max(0, Number(byDirectionRaw.enRu) || 0);
-  const regDateObj = extractDate(userData.createdAt);
-  const regDateFormatted = regDateObj ? regDateObj.toLocaleDateString('ru-RU') : '—';
-  const lastActiveObj = extractDate(userData.lastActive) || extractDate(userData.lastLogin);
-  const lastActiveFormatted = lastActiveObj ? lastActiveObj.toLocaleDateString('ru-RU') : '—';
-export function computeAdminAnalytics(usersList = [], daysCount = 12) {
-  const safeUsers = Array.isArray(usersList) ? usersList : [];
-  const totalUsers = safeUsers.length;
-  const now = new Date();
-  const todayKey = getLocalDateKey(now);
-  const sevenDaysAgo = new Date(now);
-  const sevenDaysAgoKey = getLocalDateKey(sevenDaysAgo);
-  let totalCorrect = 0;
-  let totalIncorrect = 0;
-  let totalSeconds = 0;
-  let active7dCount = 0;
-  const dauByDay = {};
-  const regByDay = {};
-  const levelCounts = {};
-  const aggCategoryErrors = {};
-    const correct = Math.max(0, Number(user.totalCorrect) || 0);
-    const incorrect = Math.max(0, Number(user.totalIncorrect) || 0);
-    const seconds = Math.max(0, Number(user.totalTimeSpent) || 0);
-    const level = Math.max(1, Number(user.currentLessonLevel) || 1);
-    const byCategoryRaw = user.errorStats?.byCategory || {};
-      const n = Math.max(0, Number(cnt) || 0);
-    const activityDate = extractDate(user.lastActive) || extractDate(user.lastLogin);
-      const actKey = getLocalDateKey(activityDate);
-    const regDate = extractDate(user.createdAt) || extractDate(user.lastLogin);
-      const regKey = getLocalDateKey(regDate);
-  const totalAnswers = totalCorrect + totalIncorrect;
-  const accuracyPercent = totalAnswers > 0
-  const labels = [];
-  const dauSeries = [];
-  const regSeries = [];
-  const safeDays = Math.max(3, Math.min(60, Number(daysCount) || 12));
-    const d = new Date(now);
-    const mStr = String(d.getMonth() + 1).padStart(2, '0');
-    const dayStr = String(d.getDate()).padStart(2, '0');
-    const key = getLocalDateKey(d);
-  const levelsDistribution = Object.keys(levelCounts)
-  const topErrorCategories = Object.entries(aggCategoryErrors)
-function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
-  const count = values.length;
-  const stepX = count > 1 ? plotWidth / (count - 1) : 0;
-  const getPoint = (idx, val) => {
-    const x = count > 1 ? plotLeft + idx * stepX : plotLeft + plotWidth / 2;
-    const ratio = maxY > 0 ? Math.max(0, Math.min(1, val / maxY)) : 0;
-    const y = plotTop + plotHeight - ratio * plotHeight;
-    const pt = getPoint(idx, val);
-    const pt = getPoint(idx, val);
-export function renderAnalyticsChart(canvas, series = {}) {
-  const ctx = canvas.getContext('2d');
-  const labels = Array.isArray(series.labels) ? series.labels : [];
-  const dauSeries = Array.isArray(series.dauSeries) ? series.dauSeries : [];
-  const regSeries = Array.isArray(series.regSeries) ? series.regSeries : [];
-  const parentWidth = canvas.parentElement ? canvas.parentElement.clientWidth - 24 : 320;
-  const w = canvas.width = Math.max(260, parentWidth);
-  const h = canvas.height = 210;
-  const padLeft = 34;
-  const padRight = 14;
-  const padTop = 16;
-  const padBottom = 34;
-  const plotWidth = Math.max(40, w - padLeft - padRight);
-  const plotHeight = Math.max(40, h - padTop - padBottom);
-  const rawMax = Math.max(0, ...dauSeries, ...regSeries);
-  const gridSteps = 4;
-  const stepUnit = rawMax <= gridSteps ? 1 : Math.ceil(rawMax / gridSteps);
-  const maxY = stepUnit * gridSteps;
-    const val = s * stepUnit;
-    const y = padTop + plotHeight - (val / maxY) * plotHeight;
-    const stepX = labels.length > 1 ? plotWidth / (labels.length - 1) : 0;
-      const x = labels.length > 1 ? padLeft + idx * stepX : padLeft + plotWidth / 2;
-=== ./src/utils/speechFeedback.js ===
-const EN_PHRASE_SPEECH_STORAGE_KEY = 'rkai_en_phrase_speech_enabled';
-export function isEnglishPhraseSpeechEnabled() {
-export function setEnglishPhraseSpeechEnabled(enabled) {
-  const nextValue = Boolean(enabled);
-function pickVoiceByLang(langPrefix, preferredKeywords = []) {
-  const voices = window.speechSynthesis.getVoices() || [];
-  const matchingVoices = voices.filter(
-    const found = matchingVoices.find((v) =>
-export function speakErrorMessage(text, { enabled = true, rate = 1.02, pitch = 1.05 } = {}) {
-    const synth = window.speechSynthesis;
-    const utterance = new SpeechSynthesisUtterance(String(text).trim());
-    const voice = pickVoiceByLang('ru', ['google', 'milena', 'yuri', 'irina']);
-export function speakEnglishWord(text, { rate = 0.92, pitch = 1.0, onStart, onEnd } = {}) {
-    const synth = window.speechSynthesis;
-    const utterance = new SpeechSynthesisUtterance(String(text).trim());
-    const voice =
-export function stopErrorSpeech() {
-=== ./src/utils/statsTracker.js ===
-const LOCAL_STATS_PREFIX = 'rkai_daily_stats_';
-const LOCAL_COUNTERS_PREFIX = 'rkai_counters_';
-const pendingDailyDeltas = new Map();
-const loadedStatsUids = new Set();
-export function getScopeKey(user) {
-function getLocalCountersKey(user) {
-function getLocalStatsKey(user) {
-export function getLocalDateKey(date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-export function formatStatsDuration(totalSeconds) {
-  const secs = Math.max(0, Math.round(totalSeconds || 0));
-  const totalMinutes = Math.round(secs / 60);
-  const hours = Math.floor(totalMinutes / 60);
-  const mins = totalMinutes % 60;
-export function getLocalDailyStats(user = null) {
-    const raw = localStorage.getItem(getLocalStatsKey(user));
-    const parsed = JSON.parse(raw);
-function saveLocalDailyStats(user, statsMap) {
-export function getLocalCounters(user) {
-    const raw = localStorage.getItem(getLocalCountersKey(user));
-    const parsed = JSON.parse(raw);
-export function saveLocalCounters(user, { correct = 0, incorrect = 0 }) {
-    const normalized = {
-function queueDailyCloudDelta(uid, dateKey, tasksDelta, secondsDelta) {
-  const safeTasks = Math.max(0, Number(tasksDelta) || 0);
-  const safeSeconds = Math.max(0, Number(secondsDelta) || 0);
-  const mapKey = `${uid}::${dateKey}`;
-  const existing = pendingDailyDeltas.get(mapKey) || { uid, dateKey, tasks: 0, seconds: 0 };
-export async function flushPendingDailyStats(user) {
-  const entriesToFlush = [];
-      const dayDocRef = doc(db, "users", user.uid, "dailyStats", entry.dateKey);
-      const payload = {
-export async function recordAnswerAttempt({ user, isCorrect, countTowardCompletedTasks = true, flushNow = false }) {
-  const prev = getLocalCounters(user);
-  const nextCounters = isCorrect
-export async function recordDailyProgress({ user, tasksDelta = 0, secondsDelta = 0, flushNow = false }) {
-  const dateKey = getLocalDateKey();
-  const localStats = getLocalDailyStats(user);
-  const currentDay = localStats[dateKey] || { tasks: 0, seconds: 0 };
-export async function loadFullUserStats(user, forceRefresh = false) {
-    const statsColRef = collection(db, "users", user.uid, "dailyStats");
-    const snapshot = await getDocs(statsColRef);
-    const cloudMap = {};
-      const data = docSnap.data();
-    const localMap = getLocalDailyStats(user);
-      const cloudVal = cloudMap[dateKey] || { tasks: 0, seconds: 0 };
-export async function resetUserStatsAndCounters(uid) {
-    const statsColRef = collection(db, "users", uid, "dailyStats");
-    const snapshot = await getDocs(statsColRef);
-    const deletions = [];
-=== ./src/utils/pwaManifestCompat.js ===
-function checkImageExists(src) {
-    const img = new Image();
-export async function syncPlatformIcons() {
-  const has180 = await checkImageExists('/icon-180.png');
-  const has192 = await checkImageExists('/icon-192.png');
-  let fallbackIconUrl = null;
-  const targetHref = has180
-  let appleIcon = document.querySelector('link[rel="apple-touch-icon"]');
-=== ./src/utils/pwaBranding.js ===
-export const BRAND_NAME = 'Pareto English';
-export const BRAND_SHORT_NAME = 'Pareto';
-export const BRAND_BLUE_PRIMARY = '#0284c7';
-export const BRAND_BLUE_BRIGHT = '#38bdf8';
-export const SPLASH_BG_COLOR = '#0f172a';
-export const ICON_BG_COLOR = '#f8fafc';
-function loadImage(src) {
-    const img = new Image();
-function drawRoundedRect(ctx, x, y, width, height, radius) {
-  const r = Math.min(radius, width / 2, height / 2);
-function drawFallbackMark(ctx, cx, cy, size, strokeColor = BRAND_BLUE_PRIMARY) {
-  const r = size * 0.42;
-export async function generateBrandedIconDataUrl(size = 512, existingLogoSrc = '/icon-512.png') {
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
-  const logoImg = await loadImage(existingLogoSrc);
-  const labelHeight = Math.round(size * 0.22);
-  const logoAreaHeight = size - labelHeight - Math.round(size * 0.08);
-  const markSize = Math.min(Math.round(size * 0.52), logoAreaHeight);
-  const markCenterY = Math.round(size * 0.06) + markSize / 2;
-export async function generateIosSplashDataUrl(width, height, dpr = 2, existingLogoSrc = '/icon-512.png') {
-  const pxW = Math.round(width * dpr);
-  const pxH = Math.round(height * dpr);
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
-  const minSide = Math.min(pxW, pxH);
-  const cardSize = Math.round(minSide * 0.34);
-  const cardX = (pxW - cardSize) / 2;
-  const cardY = pxH * 0.42 - cardSize / 2;
-  const logoImg = await loadImage(existingLogoSrc);
-  const pad = Math.round(cardSize * 0.14);
-  const titleSize = Math.max(28, Math.round(minSide * 0.075));
-export async function applyDynamicSplashScreen() {
-  const width = window.screen?.width || window.innerWidth || 390;
-  const height = window.screen?.height || window.innerHeight || 844;
-  const dpr = Math.min(window.devicePixelRatio || 2, 3);
-  const splashUrl = await generateIosSplashDataUrl(width, height, dpr, '/icon-512.png');
-  let linkEl = document.querySelector('link[rel="apple-touch-startup-image"]');
-=== ./src/utils/caretHandle.js ===
-const BLINK_INTERVAL_MS = 530;
-export function resolveCaretViewportX(inputEl, caretIndex) {
-  const text = String(inputEl.value ?? '');
-  const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, text.length));
-  const rect = inputEl.getBoundingClientRect();
-  const style = window.getComputedStyle(inputEl);
-  const paddingLeft = parseFloat(style.paddingLeft) || 0;
-  const paddingRight = parseFloat(style.paddingRight) || 0;
-  const scrollLeft = inputEl.scrollLeft || 0;
-  const measurer = document.createElement('span');
-  let caretOffset = 0;
-  let totalTextWidth = 0;
-  const innerWidth = Math.max(0, rect.width - paddingLeft - paddingRight);
-  let contentStartX = rect.left + paddingLeft - scrollLeft;
-export function attachCaretDragHandle(inputEl, options = {}) {
-  let manualCaretIndex = null;
-  let isTouchActivated = false;
-  let isDragging = false;
-  let activePointerId = null;
-  let blinkTimerId = null;
-  let blinkVisible = true;
-  const overlayEl = document.createElement('div');
-  const blinkBarEl = document.createElement('div');
-  const handleEl = document.createElement('div');
-  const stopBlinkLoop = () => {
-  const applyBlinkOpacity = () => {
-  const startBlinkLoop = (resetToVisible = true) => {
-  const getCurrentCaretIndex = () => {
-    const len = String(inputEl.value ?? '').length;
-    const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : len;
-    const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-  const syncBlinkHeight = () => {
-    const style = window.getComputedStyle(inputEl);
-    const fontSize = parseFloat(style.fontSize) || 18;
-    const barHeight = Math.max(18, Math.min(34, Math.round(fontSize * 1.15)));
-  const hideOverlay = () => {
-  const updatePosition = (explicitCaret = null, shouldRestartBlink = false) => {
-    const inputRect = inputEl.getBoundingClientRect();
-    const caretIdx = typeof explicitCaret === 'number'
-    const viewportCaretX = resolveCaretViewportX(inputEl, caretIdx);
-    const minViewportX = inputRect.left + 4;
-    const maxViewportX = inputRect.right - 4;
-    const clampedViewportX = Math.max(minViewportX, Math.min(viewportCaretX, maxViewportX));
-    const verticalCenterY = inputRect.top + inputRect.height / 2;
-  const setCaretIndex = (nextIndex, shouldRestartBlink = true) => {
-    const len = String(inputEl.value ?? '').length;
-    const clamped = Math.max(0, Math.min(Number(nextIndex) || 0, len));
-  const activateByTouch = (explicitCaret = null) => {
-    const targetCaret = typeof explicitCaret === 'number' ? explicitCaret : getCurrentCaretIndex();
-  const deactivate = () => {
-  const applyCaretFromClientX = (clientX) => {
-    const nextIndex = resolveCaretIndexFromPoint(inputEl, clientX);
-  const onHandlePointerDown = (e) => {
-  const onDocumentPointerMove = (e) => {
-  const stopDragging = (e) => {
-  const onInputScrollOrResize = () => {
-  let resizeObserver = null;
-=== ./src/utils/testReadiness.js ===
-const DEFAULT_MAX_ACTIVE_QUESTION_MS = 25000; // Порог паузы отвлечения по умолчанию (25 сек)
-const MIN_VALID_RESPONSE_MS = 350;            // Защита от случайного двойного клика
-const TARGET_FAST_MS = 4500;                  // Отличный темп ответа (4.5 сек)
-const DEFAULT_WINDOW_SIZE = 20;
-function normalizeAttemptItem(raw) {
-  const activeMs = Number(raw.activeMs);
-  const speedScore = Number(raw.speedScore);
-  const timestamp = Number(raw.timestamp);
-export function createReadinessTracker({
-  const safeWindow = Math.max(5, Number(windowSize) || DEFAULT_WINDOW_SIZE);
-  const safePassRatio = Math.min(1, Math.max(0.5, Number(passThresholdRatio) || 0.9));
-  let currentPauseThresholdMs = Math.max(
-  let attempts = Array.isArray(initialAttempts)
-  let questionStartMs = null;
-  let awayStartedMs = null;
-  let accumulatedAwayMs = 0;
-  function recalculateSpeedScore(activeMs, isPauseFiltered) {
-    const slowMs = Math.max(TARGET_FAST_MS + 1000, currentPauseThresholdMs * 0.72);
-    const span = slowMs - TARGET_FAST_MS;
-    const progress = (activeMs - TARGET_FAST_MS) / span;
-  function setPauseThresholdMs(nextThresholdMs) {
-    const parsed = Number(nextThresholdMs);
-      const nextThreshold = Math.floor(parsed);
-        const slowFallbackMs = Math.max(TARGET_FAST_MS + 1000, currentPauseThresholdMs * 0.72);
-          const isPauseFiltered = item.activeMs > currentPauseThresholdMs || item.isPauseFiltered;
-          const activeMs = isPauseFiltered && item.activeMs > slowFallbackMs ? slowFallbackMs : item.activeMs;
-  function beginQuestion(nowMs = Date.now()) {
-  function handleAwayStart(nowMs = Date.now()) {
-  function handleAwayEnd(nowMs = Date.now()) {
-  function calculateSpeedScore(activeMs, isPauseFiltered) {
-  function recordAttempt(isCorrect, nowMs = Date.now()) {
-    const rawElapsedMs = questionStartMs !== null
-    const isPauseFiltered = rawElapsedMs > currentPauseThresholdMs;
-    const slowFallbackMs = Math.max(TARGET_FAST_MS + 1000, currentPauseThresholdMs * 0.72);
-    const activeMs = isPauseFiltered ? slowFallbackMs : rawElapsedMs;
-    const speedScore = calculateSpeedScore(activeMs, isPauseFiltered);
-  function getReadiness() {
-    const count = attempts.length;
-    const correctCount = attempts.filter((a) => a.isCorrect).length;
-    const accuracyRatio = correctCount / count;
-    const normalizedAccuracy = Math.min(1, accuracyRatio / safePassRatio);
-    const avgSpeedScore =
-    const nonPaused = attempts.filter((a) => !a.isPauseFiltered);
-    const avgActiveMs = nonPaused.length > 0
-    const sampleConfidence = Math.min(1, count / 6);
-    const rawScore = (normalizedAccuracy * 0.68 + avgSpeedScore * 0.32) * sampleConfidence;
-    const percent = Math.max(0, Math.min(100, Math.round(rawScore * 100)));
-    let status = 'low';
-    let label = `Готовность: ${percent}%`;
-    let hint = 'Больше практики и точности';
-  function getAttempts() {
-  function loadAttempts(nextAttempts = []) {
-  function reset() {
-=== ./src/utils/categoryPreferences.js ===
-const STORAGE_KEY_PREFIX = 'rkai_active_categories_';
-export const ALL_TASK_CATEGORIES = Object.freeze(['statement', 'negative', 'question']);
-function getStorageKey(user = null) {
-function readStorageMap(user = null) {
-    const raw = localStorage.getItem(getStorageKey(user));
-    const parsed = JSON.parse(raw);
-function writeStorageMap(user = null, mapObj = {}) {
-export function normalizeCategoriesForLevel(categories, availableCategories) {
-  const available = Array.isArray(availableCategories) && availableCategories.length > 0
-  const rawList = Array.isArray(categories) ? categories : [];
-  const filtered = available.filter((cat) => rawList.includes(cat));
-export function loadSavedCategoriesForLevel(user = null, level = 1, availableCategories = ['statement']) {
-  const available = Array.isArray(availableCategories) && availableCategories.length > 0
-  const mapObj = readStorageMap(user);
-  const levelKey = String(Math.max(1, Number(level) || 1));
-  const savedForLevel = mapObj[levelKey];
-export function saveCategoriesForLevel(user = null, level = 1, categories = [], availableCategories = ['statement']) {
-  const available = Array.isArray(availableCategories) && availableCategories.length > 0
-  const normalized = normalizeCategoriesForLevel(categories, available);
-  const mapObj = readStorageMap(user);
-  const levelKey = String(Math.max(1, Number(level) || 1));
-export function clearSavedCategories(user = null) {
-=== ./src/utils/overlayStack.js ===
-const overlayStack = [];
-let isPopstateListening = false;
-let isHandlingPopstate = false;
-let pendingHistoryBackCount = 0;
-function ensurePopstateListener() {
-    const topOverlay = overlayStack[overlayStack.length - 1];
-export function registerOverlayOpen(id, onClose) {
-  const topEntry = overlayStack[overlayStack.length - 1];
-  const existingIndex = overlayStack.findIndex(item => item.id === id);
-export function closeOverlayByUi(id, fallbackVisualClose) {
-  let targetIndex = -1;
-  let removedEntry = null;
-export function isOverlayOpen(id) {
-=== ./src/utils/styleTheme.js ===
-const GOLDEN_ANGLE = 137.508;
-const BASE_HUE = 205; // Стартовый оттенок после 19-го уровня
-function normalizeHue(hue) {
-export function getPastelThemeForLevel(styleLevel) {
-  const stepIndex = Math.max(0, styleLevel - 20);
-  const hue = Math.round(normalizeHue(BASE_HUE + stepIndex * GOLDEN_ANGLE));
-  const saturation = 28;
-  const bgLightness = 94;
-  const btnLightness = 88;
-  const borderLightness = 72;
-  const accentLightness = 38;
-  const accentSat = 46;
-  const radiusPx = Math.min(10, 8 + Math.floor(stepIndex / 3));
-export function applyStyleLevelToBody(styleLevel) {
-  const body = document.body;
-  const pastelVars = [
-  const theme = getPastelThemeForLevel(styleLevel);
-=== ./src/utils/previousTaskHistory.js ===
-const MAX_HISTORY_ITEMS = 30;
-let taskHistory = [];
-export function recordCompletedTask({
-  const cleanQuestion = String(questionText ?? '').trim();
-  const cleanAccepted = String(acceptedAnswer ?? '').trim();
-  const cleanExpected = String(expectedAnswer ?? '').trim();
-  const entry = {
-export function getLatestCompletedTask() {
-export function getCompletedTasksHistory({ newestFirst = true } = {}) {
-  const copy = [...taskHistory];
-export function hasCompletedTasksHistory() {
-export function clearCompletedTasksHistory() {
-=== ./src/utils/answerChecker.js ===
-const IRREGULAR_CONTRACTIONS_TO_FULL = [
-const REGULAR_CONTRACTION_RULES = [
-export function normalizeTranslationInput(rawText) {
-export function canonicalizeEnglishPhrase(rawText) {
-  let normalized = normalizeTranslationInput(rawText).toLowerCase();
-export function hasValidPronounCapitalization(userInput, expectedAnswer) {
-  const normalizedUser = normalizeTranslationInput(userInput);
-  const normalizedExpected = normalizeTranslationInput(expectedAnswer);
-  const expectedHasPronounI = /\bI\b/.test(normalizedExpected);
-  const userPronounMatches = normalizedUser.match(/\bi\b/gi) || [];
-export function evaluateTranslationAnswer(userInput, expectedAnswer) {
-  const normalizedUser = normalizeTranslationInput(userInput);
-  const normalizedExpected = normalizeTranslationInput(expectedAnswer);
-  const canonicalUser = canonicalizeEnglishPhrase(normalizedUser);
-  const canonicalExpected = canonicalizeEnglishPhrase(normalizedExpected);
-export function isTranslationAnswerCorrect(userInput, expectedAnswer) {
-=== ./src/utils/sessionReset.js ===
-export function buildGuestResetState({ defaultTestSeconds = 120, resetGuestStorage = true } = {}) {
-=== ./src/utils/security.js ===
-export function escapeHtml(value) {
-export function escapeAttr(value) {
-export function sanitizePlainText(value, maxLength = 500) {
-  const cleaned = String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
-export function toSafeNonNegativeInt(value, fallback = 0) {
-  const num = Number(value);
-=== ./src/utils/networkStatus.js ===
-const listeners = new Set();
-let isInitialized = false;
-let currentOnlineState = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
-function notifyListeners() {
-function handleOnline() {
-function handleOffline() {
-function ensureInitialized() {
-export function isNetworkOnline() {
-export function subscribeNetworkStatus(callback) {
-=== ./src/utils/readinessStorage.js ===
-const READINESS_STORAGE_PREFIX = 'rkai_test_readiness_';
-const MAX_STORED_ATTEMPTS = 50;
-function normalizeLevelKey(level = 1) {
-function getReadinessStorageKey(user = null) {
-function sanitizeAttempt(raw) {
-  const activeMs = Number(raw.activeMs);
-  const speedScore = Number(raw.speedScore);
-  const timestamp = Number(raw.timestamp);
-function readAllLevelsMap(user = null) {
-    const raw = localStorage.getItem(getReadinessStorageKey(user));
-    const parsed = JSON.parse(raw);
-function writeAllLevelsMap(user = null, mapObj = {}) {
-export function loadReadinessAttempts(user = null, level = 1) {
-  const mapObj = readAllLevelsMap(user);
-  const levelKey = normalizeLevelKey(level);
-  const rawList = mapObj[levelKey];
-export function saveReadinessAttempts(user = null, level = 1, attempts = []) {
-  const mapObj = readAllLevelsMap(user);
-  const levelKey = normalizeLevelKey(level);
-  const list = Array.isArray(attempts) ? attempts : [];
-  const sanitized = list
-export function clearReadinessAttemptsForLevel(user = null, level = 1) {
-  const mapObj = readAllLevelsMap(user);
-  const levelKey = normalizeLevelKey(level);
-export function clearReadinessStorage(user = null) {
-=== ./src/utils/appUpdate.js ===
-const SETTINGS_DOC_PATH = ["settings", "game"];
-const LOCAL_APPLIED_VERSION_KEY = "rkai_applied_app_version";
-const LOCAL_APPLIED_BUILD_KEY = "rkai_applied_build_id";
-const ATTEMPTED_VERSION_GUARD_KEY = "rkai_update_attempted_ver";
-const VERSION_CHECK_CACHE_KEY = "rkai_last_remote_ver_check";
-const VERSION_CHECK_TTL_MS = 30000;
-let pendingUpdateVersion = null;
-let pendingUpdateBuildId = null;
-let isApplyingUpdate = false;
-let updateCheckInFlight = null;
-const updateListeners = new Set();
-function normalizeVersion(val, fallback = 1) {
-  const num = Number(val);
-function normalizeBuildId(val) {
-function readCachedRemoteVersion() {
-    const raw = sessionStorage.getItem(VERSION_CHECK_CACHE_KEY);
-    const parsed = JSON.parse(raw);
-function writeCachedRemoteVersion(ver, buildId = "") {
-export function getLocalAppliedVersion() {
-  const raw = localStorage.getItem(LOCAL_APPLIED_VERSION_KEY);
-export function getLocalAppliedBuildId() {
-export function setLocalAppliedVersion(version, buildId = null) {
-  const safeVer = normalizeVersion(version, 1);
-export function getPendingUpdateVersion() {
-export function onUpdateAvailable(listener) {
-function notifyUpdateListeners() {
-    const url = `/version.json?_cb=${Date.now()}`;
-    const res = await fetch(url, {
-    const data = await res.json();
-    const ver = normalizeVersion(data?.version, 0);
-    const buildId = normalizeBuildId(data?.buildId);
-function registerAvailableRelease({ remoteVersion = 0, remoteBuildId = "" }) {
-  const safeRemoteVer = normalizeVersion(remoteVersion, 0);
-  const safeRemoteBuild = normalizeBuildId(remoteBuildId);
-  const localVersion = getLocalAppliedVersion();
-  const localBuildId = getLocalAppliedBuildId();
-  const hasNewVersion = safeRemoteVer > localVersion;
-  const hasNewBuild = Boolean(safeRemoteBuild && localBuildId && safeRemoteBuild !== localBuildId);
-  const candidateVersion = hasNewVersion
-  const guardKey = `${candidateVersion}:${safeRemoteBuild}`;
-  let attemptedGuard = "";
-export async function fetchRemoteAppVersion(forceNetwork = false) {
-    const cached = readCachedRemoteVersion();
-  let firestoreVer = 0;
-    const ref = doc(db, ...SETTINGS_DOC_PATH);
-    const snap = await getDoc(ref);
-  const manifestInfo = await fetchManifestVersionInfo();
-  const bestVer = Math.max(firestoreVer, manifestInfo?.ver || 0, getLocalAppliedVersion());
-export async function triggerForceAppUpdateForAllUsers() {
-  const currentRemote = await fetchRemoteAppVersion(true);
-  const currentLocal = getLocalAppliedVersion();
-  const nextVersion = Math.max(currentRemote, currentLocal) + 1;
-  const nextBuildId = `${getLocalAppliedBuildId() || "build"}-v${nextVersion}-${Date.now()}`;
-  const ref = doc(db, ...SETTINGS_DOC_PATH);
-  const worker = reg.installing || reg.waiting || reg.active;
-    let done = false;
-    const finish = () => {
-    const onStateChange = () => {
-    const timer = setTimeout(finish, timeoutMs);
-export async function applyPendingAppUpdate(explicitVersion = null) {
-  const targetVer = normalizeVersion(
-  const targetBuild = pendingUpdateBuildId || "";
-  const guardKey = `${targetVer}:${targetBuild}`;
-      const registrations = await navigator.serviceWorker.getRegistrations();
-export async function performHardPwaRefresh(targetVersion) {
-  const safeVer = normalizeVersion(targetVersion, getLocalAppliedVersion());
-export async function checkAndApplyRemoteVersion(forceCheck = false) {
-        const cached = readCachedRemoteVersion();
-            const ref = doc(db, ...SETTINGS_DOC_PATH);
-            const snap = await getDoc(ref);
-export function startRemoteVersionWatcher() {
-=== ./src/utils/platformCompat.js ===
-export function getPlatformInfo() {
-  const ua = navigator.userAgent || '';
-  const isYandex = /YaBrowser|Yandex/i.test(ua);
-  const isIos = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const isAndroid = /Android/i.test(ua);
-  const isMobile = isIos || isAndroid || /Mobile|Mobi/i.test(ua);
-  const isStandalone =
-export function syncViewportMetrics() {
-  const vv = window.visualViewport;
-  const activeHeight = vv && vv.height > 0 ? vv.height : window.innerHeight;
-  const vhUnitPx = Math.max(3.2, activeHeight * 0.01);
-export function initViewportAdaptation() {
-  const onResize = () => syncViewportMetrics();
-  const vv = window.visualViewport;
-export function applyCustomKeyboardInputGuards(inputEl) {
-export function resolveCaretIndexFromPoint(inputEl, clientX) {
-  const text = String(inputEl.value ?? '');
-  const rect = inputEl.getBoundingClientRect();
-  const style = window.getComputedStyle(inputEl);
-  const paddingLeft = parseFloat(style.paddingLeft) || 0;
-  const paddingRight = parseFloat(style.paddingRight) || 0;
-  const scrollLeft = inputEl.scrollLeft || 0;
-  const measurer = document.createElement('span');
-  let bestIndex = 0;
-    let totalTextWidth = 0;
-    const innerWidth = Math.max(0, rect.width - paddingLeft - paddingRight);
-    const textAlign = style.textAlign;
-    let contentStartX = rect.left + paddingLeft - scrollLeft;
-    const relativeX = clientX - contentStartX;
-      let prevWidth = 0;
-        const currWidth = measurer.getBoundingClientRect().width;
-        const midpoint = (prevWidth + currWidth) / 2;
-export function ensureCaretVisibleInInput(inputEl, caretIndex) {
-  const text = String(inputEl.value ?? '');
-  const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, text.length));
-  const rect = inputEl.getBoundingClientRect();
-  const style = window.getComputedStyle(inputEl);
-  const paddingLeft = parseFloat(style.paddingLeft) || 0;
-  const paddingRight = parseFloat(style.paddingRight) || 0;
-  const visibleWidth = Math.max(24, rect.width - paddingLeft - paddingRight);
-  const measurer = document.createElement('span');
-    const caretOffset = measurer.getBoundingClientRect().width;
-    const currentScroll = inputEl.scrollLeft || 0;
-    const margin = 14;
-export function setCustomInputValueWithCaret(inputEl, nextValue, caretIndex) {
-  const safeValue = String(nextValue ?? '');
-  const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, safeValue.length));
-=== ./src/utils/share.js ===
-export const PROD_SHARE_URL = "https://eng80.com";
-export const STAGING_SHARE_URL = "https://eng.rkai.app";
-export const SHARE_APP_URL = PROD_SHARE_URL;
-export function getShareAppUrl() {
-export function buildProjectShareText() {
-export function buildLevelUpShareText(nextLevel) {
-  const safeLevel = Math.max(2, Number(nextLevel) || 2);
-function formatShareMessage(text, url) {
-  const cleanText = String(text || "").trim();
-  const cleanUrl = String(url || "").trim();
-  const textarea = document.createElement("textarea");
-  let copied = false;
-export async function shareProjectContent({
-  const resolvedUrl = url || getShareAppUrl();
-  const fullShareMessage = formatShareMessage(text, resolvedUrl);
-  const copied = await copyTextFallback(fullShareMessage);
-=== ./src/counter.js ===
-export function setupCounter(element) {
-  let counter = 0
-  const setCounter = (count) => {
-=== ./vite.config.js ===
-function autoReleaseManifestPlugin(mode = 'development') {
-  const isStaging = mode === 'staging';
-      const distDir = path.resolve(process.cwd(), 'dist');
-      const versionFile = path.join(distDir, 'version.json');
-      const swFile = path.join(distDir, 'sw.js');
-      const indexFile = path.join(distDir, 'index.html');
-      const manifestFile = path.join(distDir, 'manifest.json');
-      let baseVersion = 8;
-          const parsed = JSON.parse(fs.readFileSync(versionFile, 'utf-8'));
-      const now = new Date();
-      const stamp = now.toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
-      const releasePayload = {
-        const swContent = fs.readFileSync(swFile, 'utf-8');
-        const updatedSw = swContent.replace(
-          let htmlContent = fs.readFileSync(indexFile, 'utf-8');
-            const manifestData = JSON.parse(fs.readFileSync(manifestFile, 'utf-8'));
-=== ./.firebaserc ===
-  "projects": {
-    "default": "rkai-eng",
-    "staging": "rkai-eng",
-    "prod": "eng80-319d2"
-  "targets": {
-    "rkai-eng": {
-      "hosting": {
-        "eng-site": [
-    "eng80-319d2": {
-      "hosting": {
-        "eng-site": [
-=== ./firebase.json ===
-  "hosting": [
-      "target": "eng-site",
-      "public": "dist",
-      "ignore": [
-      "headers": [
-          "source": "**",
-          "headers": [
-              "key": "X-Content-Type-Options",
-              "value": "nosniff"
-              "key": "X-Frame-Options",
-              "value": "DENY"
-              "key": "Referrer-Policy",
-              "value": "strict-origin-when-cross-origin"
-              "key": "Permissions-Policy",
-              "value": "camera=(), microphone=(), geolocation=()"
-              "key": "Content-Security-Policy",
-              "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://firestore.googleapis.com wss://*.firebaseio.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self';"
-          "source": "/sw.js",
-          "headers": [
-              "key": "Cache-Control",
-              "value": "no-cache, no-store, must-revalidate"
-          "source": "/version.json",
-          "headers": [
-              "key": "Cache-Control",
-              "value": "no-cache, no-store, must-revalidate"
-          "source": "/@(index.html|manifest.json)",
-          "headers": [
-              "key": "Cache-Control",
-              "value": "no-cache, must-revalidate"
-          "source": "**/*.@(js|css|woff2|png|jpg|jpeg|webp|svg|ico)",
-          "headers": [
-              "key": "Cache-Control",
-              "value": "public, max-age=31536000, immutable"
-      "rewrites": [
-          "source": "**",
-          "destination": "/index.html"
+=== PROJECT TREE ===
+./firebase.json
+./index.html
+./package.json
+./public/favicon.svg
+./public/icon-128.png
+./public/icon-144.png
+./public/icon-152.png
+./public/icon-180.png
+./public/icon-192.png
+./public/icon-48.png
+./public/icon-512-maskable.png
+./public/icon-512.png
+./public/icon-72.png
+./public/icon-96.png
+./public/icons.svg
+./public/manifest.json
+./public/splash-512.png
+./public/sw.js
+./public/version.json
+./pwa_project_dump.txt
+./src/assets/hero.png
+./src/assets/javascript.svg
+./src/assets/vite.svg
+./src/components/admin.js
+./src/components/categoryFilters.js
+./src/components/feedbackModal.js
+./src/components/howToLearnModal.js
+./src/components/keyboard.js
+./src/components/levelUpShareModal.js
+./src/components/modals.js
+./src/components/onboarding.js
+./src/components/previousTaskModal.js
+./src/components/settingsModal.js
+./src/components/simpleHint.js
+./src/components/teachersModal.js
+./src/components/timerStatusBar.js
+./src/config/gameConfig.js
+./src/counter.js
+./src/data/levels/level1.js
+./src/data/levels/level2.js
+./src/data/levels/level3.js
+./src/data/levels/level4.js
+./src/data/levels/level5.js
+./src/data/tasks.js
+./src/data/wrongPhrases.js
+./src/firebase.js
+./src/levels/registry.js
+./src/main.js
+./src/style.css
+./src/styles/evolution.css
+./src/utils/adminStats.js
+./src/utils/answerChecker.js
+./src/utils/appUpdate.js
+./src/utils/caretHandle.js
+./src/utils/categoryPreferences.js
+./src/utils/externalAnalytics.js
+./src/utils/networkStatus.js
+./src/utils/overlayStack.js
+./src/utils/platformCompat.js
+./src/utils/previousTaskHistory.js
+./src/utils/pwaBranding.js
+./src/utils/pwaManifestCompat.js
+./src/utils/readinessStorage.js
+./src/utils/security.js
+./src/utils/sessionReset.js
+./src/utils/share.js
+./src/utils/speechFeedback.js
+./src/utils/statsTracker.js
+./src/utils/styleTheme.js
+./src/utils/testReadiness.js
+./task_files.txt
+./vite.config.js
+
+=== SKELETON (EXPORTS, FUNCTIONS, CLASSES, IDS, ROUTES) ===
+--- ./public/sw.js ---
+22: function isCacheableResponse(response) {
+--- ./src/data/tasks.js ---
+38: function shuffleArray(array) {
+56: function getNextTaskFromPool(poolType, sourcePool) {
+--- ./src/levels/registry.js ---
+11: function extractLevelNumber(filePath) {
+24: function normalizeLevelData(lvlNum, mod) {
+162: function getWordKey(wordItem) {
+--- ./src/firebase.js ---
+25: function isProductionHostname() {
+33: function isStagingHostname() {
+51: function resolveFirebaseConfig() {
+--- ./src/components/settingsModal.js ---
+36: function getGoogleAccountName(user) {
+47: function escapeHtml(text) {
+55: function ensureSettingsStyles() {
+458: function getSettingsModalElement() {
+469: function hideSettingsModalDom() {
+476: function returnFromStatsToMenuDom() {
+483: function backFromStatsToMenu() {
+503: function openSubmenuFromSettings(openSubmenuFn) {
+532: function renderSettingsMenu(user) {
+665: function buildGoogleUserFieldHtml(user) {
+675: function renderStatsView(user) {
+773: function buildDaysViewHtml() {
+839: function buildMonthsViewHtml() {
+896: function buildYearsViewHtml() {
+--- ./src/components/admin.js ---
+30: function ensureAdminModalElement() {
+56: function hideAdminModalDom() {
+70: function handleProfileBackToList() {
+154: function getTabButtonStyle(tabName) {
+170: function renderAdminMainView() {
+224: function renderPhrasesTab() {
+594: function filterAndRenderUsers(searchTerm) {
+--- ./src/components/keyboard.js ---
+8: function shouldAutoCapitalize(getInputState) {
+--- ./src/components/howToLearnModal.js ---
+52: function escapeHtml(text) {
+60: function ensureHowToLearnStyles() {
+156: function getHowToLearnModalElement() {
+167: function hideHowToLearnModalDom() {
+--- ./src/components/simpleHint.js ---
+107: function getHintConfigForLevel(level = 1) {
+130: function ensureHintStyles() {
+322: function getSimpleHintModalElement() {
+334: function hideSimpleHintDom() {
+341: function renderHintContent(modal, { columns, defaultIndex }) {
+--- ./src/components/levelUpShareModal.js ---
+15: function ensureStyles() {
+130: function getModalElement() {
+143: function hideModalDom() {
+158: function resolveChoice(agreed) {
+--- ./src/components/timerStatusBar.js ---
+3: function clampReadinessPercent(value) {
+--- ./src/components/onboarding.js ---
+115: function hideIntroModalDom() {
+--- ./src/components/teachersModal.js ---
+21: function ensureTeachersStyles() {
+120: function getTeachersModalElement() {
+131: function hideTeachersModalDom() {
+--- ./src/components/modals.js ---
+16: function renderDictionaryWordRow(wordItem) {
+54: function renderDictionarySectionDivider(labelText = 'Ранее изученные слова') {
+65: function hideMainModalDom() {
+--- ./src/components/feedbackModal.js ---
+15: function escapeHtml(text) {
+23: function ensureFeedbackStyles() {
+232: function getFeedbackModalElement() {
+243: function hideFeedbackModalDom() {
+259: function buildDeviceInfoBlock(user) {
+273: function buildMailPayload({ topicLabel, messageText, includeDeviceInfo, user }) {
+--- ./src/components/previousTaskModal.js ---
+10: function escapeHtml(text) {
+19: function ensurePreviousTaskStyles() {
+166: function getPreviousTaskModalElement() {
+180: function hidePreviousTaskModalDom() {
+200: function renderTaskCardHtml(item, isLatest) {
+--- ./src/config/gameConfig.js ---
+22: function sanitizePositiveInt(value, fallback, min = 1) {
+30: function normalizeLevelKey(level) {
+--- ./src/utils/adminStats.js ---
+11: function extractDate(rawVal) {
+186: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
+--- ./src/utils/speechFeedback.js ---
+29: function pickVoiceByLang(langPrefix, preferredKeywords = []) {
+--- ./src/utils/statsTracker.js ---
+17: function getLocalCountersKey(user) {
+21: function getLocalStatsKey(user) {
+69: function saveLocalDailyStats(user, statsMap) {
+109: function queueDailyCloudDelta(uid, dateKey, tasksDelta, secondsDelta) {
+--- ./src/utils/pwaManifestCompat.js ---
+4: function checkImageExists(src) {
+--- ./src/utils/pwaBranding.js ---
+12: function loadImage(src) {
+26: function drawRoundedRect(ctx, x, y, width, height, radius) {
+37: function drawFallbackMark(ctx, cx, cy, size, strokeColor = BRAND_BLUE_PRIMARY) {
+--- ./src/utils/testReadiness.js ---
+8: function normalizeAttemptItem(raw) {
+--- ./src/utils/categoryPreferences.js ---
+7: function getStorageKey(user = null) {
+11: function readStorageMap(user = null) {
+23: function writeStorageMap(user = null, mapObj = {}) {
+--- ./src/utils/overlayStack.js ---
+8: function ensurePopstateListener() {
+--- ./src/utils/styleTheme.js ---
+6: function normalizeHue(hue) {
+--- ./src/utils/externalAnalytics.js ---
+9: function hasValidMetrikaId(counterId) {
+14: function injectExternalScript(src, { async = true, defer = false, id = '' } = {}) {
+29: function initGoogleAnalytics(measurementId) {
+52: function initYandexMetrika(counterId) {
+--- ./src/utils/networkStatus.js ---
+7: function notifyListeners() {
+17: function handleOnline() {
+23: function handleOffline() {
+29: function ensureInitialized() {
+--- ./src/utils/readinessStorage.js ---
+7: function normalizeLevelKey(level = 1) {
+11: function getReadinessStorageKey(user = null) {
+15: function sanitizeAttempt(raw) {
+34: function readAllLevelsMap(user = null) {
+46: function writeAllLevelsMap(user = null, mapObj = {}) {
+--- ./src/utils/appUpdate.js ---
+18: function normalizeVersion(val, fallback = 1) {
+23: function normalizeBuildId(val) {
+27: function readCachedRemoteVersion() {
+43: function writeCachedRemoteVersion(ver, buildId = "") {
+90: function notifyUpdateListeners() {
+119: function registerAvailableRelease({ remoteVersion = 0, remoteBuildId = "" }) {
+--- ./src/utils/share.js ---
+21: function formatShareMessage(text, url) {
+--- ./vite.config.js ---
+5: function autoReleaseManifestPlugin(mode = 'development') {

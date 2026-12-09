@@ -1,174 +1,225 @@
 
-=== FILE: index.html ===
-<!DOCTYPE html>
-<html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Pareto English — Тренажер английского языка</title>
+=== FILE: ./src/components/onboarding.js ===
+// src/components/onboarding.js
+import { openSimpleHint } from './simpleHint.js';
+import { shareProjectContent, buildProjectShareText, SHARE_APP_URL } from '../utils/share.js';
+import {
+  registerOverlayOpen,
+  closeOverlayByUi,
+  isOverlayOpen
+} from '../utils/overlayStack.js';
+
+const HIDE_INTRO_STORAGE_KEY = 'rkai_hide_intro';
+const INTRO_OVERLAY_KEY = 'intro-presentation';
+
+let activeIntroOnClose = null;
+
+export const projectPresentationHtml = `
+  <div style="font-size: 20px; color: #e5e7eb; display: flex; flex-direction: column; gap: 18px; line-height: 1.65;">
+    <p style="margin: 0;">Сейчас очень много крутых обучающих приложений по английскому языку.</p>
+
+    <p style="margin: 0;">А вы знаете какой там процент отсеивания? <b style="color: #ffffff;">Больше 95% пользователей</b> бросают английский в ближайший месяц-два.</p>
+
+    <p style="margin: 0;">И на это есть серьезная причина, которая кстати не позволяет вам заговорить на английском, хотя вы его учите уже не первый год.</p>
+
+    <div style="background: rgba(255, 255, 255, 0.05); border-left: 4px solid #38bdf8; padding: 14px 16px; border-radius: 0 10px 10px 0;">
+      <p style="margin: 0; font-size: 21px; color: #ffffff;"><b>Вам не стоит начинать учить английский язык, пока вы не узнаете эту причину.</b></p>
+    </div>
+
+    <p style="margin: 0;">А причина в следующем.<br>В русском языке слова связываются с помощью окончаний.<br>В английском эту роль берет на себя глагол. Вся грамматика сосредоточена на изучении разных форм глагола.</p>
+
+    <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid #2e303a; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #ffffff; font-size: 22px; line-height: 1.35; margin: 0 0 12px 0;">Давайте посчитаем сколько форм глагола надо выучить, что бы знать английский:</h3>
+      <p style="margin: 0 0 10px 0;">Существует 4 группы времен: <b style="color: #ffffff;">Simple, Continuous, Perfect, Perfect Continuous</b>.</p>
+      <ul style="margin: 0 0 12px 0; padding-left: 24px; display: flex; flex-direction: column; gap: 8px;">
+        <li>В каждом типе 9 форм (Настоящее, Прошедшее, Будущее и Утверждение, Отрицание, Вопрос).</li>
+        <li>В каждой ячейке 7 основных местоимений.</li>
+      </ul>
+      <p style="margin: 0 0 10px 0;">Получается <b style="color: #ffffff;">4 x 9 x 7 = 252 варианта</b>.<br>Это все активный залог глаголов. Есть ещё пассивный залог, поэтому умножаем все на два и получаем <b style="color: #ffffff;">504 варианта</b>, которые нужно выучить обучающемуся, плюс хотя бы 1000 английских слов.</p>
+      <p style="margin: 0; color: #cbd5e1;">После этого неудивительно, что практически все обучающие забрасывают занятия.</p>
+    </div>
+
+    <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid #2e303a; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #ffffff; font-size: 22px; line-height: 1.35; margin: 0 0 12px 0;">Мы же пойдем другим путем:</h3>
+      <p style="margin: 0 0 10px 0;">Используем <b style="color: #38bdf8;">правило Парето 80/20</b>:</p>
+      <ul style="margin: 0 0 12px 0; padding-left: 24px; display: flex; flex-direction: column; gap: 10px;">
+        <li>Отбрасываем пассивный залог полностью, так как на его использование в языке приходится всего 10%. Остаётся <b style="color: #ffffff;">252 варианта</b>.</li>
+        <li>Берём первый базовый тип глагола <b style="color: #ffffff;">Simple</b> — на него приходится 80% языка, остальные 3 типа глаголов отбрасываем. Остаётся <b style="color: #ffffff;">63 варианта</b>.</li>
+        <li>В Simple все местоимения можно объединить в две группы вместо семи. Остаётся <code style="font-size: 18px; padding: 3px 8px; border-radius: 6px; background: rgba(255,255,255,0.08); color: #ffffff;">(63 : 7 * 2) = <b>18 вариантов</b></code>.</li>
+      </ul>
+      <p style="margin: 0 0 10px 0; font-size: 21px; color: #ffffff;"><b>В итоге вместо 504 вариантов остаётся 18 вариантов, которые охватывают 80% языка.</b></p>
+      <p style="margin: 0; color: #cbd5e1;">Звучит фантастически, но мы действительно упрощаем обучение в 28 раз.</p>
+    </div>
+
+    <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid #2e303a; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #ffffff; font-size: 22px; line-height: 1.35; margin: 0 0 12px 0;">Главный секрет успеха</h3>
+      <p style="margin: 0 0 10px 0;">Но эти 18 вариантов нам надо не просто выучить, а довести их использование до максимального автоматизма, чего мы и добиваемся в наших тренажёрах.</p>
+      <p style="margin: 0 0 10px 0;">Вообще английскому языку надо не обучать, а тренировать. Обучать английскому — бесполезное занятие. Вы не сможете на нем разговаривать, пока не доведете до автоматизма применение его правил, как в родном языке. А в этом нам могут помочь только тренажёры.</p>
+      <p style="margin: 0;">Как только мы доведём до автоматизма базу, то возьмём ещё пару правил и охватим до 95-96% языка.</p>
+    </div>
     
-    <!-- Подключение PWA манифеста -->
-    <link rel="manifest" href="/manifest.json" />
-    
-    <!-- Настройка цвета темы для браузера -->
-    <meta name="theme-color" content="#0284c7" />
-    
-    <!-- Настройки для iOS (Apple) -->
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Pareto English" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
-  </head>
-  <body data-level="0">
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
-</html>
-=== FILE: firebase.json ===
-{
-  "hosting": [
-    {
-      "target": "eng-site",
-      "public": "dist",
-      "ignore": [
-        "firebase.json",
-        "**/.*",
-        "**/node_modules/**"
-      ],
-      "headers": [
-        {
-          "source": "**",
-          "headers": [
-            {
-              "key": "X-Content-Type-Options",
-              "value": "nosniff"
-            },
-            {
-              "key": "X-Frame-Options",
-              "value": "DENY"
-            },
-            {
-              "key": "Referrer-Policy",
-              "value": "strict-origin-when-cross-origin"
-            },
-            {
-              "key": "Permissions-Policy",
-              "value": "camera=(), microphone=(), geolocation=()"
-            },
-            {
-              "key": "Content-Security-Policy",
-              "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://firestore.googleapis.com wss://*.firebaseio.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self';"
-            }
-          ]
-        },
-        {
-          "source": "/sw.js",
-          "headers": [
-            {
-              "key": "Cache-Control",
-              "value": "no-cache, no-store, must-revalidate"
-            }
-          ]
-        },
-        {
-          "source": "/version.json",
-          "headers": [
-            {
-              "key": "Cache-Control",
-              "value": "no-cache, no-store, must-revalidate"
-            }
-          ]
-        },
-        {
-          "source": "/@(index.html|manifest.json)",
-          "headers": [
-            {
-              "key": "Cache-Control",
-              "value": "no-cache, must-revalidate"
-            }
-          ]
-        },
-        {
-          "source": "**/*.@(js|css|woff2|png|jpg|jpeg|webp|svg|ico)",
-          "headers": [
-            {
-              "key": "Cache-Control",
-              "value": "public, max-age=31536000, immutable"
-            }
-          ]
-        }
-      ],
-      "rewrites": [
-        {
-          "source": "**",
-          "destination": "/index.html"
-        }
-      ]
-    }
-  ]
-}
-=== FILE: src/firebase.js ===
-// src/firebase.js
-import { initializeApp, getApps, getApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+    <div style="background: rgba(56, 189, 248, 0.15); border: 2px solid #38bdf8; padding: 18px; border-radius: 14px; text-align: center; margin-top: 4px;">
+      <p style="font-weight: bold; font-size: 21px; line-height: 1.45; color: #38bdf8; margin: 0;">Добро пожаловать в Pareto English — эффективный тренажер английского языка. Курс полностью бесплатный.</p>
+    </div>
+  </div>
+`;
 
-const STAGING_FIREBASE_CONFIG = {
-  apiKey: "AIzaSyBVrrDM0tDYGn_jawgnUs0vhCQs0zQQwq0",
-  authDomain: "rkai-eng.firebaseapp.com",
-  projectId: "rkai-eng",
-  storageBucket: "rkai-eng.firebasestorage.app",
-  messagingSenderId: "657270448176",
-  appId: "1:657270448176:web:66fcbf90aa4746c5eb0df5"
-};
+export const helpGuideHtml = `
+  <div style="font-size: 20px; color: #e5e7eb; display: flex; flex-direction: column; gap: 18px; line-height: 1.6;">
+    <button id="open-simple-scheme-btn" style="width: 100%; padding: 14px 18px; background: #3b82f6; color: #ffffff; border: none; border-radius: 12px; font-size: 18px; font-weight: 700; cursor: pointer;">
+      Открыть схему форм Simple
+    </button>
 
-const PROD_FIREBASE_CONFIG = {
-  apiKey: "AIzaSyC2O7aKMat-XZOFwOt2dv6_ig-sgsyfYcU",
-  authDomain: "eng80-319d2.firebaseapp.com",
-  projectId: "eng80-319d2",
-  storageBucket: "eng80-319d2.firebasestorage.app",
-  messagingSenderId: "937422631051",
-  appId: "1:937422631051:web:52e960d9b2ce65cfd1248e",
-  measurementId: "G-9TRG4D0LNR"
-};
+    <div style="background: var(--code-bg, #1f2028); padding: 16px 18px; border-radius: 14px; border: 1px solid var(--border, #2e303a);">
+      <h3 style="color: #ffffff; font-size: 22px; margin: 0 0 10px 0;">Как устроен тренажёр</h3>
+      <p style="margin: 0 0 10px 0;">Задания идут циклами: <b style="color: #ffffff;">7 переводов с русского на английский</b> (набор на встроенной клавиатуре) и <b style="color: #ffffff;">3 с английского на русский</b> (выбор варианта).</p>
+      <p style="margin: 0;">Клавиша <code style="font-size: 18px; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.08); color: #ffffff;">⇧</code> ставит заглавную букву (по умолчанию активна в начале строки), <code style="font-size: 18px; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.08); color: #ffffff;">⌫</code> удаляет символ (при удержании — непрерывно), <code style="font-size: 18px; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.08); color: #ffffff;">✓</code> проверяет ответ.</p>
+    </div>
 
-function isProductionHostname() {
-  if (typeof window === "undefined" || !window.location) {
-    return false;
+    <div style="background: var(--code-bg, #1f2028); padding: 16px 18px; border-radius: 14px; border: 1px solid var(--border, #2e303a);">
+      <h3 style="color: #ffffff; font-size: 22px; margin: 0 0 10px 0;">Уровни, фильтры и тест</h3>
+      <p style="margin: 0 0 10px 0;">По мере прогресса открываются отрицания и вопросы, а также появляются кнопки фильтров категорий — можно тренировать нужный тип отдельно.</p>
+      <p style="margin: 0;">Когда откроется кнопка перехода на следующий уровень, нажмите её для запуска теста на время. Для перехода нужно набрать не менее 90% правильных ответов.</p>
+    </div>
+
+    <div style="background: var(--code-bg, #1f2028); padding: 16px 18px; border-radius: 14px; border: 1px solid var(--border, #2e303a);">
+      <h3 style="color: #ffffff; font-size: 22px; margin: 0 0 10px 0;">Сохранение прогресса и PWA</h3>
+      <p style="margin: 0 0 10px 0;">Войдите через Google, чтобы сохранять прогресс и статистику в облаке. Без входа тренировка работает в гостевом режиме.</p>
+      <p style="margin: 0;">Сайт можно установить на экран смартфона как приложение через кнопку установки или меню браузера.</p>
+    </div>
+
+    <button id="reopen-intro-btn" style="width: 100%; padding: 14px 18px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 2px solid #38bdf8; border-radius: 12px; font-size: 18px; font-weight: 700; cursor: pointer;">
+      Показать презентацию «О проекте "Pareto English"»
+    </button>
+  </div>
+`;
+
+export function bindHelpGuideActions(onRequestCloseParentModal) {
+  const schemeBtn = document.getElementById('open-simple-scheme-btn');
+  if (schemeBtn) {
+    schemeBtn.onclick = () => {
+      if (typeof onRequestCloseParentModal === 'function') {
+        onRequestCloseParentModal();
+      }
+      openSimpleHint(1);
+    };
   }
-  const host = String(window.location.hostname || "").toLowerCase();
-  return host === "eng80.com" || host.endsWith(".eng80.com");
 }
 
-function isStagingHostname() {
-  if (typeof window === "undefined" || !window.location) {
-    return false;
+export function isIntroHidden() {
+  return localStorage.getItem(HIDE_INTRO_STORAGE_KEY) === 'true';
+}
+
+export function setIntroHidden(hidden) {
+  localStorage.setItem(HIDE_INTRO_STORAGE_KEY, hidden ? 'true' : 'false');
+}
+
+function hideIntroModalDom() {
+  const introModal = document.getElementById('intro-presentation-modal');
+  const checkbox = document.getElementById('dont-show-intro-checkbox');
+  if (checkbox) {
+    setIntroHidden(checkbox.checked);
   }
-  const host = String(window.location.hostname || "").toLowerCase();
-  return host === "eng.rkai.app" || host.endsWith(".rkai.app");
-}
-
-export function isProductionHost() {
-  if (isProductionHostname()) {
-    return true;
+  if (introModal) {
+    introModal.style.display = 'none';
   }
-  if (isStagingHostname()) {
-    return false;
+  const onCloseCallback = activeIntroOnClose;
+  activeIntroOnClose = null;
+  if (typeof onCloseCallback === 'function') {
+    onCloseCallback();
   }
-  return import.meta.env.MODE === "prod";
 }
 
-function resolveFirebaseConfig() {
-  return isProductionHost() ? PROD_FIREBASE_CONFIG : STAGING_FIREBASE_CONFIG;
+export function closeProjectPresentation() {
+  closeOverlayByUi(INTRO_OVERLAY_KEY, hideIntroModalDom);
 }
 
-const activeConfig = resolveFirebaseConfig();
-const app = getApps().length > 0 ? getApp() : initializeApp(activeConfig);
+export function showProjectPresentation({ onClose } = {}) {
+  let introModal = document.getElementById('intro-presentation-modal');
+  const wasAlreadyOpen =
+    Boolean(introModal && introModal.style.display === 'flex') ||
+    isOverlayOpen(INTRO_OVERLAY_KEY);
 
-export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-export const db = getFirestore(app);
-=== FILE: src/main.js ===
+  if (!introModal) {
+    introModal = document.createElement('div');
+    introModal.id = 'intro-presentation-modal';
+    introModal.style.cssText = [
+      'display: none;',
+      'position: fixed;',
+      'inset: 0;',
+      'width: 100%;',
+      'height: 100dvh;',
+      'background: #16171d;',
+      'color: #f3f4f6;',
+      'box-sizing: border-box;',
+      'z-index: 2500;',
+      'flex-direction: column;',
+      'font-family: system-ui, -apple-system, sans-serif;'
+    ].join(' ');
+
+    introModal.innerHTML = `
+      <div style="max-width: 680px; width: 100%; height: 100%; margin: 0 auto; display: flex; flex-direction: column; padding: max(18px, env(safe-area-inset-top)) 20px max(18px, env(safe-area-inset-bottom)); box-sizing: border-box;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #2e303a; flex-shrink: 0;">
+          <h2 id="intro-modal-title" style="margin: 0; font-size: 22px; font-weight: 700; color: #ffffff; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">О проекте "Pareto English"</h2>
+          <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+            <button id="intro-share-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 16px; color: inherit; padding: 4px 6px; line-height: 1;">📤</button>
+            <button id="intro-close-top-btn" style="padding: 9px 15px; background: #272935; color: #f3f4f6; border: 1px solid #3f4254; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer;">✕</button>
+          </div>
+        </div>
+
+        <div id="intro-modal-body" style="flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 18px 2px; text-align: left;">
+          ${projectPresentationHtml}
+        </div>
+
+        <div style="flex-shrink: 0; padding-top: 12px; border-top: 1px solid #2e303a; display: flex; flex-direction: column; gap: 10px; background: #16171d;">
+          <label style="display: flex; align-items: center; gap: 10px; font-size: 17px; color: #e2e8f0; cursor: pointer; user-select: none;">
+            <input type="checkbox" id="dont-show-intro-checkbox" style="width: 20px; height: 20px; accent-color: #38bdf8; cursor: pointer;" />
+            <span>Не показывать при следующем входе</span>
+          </label>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(introModal);
+  }
+
+  activeIntroOnClose = typeof onClose === 'function' ? onClose : null;
+
+  const checkbox = document.getElementById('dont-show-intro-checkbox');
+  if (checkbox) {
+    checkbox.checked = isIntroHidden();
+    checkbox.onchange = () => {
+      setIntroHidden(checkbox.checked);
+    };
+  }
+
+  const closeIntroByButton = () => {
+    closeOverlayByUi(INTRO_OVERLAY_KEY, hideIntroModalDom);
+  };
+
+  const closeTopBtn = document.getElementById('intro-close-top-btn');
+  const shareBtn = document.getElementById('intro-share-btn');
+
+  if (closeTopBtn) closeTopBtn.onclick = closeIntroByButton;
+  if (shareBtn) {
+    shareBtn.onclick = () => {
+      shareProjectContent({
+        title: "Pareto English — Тренажёр английского языка",
+        text: buildProjectShareText(),
+        url: SHARE_APP_URL
+      });
+    };
+  }
+
+  introModal.style.display = 'flex';
+  const bodyEl = document.getElementById('intro-modal-body');
+  if (bodyEl) bodyEl.scrollTop = 0;
+
+  if (!wasAlreadyOpen) {
+    registerOverlayOpen(INTRO_OVERLAY_KEY, hideIntroModalDom);
+  }
+}
+=== FILE: ./src/main.js ===
 // src/main.js
 import './styles/evolution.css';
 import { auth, googleProvider, db } from './firebase.js';
@@ -254,12 +305,14 @@ import {
   isNetworkOnline,
   subscribeNetworkStatus
 } from './utils/networkStatus.js';
+import { initExternalAnalytics, trackAnalyticsEvent } from './utils/externalAnalytics.js';
 import { escapeHtml, escapeAttr, toSafeNonNegativeInt } from './utils/security.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   const app = document.querySelector('#app');
   initViewportAdaptation();
   applyDynamicSplashScreen().catch(() => {});
+  initExternalAnalytics();
 
   const readinessTracker = createReadinessTracker({
     windowSize: gameConfig.readinessWindowSize,
@@ -966,6 +1019,12 @@ document.addEventListener('DOMContentLoaded', () => {
     pickNewTask();
     renderTrainer();
 
+    trackAnalyticsEvent('test_start', {
+      level: currentLevel,
+      question_count: activeTestQuestionCount,
+      time_seconds: levelTestCfg.timeSeconds
+    });
+
     testTimerInterval = setInterval(() => {
       testSecondsLeft--;
       const testTimerEl = document.getElementById('test-timer-display');
@@ -987,12 +1046,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const totalQ = activeTestQuestionCount;
     const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
     const earnedCorrect = testCorrectCount;
+    const isPassed = Boolean(passed && earnedCorrect >= requiredCorrect);
 
     isTestMode = false;
     sessionIndex = 0;
     currentInput = "";
 
-    if (passed && earnedCorrect >= requiredCorrect) {
+    if (isPassed) {
       const previousLevel = currentLevel;
       const unlockedLevel = currentLevel + 1;
       resetReadinessForLevel(currentUser, previousLevel);
@@ -1001,6 +1061,13 @@ document.addEventListener('DOMContentLoaded', () => {
       currentLevel = unlockedLevel;
       syncCategoriesWithLevel(currentLevel, currentUser);
       await syncUserProgressToCloud(true);
+
+      trackAnalyticsEvent('level_up', {
+        from_level: previousLevel,
+        to_level: unlockedLevel,
+        correct_count: earnedCorrect,
+        total_count: totalQ
+      });
 
       pickNewTask();
       renderTrainer();
@@ -1020,6 +1087,13 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       return;
     }
+
+    trackAnalyticsEvent('test_fail', {
+      level: currentLevel,
+      correct_count: earnedCorrect,
+      total_count: totalQ,
+      required_correct: requiredCorrect
+    });
 
     await syncUserProgressToCloud(true);
     alert(`Время вышло или недостаточно правильных ответов (${earnedCorrect}/${totalQ}, нужно >= ${requiredCorrect}). Вы остаетесь на текущем уровне, тренируйтесь дальше!`);
@@ -1712,3 +1786,372 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
+=== FILE: ./src/style.css ===
+:root {
+  --text: #6b6375;
+  --text-h: #08060d;
+  --bg: #fff;
+  --border: #e5e4e7;
+  --code-bg: #f4f3ec;
+  --accent: #aa3bff;
+  --accent-bg: rgba(170, 59, 255, 0.1);
+  --accent-border: rgba(170, 59, 255, 0.5);
+  --social-bg: rgba(244, 243, 236, 0.5);
+  --shadow:
+    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+
+  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
+
+  font: 18px/145% var(--sans);
+  letter-spacing: 0.18px;
+  color-scheme: light dark;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  @media (max-width: 1024px) {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #9ca3af;
+    --text-h: #f3f4f6;
+    --bg: #16171d;
+    --border: #2e303a;
+    --code-bg: #1f2028;
+    --accent: #c084fc;
+    --accent-bg: rgba(192, 132, 252, 0.15);
+    --accent-border: rgba(192, 132, 252, 0.5);
+    --social-bg: rgba(47, 48, 58, 0.5);
+    --shadow:
+      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+  }
+
+  #social .button-icon {
+    filter: invert(1) brightness(2);
+  }
+}
+
+/* Плавное переключение видимости полоски курсора при мигании */
+.caret-handle-overlay .caret-blink-bar {
+  transition: opacity 0.07s linear;
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2 {
+  font-family: var(--heading);
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+h1 {
+  font-size: 56px;
+  letter-spacing: -1.68px;
+  margin: 32px 0;
+  @media (max-width: 1024px) {
+    font-size: 36px;
+    margin: 20px 0;
+  }
+}
+h2 {
+  font-size: 24px;
+  line-height: 118%;
+  letter-spacing: -0.24px;
+  margin: 0 0 8px;
+  @media (max-width: 1024px) {
+    font-size: 20px;
+  }
+}
+p {
+  margin: 0;
+}
+
+code,
+.counter {
+  font-family: var(--mono);
+  display: inline-flex;
+  border-radius: 4px;
+  color: var(--text-h);
+}
+
+code {
+  font-size: 15px;
+  line-height: 135%;
+  padding: 4px 8px;
+  background: var(--code-bg);
+}
+
+.counter {
+  font-size: 16px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 2px solid transparent;
+  transition: border-color 0.3s;
+  margin-bottom: 24px;
+
+  &:hover {
+    border-color: var(--accent-border);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.hero {
+  position: relative;
+
+  .base,
+  .framework,
+  .vite {
+    inset-inline: 0;
+    margin: 0 auto;
+  }
+
+  .base {
+    width: 170px;
+    position: relative;
+    z-index: 0;
+  }
+
+  .framework,
+  .vite {
+    position: absolute;
+  }
+
+  .framework {
+    z-index: 1;
+    top: 34px;
+    height: 28px;
+    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
+      scale(1.4);
+  }
+
+  .vite {
+    z-index: 0;
+    top: 107px;
+    height: 26px;
+    width: auto;
+    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
+      scale(0.8);
+  }
+}
+
+#app {
+  width: 1126px;
+  max-width: 100%;
+  margin: 0 auto;
+  text-align: center;
+  border-inline: 1px solid var(--border);
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+/* Индикатор готовности к тесту */
+.readiness-box {
+  --rd-color: #38bdf8;
+  --rd-bg: rgba(56, 189, 248, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--rd-bg);
+  border: 1px solid color-mix(in srgb, var(--rd-color) 40%, transparent);
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.readiness-box.readiness-ready {
+  --rd-color: #22c55e;
+  --rd-bg: rgba(34, 197, 94, 0.12);
+}
+
+.readiness-box.readiness-almost {
+  --rd-color: #eab308;
+  --rd-bg: rgba(234, 179, 8, 0.12);
+}
+
+.readiness-box.readiness-low {
+  --rd-color: #ef4444;
+  --rd-bg: rgba(239, 68, 68, 0.12);
+}
+
+.readiness-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.readiness-label {
+  color: var(--text-h);
+  white-space: nowrap;
+}
+
+.readiness-hint {
+  color: var(--rd-color);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.readiness-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.25);
+  overflow: hidden;
+}
+
+.readiness-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--rd-color);
+  transition: width 0.25s ease-out;
+}
+
+#center {
+  display: flex;
+  flex-direction: column;
+  gap: 25px;
+  place-content: center;
+  place-items: center;
+  flex-grow: 1;
+
+  @media (max-width: 1024px) {
+    padding: 32px 20px 24px;
+    gap: 18px;
+  }
+}
+
+#next-steps {
+  display: flex;
+  border-top: 1px solid var(--border);
+  text-align: left;
+
+  & > div {
+    flex: 1 1 0;
+    padding: 32px;
+    @media (max-width: 1024px) {
+      padding: 24px 20px;
+    }
+  }
+
+  .icon {
+    margin-bottom: 16px;
+    width: 22px;
+    height: 22px;
+  }
+
+  @media (max-width: 1024px) {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+#docs {
+  border-right: 1px solid var(--border);
+
+  @media (max-width: 1024px) {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+#next-steps ul {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  gap: 8px;
+  margin: 32px 0 0;
+
+  .logo {
+    height: 18px;
+  }
+
+  a {
+    color: var(--text-h);
+    font-size: 16px;
+    border-radius: 6px;
+    background: var(--social-bg);
+    display: flex;
+    padding: 6px 12px;
+    align-items: center;
+    gap: 8px;
+    text-decoration: none;
+    transition: box-shadow 0.3s;
+
+    &:hover {
+      box-shadow: var(--shadow);
+    }
+    .button-icon {
+      height: 18px;
+      width: 18px;
+    }
+  }
+
+  @media (max-width: 1024px) {
+    margin-top: 20px;
+    flex-wrap: wrap;
+    justify-content: center;
+
+    li {
+      flex: 1 1 calc(50% - 8px);
+    }
+
+    a {
+      width: 100%;
+      justify-content: center;
+      box-sizing: border-box;
+    }
+  }
+}
+
+#spacer {
+  height: 88px;
+  border-top: 1px solid var(--border);
+  @media (max-width: 1024px) {
+    height: 48px;
+  }
+}
+
+.ticks {
+  position: relative;
+  width: 100%;
+
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    top: -4.5px;
+    border: 5px solid transparent;
+  }
+
+  &::before {
+    left: 0;
+    border-left-color: var(--border);
+  }
+  &::after {
+    right: 0;
+    border-right-color: var(--border);
+  }
+}
