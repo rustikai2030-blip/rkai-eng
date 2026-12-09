@@ -2,6 +2,24 @@ import { defineConfig } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
 
+const PROD_SITE_URL = 'https://eng80.com';
+
+function buildSitemapXml(lastModIsoDate) {
+  const safeDate = String(lastModIsoDate || new Date().toISOString()).slice(0, 10);
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    '  <url>',
+    `    <loc>${PROD_SITE_URL}/</loc>`,
+    `    <lastmod>${safeDate}</lastmod>`,
+    '    <changefreq>weekly</changefreq>',
+    '    <priority>1.0</priority>',
+    '  </url>',
+    '</urlset>',
+    ''
+  ].join('\n');
+}
+
 function autoReleaseManifestPlugin(mode = 'development') {
   const isStaging = mode === 'staging';
 
@@ -15,6 +33,7 @@ function autoReleaseManifestPlugin(mode = 'development') {
       const indexFile = path.join(distDir, 'index.html');
       const manifestFile = path.join(distDir, 'manifest.json');
       const robotsFile = path.join(distDir, 'robots.txt');
+      const sitemapFile = path.join(distDir, 'sitemap.xml');
 
       let baseVersion = 8;
       if (fs.existsSync(versionFile)) {
@@ -37,11 +56,20 @@ function autoReleaseManifestPlugin(mode = 'development') {
 
       fs.writeFileSync(versionFile, JSON.stringify(releasePayload, null, 2), 'utf-8');
 
-      // Генерируем robots.txt под окружение сборки
-      const robotsContent = isStaging
-        ? 'User-agent: *\nDisallow: /\n'
-        : 'User-agent: *\nAllow: /\n';
-      fs.writeFileSync(robotsFile, robotsContent, 'utf-8');
+      // Настраиваем robots.txt и sitemap.xml в зависимости от окружения
+      if (isStaging) {
+        fs.writeFileSync(robotsFile, 'User-agent: *\nDisallow: /\n', 'utf-8');
+        if (fs.existsSync(sitemapFile)) {
+          fs.unlinkSync(sitemapFile);
+        }
+      } else {
+        fs.writeFileSync(
+          robotsFile,
+          `User-agent: *\nAllow: /\nSitemap: ${PROD_SITE_URL}/sitemap.xml\n`,
+          'utf-8'
+        );
+        fs.writeFileSync(sitemapFile, buildSitemapXml(now.toISOString()), 'utf-8');
+      }
 
       if (fs.existsSync(swFile)) {
         const swContent = fs.readFileSync(swFile, 'utf-8');
