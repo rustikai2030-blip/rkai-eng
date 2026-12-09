@@ -56,6 +56,7 @@
 ./src/utils/caretHandle.js
 ./src/utils/categoryPreferences.js
 ./src/utils/externalAnalytics.js
+./src/utils/indexingControl.js
 ./src/utils/networkStatus.js
 ./src/utils/overlayStack.js
 ./src/utils/platformCompat.js
@@ -157,9 +158,9 @@
 22: function sanitizePositiveInt(value, fallback, min = 1) {
 30: function normalizeLevelKey(level) {
 --- ./src/main.js ---
-97: function readHasRegisteredBefore() {
-105: function markHasRegisteredBefore() {
-111: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+98: function readHasRegisteredBefore() {
+106: function markHasRegisteredBefore() {
+112: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
 11: function extractDate(rawVal) {
 186: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
@@ -186,6 +187,10 @@
 8: function ensurePopstateListener() {
 --- ./src/utils/styleTheme.js ---
 6: function normalizeHue(hue) {
+--- ./src/utils/indexingControl.js ---
+9: function ensureRobotsMetaElement() {
+22: function ensureCanonicalLinkElement() {
+35: function buildCanonicalHref(productionOrigin = PRODUCTION_ORIGIN) {
 --- ./src/utils/authPrompt.js ---
 12: function isPromptPermanentlyDismissed() {
 20: function setPromptPermanentlyDismissed(dismissed) {
@@ -217,4 +222,5 @@
 --- ./src/utils/share.js ---
 21: function formatShareMessage(text, url) {
 --- ./vite.config.js ---
-5: function autoReleaseManifestPlugin(mode = 'development') {
+7: function buildSitemapXml(lastModIsoDate) {
+23: function autoReleaseManifestPlugin(mode = 'development') {

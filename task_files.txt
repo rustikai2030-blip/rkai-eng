@@ -1,1955 +1,651 @@
 
-=== FILE: ./index.html ===
-<!DOCTYPE html>
-<html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Pareto English — Тренажер английского языка</title>
-    
-    <!-- Подключение PWA манифеста -->
-    <link rel="manifest" href="/manifest.json" />
-    
-    <!-- Настройка цвета темы для браузера -->
-    <meta name="theme-color" content="#0284c7" />
-    
-    <!-- Настройки для iOS (Apple) -->
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Pareto English" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
-  </head>
-  <body data-level="0">
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
-</html>
-=== FILE: ./src/firebase.js ===
-// src/firebase.js
-import { initializeApp, getApps, getApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+=== FILE: ./src/components/timerStatusBar.js ===
+// src/components/timerStatusBar.js
 
-const STAGING_FIREBASE_CONFIG = {
-  apiKey: "AIzaSyBVrrDM0tDYGn_jawgnUs0vhCQs0zQQwq0",
-  authDomain: "rkai-eng.firebaseapp.com",
-  projectId: "rkai-eng",
-  storageBucket: "rkai-eng.firebasestorage.app",
-  messagingSenderId: "657270448176",
-  appId: "1:657270448176:web:66fcbf90aa4746c5eb0df5"
-};
-
-const PROD_FIREBASE_CONFIG = {
-  apiKey: "AIzaSyC2O7aKMat-XZOFwOt2dv6_ig-sgsyfYcU",
-  authDomain: "eng80-319d2.firebaseapp.com",
-  projectId: "eng80-319d2",
-  storageBucket: "eng80-319d2.firebasestorage.app",
-  messagingSenderId: "937422631051",
-  appId: "1:937422631051:web:52e960d9b2ce65cfd1248e",
-  measurementId: "G-9TRG4D0LNR"
-};
-
-function isProductionHostname() {
-  if (typeof window === "undefined" || !window.location) {
-    return false;
-  }
-  const host = String(window.location.hostname || "").toLowerCase();
-  return host === "eng80.com" || host.endsWith(".eng80.com");
+function clampReadinessPercent(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(0, Math.min(100, Math.round(num)));
 }
 
-function isStagingHostname() {
-  if (typeof window === "undefined" || !window.location) {
-    return false;
-  }
-  const host = String(window.location.hostname || "").toLowerCase();
-  return host === "eng.rkai.app" || host.endsWith(".rkai.app");
-}
-
-export function isProductionHost() {
-  if (isProductionHostname()) {
-    return true;
-  }
-  if (isStagingHostname()) {
-    return false;
-  }
-  return import.meta.env.MODE === "prod";
-}
-
-function resolveFirebaseConfig() {
-  return isProductionHost() ? PROD_FIREBASE_CONFIG : STAGING_FIREBASE_CONFIG;
-}
-
-const activeConfig = resolveFirebaseConfig();
-const app = getApps().length > 0 ? getApp() : initializeApp(activeConfig);
-
-export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-export const db = getFirestore(app);
-=== FILE: ./src/utils/externalAnalytics.js ===
-// src/utils/externalAnalytics.js
-import { isProductionHost } from '../firebase.js';
-
-export const GA4_MEASUREMENT_ID = 'G-9TRG4D0LNR';
-export const YANDEX_METRIKA_COUNTER_ID = '114915778'; // Замените на реальный ID счётчика Яндекс Метрики
-
-let isAnalyticsInitialized = false;
-
-function hasValidMetrikaId(counterId) {
-  const clean = String(counterId || '').trim();
-  return /^\d{5,}$/.test(clean) && clean !== '00000000';
-}
-
-function injectExternalScript(src, { async = true, defer = false, id = '' } = {}) {
-  if (typeof document === 'undefined') return;
-  if (id && document.getElementById(id)) return;
-
-  const existingBySrc = Array.from(document.scripts || []).find((s) => s.src === src);
-  if (existingBySrc) return;
-
-  const script = document.createElement('script');
-  if (id) script.id = id;
-  script.src = src;
-  script.async = async;
-  script.defer = defer;
-  document.head.appendChild(script);
-}
-
-function initGoogleAnalytics(measurementId) {
-  const cleanId = String(measurementId || '').trim();
-  if (!cleanId || typeof window === 'undefined') return;
-
-  window.dataLayer = window.dataLayer || [];
-  if (typeof window.gtag !== 'function') {
-    window.gtag = function gtag() {
-      window.dataLayer.push(arguments);
-    };
-  }
-
-  window.gtag('js', new Date());
-  window.gtag('config', cleanId, {
-    send_page_view: true,
-    anonymize_ip: true
-  });
-
-  injectExternalScript(
-    `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(cleanId)}`,
-    { async: true, id: 'ga4-gtag-script' }
-  );
-}
-
-function initYandexMetrika(counterId) {
-  if (!hasValidMetrikaId(counterId) || typeof window === 'undefined') return;
-
-  const numericId = Number(counterId);
-
-  window.ym = window.ym || function ym() {
-    (window.ym.a = window.ym.a || []).push(arguments);
-  };
-  window.ym.l = 1 * new Date();
-
-  window.ym(numericId, 'init', {
-    clickmap: true,
-    trackLinks: true,
-    accurateTrackBounce: true,
-    webvisor: false
-  });
-
-  injectExternalScript('https://mc.yandex.ru/metrika/tag.js', {
-    async: true,
-    id: 'yandex-metrika-script'
-  });
-}
-
-/**
- * Инициализирует GA4 и Яндекс Метрику на продакшен-хосте.
- * Безопасно вызывается повторно (идемпотентно).
- */
-export function initExternalAnalytics({
-  gaMeasurementId = GA4_MEASUREMENT_ID,
-  ymCounterId = YANDEX_METRIKA_COUNTER_ID
-} = {}) {
-  if (isAnalyticsInitialized) return;
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  if (!isProductionHost()) return;
-
-  isAnalyticsInitialized = true;
-
-  const start = () => {
-    try {
-      initGoogleAnalytics(gaMeasurementId);
-      initYandexMetrika(ymCounterId);
-    } catch (err) {
-      console.warn('Ошибка инициализации внешней аналитики:', err);
-    }
-  };
-
-  if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(start, { timeout: 2500 });
-  } else {
-    setTimeout(start, 0);
-  }
-}
-
-/**
- * Отправляет пользовательское событие в GA4 и при необходимости в Яндекс Метрику.
- */
-export function trackAnalyticsEvent(eventName, params = {}) {
-  if (!eventName || typeof window === 'undefined' || !isProductionHost()) return;
-
-  const safeParams = params && typeof params === 'object' ? params : {};
-
-  try {
-    if (typeof window.gtag === 'function') {
-      window.gtag('event', eventName, safeParams);
-    }
-  } catch (_) {}
-
-  try {
-    if (hasValidMetrikaId(YANDEX_METRIKA_COUNTER_ID) && typeof window.ym === 'function') {
-      window.ym(Number(YANDEX_METRIKA_COUNTER_ID), 'reachGoal', eventName, safeParams);
-    }
-  } catch (_) {}
-}
-=== FILE: ./src/main.js ===
-// src/main.js
-import './styles/evolution.css';
-import { auth, googleProvider, db } from './firebase.js';
-import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
-import { doc, getDoc, setDoc, updateDoc, onSnapshot, serverTimestamp, increment } from "firebase/firestore";
-import { getCyclicTask, resetTaskPools } from './data/tasks.js';
-import { getTasksForLevel, ensureLevelLoaded } from './levels/registry.js';
-import { getWrongPhrases } from './data/wrongPhrases.js';
-import { setupKeyboard } from './components/keyboard.js';
-import { setupModals } from './components/modals.js';
-import { openAdminPanel } from './components/admin.js';
-import { renderCategoryFilters, getCategoryButtonsForLevel } from './components/categoryFilters.js';
-import { renderTimerStatusBar } from './components/timerStatusBar.js';
-import { isIntroHidden, showProjectPresentation } from './components/onboarding.js';
-import { openSettingsModal } from './components/settingsModal.js';
-import { openPreviousTaskModal } from './components/previousTaskModal.js';
-import { promptLevelUpShare } from './components/levelUpShareModal.js';
-import { createReadinessTracker } from './utils/testReadiness.js';
-import {
-  loadReadinessAttempts,
-  saveReadinessAttempts,
-  clearReadinessAttemptsForLevel,
-  clearReadinessStorage
-} from './utils/readinessStorage.js';
-import {
-  recordCompletedTask,
-  hasCompletedTasksHistory,
-  clearCompletedTasksHistory
-} from './utils/previousTaskHistory.js';
-import {
-  recordDailyProgress,
-  recordAnswerAttempt,
-  flushPendingDailyStats,
-  getLocalCounters,
-  saveLocalCounters
-} from './utils/statsTracker.js';
-import {
-  speakEnglishWord,
-  speakErrorMessage,
-  stopErrorSpeech,
-  isEnglishPhraseSpeechEnabled
-} from './utils/speechFeedback.js';
-import {
-  calculateStyleLevel,
-  calculateElementLevel,
-  gameConfig,
-  getTestSettingsForLevel
-} from './config/gameConfig.js';
-import { applyStyleLevelToBody } from './utils/styleTheme.js';
-import { applyDynamicSplashScreen } from './utils/pwaBranding.js';
-import {
-  initViewportAdaptation,
-  syncViewportMetrics,
-  applyCustomKeyboardInputGuards,
-  setCustomInputValueWithCaret,
-  resolveCaretIndexFromPoint,
-  ensureCaretVisibleInInput
-} from './utils/platformCompat.js';
-import { attachCaretDragHandle } from './utils/caretHandle.js';
-import {
-  checkAndApplyRemoteVersion,
-  startRemoteVersionWatcher,
-  onUpdateAvailable,
-  applyPendingAppUpdate
-} from './utils/appUpdate.js';
-import {
-  shareProjectContent,
-  buildProjectShareText,
-  buildLevelUpShareText,
-  SHARE_APP_URL
-} from './utils/share.js';
-import { buildGuestResetState } from './utils/sessionReset.js';
-import {
-  loadSavedCategoriesForLevel,
-  saveCategoriesForLevel,
-  normalizeCategoriesForLevel
-} from './utils/categoryPreferences.js';
-import {
-  normalizeTranslationInput,
-  evaluateTranslationAnswer
-} from './utils/answerChecker.js';
-import {
-  isNetworkOnline,
-  subscribeNetworkStatus
-} from './utils/networkStatus.js';
-import { initExternalAnalytics, trackAnalyticsEvent } from './utils/externalAnalytics.js';
-import { escapeHtml, escapeAttr, toSafeNonNegativeInt } from './utils/security.js';
-import {
-  shouldTriggerAuthPrompt,
-  openAuthPromptModal,
-  resetAuthPromptSessionState
-} from './utils/authPrompt.js';
-
-const REGISTERED_FLAG_STORAGE_KEY = 'rkai_has_registered_google';
-const AUTH_PROMPT_AFTER_ANSWERS = 3;
-
-function readHasRegisteredBefore() {
-  try {
-    return localStorage.getItem(REGISTERED_FLAG_STORAGE_KEY) === 'true';
-  } catch (_) {
-    return false;
-  }
-}
-
-function markHasRegisteredBefore() {
-  try {
-    localStorage.setItem(REGISTERED_FLAG_STORAGE_KEY, 'true');
-  } catch (_) {}
-}
-
-function getAuthActionButtonLabel(user, hasRegisteredBefore) {
-  if (user) {
-    return 'Выйти';
-  }
-  return hasRegisteredBefore ? 'Войти' : 'Регистрация';
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  const app = document.querySelector('#app');
-  initViewportAdaptation();
-  applyDynamicSplashScreen().catch(() => {});
-  initExternalAnalytics();
-
-  const readinessTracker = createReadinessTracker({
-    windowSize: gameConfig.readinessWindowSize,
-    passThresholdRatio: gameConfig.testPassThreshold,
-    pauseThresholdMs: gameConfig.readinessPauseThresholdSeconds * 1000,
-    initialAttempts: loadReadinessAttempts(null, 1)
-  });
-
-  function syncReadinessForContext(user = currentUser, level = currentLevel) {
-    readinessTracker.setPauseThresholdMs(
-      (gameConfig.readinessPauseThresholdSeconds || 25) * 1000
-    );
-    const savedAttempts = loadReadinessAttempts(user, level);
-    readinessTracker.loadAttempts(savedAttempts);
-    saveReadinessAttempts(user, level, readinessTracker.getAttempts());
-  }
-
-  function persistCurrentReadiness(user = currentUser, level = currentLevel) {
-    return saveReadinessAttempts(user, level, readinessTracker.getAttempts());
-  }
-
-  function resetReadinessForLevel(user = currentUser, level = currentLevel) {
-    readinessTracker.reset();
-    clearReadinessAttemptsForLevel(user, level);
-  }
-
-  function syncReadinessThresholdFromConfig() {
-    readinessTracker.setPauseThresholdMs(
-      (gameConfig.readinessPauseThresholdSeconds || 25) * 1000
-    );
-    persistCurrentReadiness();
-  }
-
-  let sessionCorrectAnswers = 0;
-  let sessionIncorrectAnswers = 0;
-  let guestAnsweredCount = 0;
-
-  const initialCounters = getLocalCounters(null);
-  let totalCorrectAnswers = initialCounters.correct;
-  let totalIncorrectAnswers = initialCounters.incorrect;
-
-  let pendingCategoryErrors = {};
-  let pendingDirectionErrors = { ruEn: 0, enRu: 0 };
-  let unsyncedAnswersCount = 0;
-  const CLOUD_SYNC_BATCH_SIZE = 10;
-
-  let sessionIndex = 0;
-  let currentLevel = 1;
-  let activeCategories = loadSavedCategoriesForLevel(null, 1, ['statement']);
-  let consecutiveErrors = 0;
-  let currentTask = null;
-  let isEnglishToRussian = false;
-  let currentInput = "";
-  let lastFeedback = "";
-  let lastFeedbackColor = "";
-  let isAdvancingAfterSpeech = false;
-  let advanceTimeoutId = null;
-  let activeCaretHandle = null;
-
-  let secondsElapsed = 0;
-  let lastSyncedSeconds = 0;
-  let timerInterval = null;
-  let currentUser = null;
-  let hasRegisteredBefore = readHasRegisteredBefore();
-  let isAuthActionInProgress = false;
-  let isAdminUser = false;
-  let userUnsubscribe = null;
-  let deferredPrompt = null;
-  let hasShownStartupPresentation = false;
-  let availableUpdateVersion = null;
-  let isOnline = isNetworkOnline();
-
-  const initialTestSettings = getTestSettingsForLevel(1, gameConfig);
-  let isTestMode = false;
-  let testQuestionsAnswered = 0;
-  let testCorrectCount = 0;
-  let activeTestQuestionCount = initialTestSettings.questionCount;
-  let testSecondsLeft = initialTestSettings.timeSeconds;
-  let testTimerInterval = null;
-
-  let isSoundEnabled = localStorage.getItem('rkai_sound_enabled') !== 'false';
-  let isEnglishPhraseSpeechActive = isEnglishPhraseSpeechEnabled();
-
-  const MAX_INPUT_LENGTH = 35;
-
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    window.speechSynthesis.getVoices();
-    window.speechSynthesis.onvoiceschanged = () => {
-      window.speechSynthesis.getVoices();
-    };
-  }
-
-  function getActiveLevelTestConfig(lvl = currentLevel) {
-    return getTestSettingsForLevel(lvl, gameConfig);
-  }
-
-  function destroyActiveCaretHandle() {
-    if (activeCaretHandle && typeof activeCaretHandle.destroy === 'function') {
-      activeCaretHandle.destroy();
-    }
-    activeCaretHandle = null;
-  }
-
-  function resetViewportPosition() {
-    syncViewportMetrics();
-    try {
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    } catch (_) {
-      window.scrollTo(0, 0);
-    }
-    if (document.scrollingElement) {
-      document.scrollingElement.scrollTop = 0;
-      document.scrollingElement.scrollLeft = 0;
-    }
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
-    if (app) {
-      app.scrollTop = 0;
-      app.scrollLeft = 0;
-    }
-  }
-
-  function syncInputWithoutAutoCaret(inputEl, fallbackCaret = null) {
-    if (!inputEl || isEnglishToRussian || isAdvancingAfterSpeech) return;
-    applyCustomKeyboardInputGuards(inputEl);
-    const caretPos = typeof fallbackCaret === 'number'
-      ? Math.max(0, Math.min(fallbackCaret, inputEl.value.length))
-      : inputEl.value.length;
-
-    try {
-      inputEl.selectionStart = inputEl.selectionEnd = caretPos;
-    } catch (_) {}
-    ensureCaretVisibleInInput(inputEl, caretPos);
-    resetViewportPosition();
-  }
-
-  function clearPendingAdvance() {
-    if (advanceTimeoutId) {
-      clearTimeout(advanceTimeoutId);
-      advanceTimeoutId = null;
-    }
-    isAdvancingAfterSpeech = false;
-  }
-
-  function stopTestTimerIfRunning() {
-    if (testTimerInterval) {
-      clearInterval(testTimerInterval);
-      testTimerInterval = null;
-    }
-  }
-
-  function getAvailableCategoriesForLevel(lvl) {
-    return getCategoryButtonsForLevel(lvl).map((item) => item.id);
-  }
-
-  function applyCategoriesForLevel(lvl, user = currentUser, preferredCategories = null) {
-    const available = getAvailableCategoriesForLevel(lvl);
-    const resolved = Array.isArray(preferredCategories)
-      ? normalizeCategoriesForLevel(preferredCategories, available)
-      : loadSavedCategoriesForLevel(user, lvl, available);
-
-    activeCategories = saveCategoriesForLevel(user, lvl, resolved, available);
-    resetTaskPools();
-    return activeCategories;
-  }
-
-  function syncCategoriesWithLevel(lvl, user = currentUser) {
-    return applyCategoriesForLevel(lvl, user, null);
-  }
-
-  function resetAllLevelsAndCountersForLogout() {
-    clearPendingAdvance();
-    stopErrorSpeech();
-    stopTestTimerIfRunning();
-    clearCompletedTasksHistory();
-    readinessTracker.reset();
-    clearReadinessStorage(null);
-    resetAuthPromptSessionState();
-
-    const guestTestSettings = getTestSettingsForLevel(1, gameConfig);
-    const resetState = buildGuestResetState({
-      defaultTestSeconds: guestTestSettings.timeSeconds,
-      resetGuestStorage: true
-    });
-
-    currentUser = resetState.currentUser;
-    isAdminUser = resetState.isAdminUser;
-    currentLevel = resetState.currentLevel;
-    sessionCorrectAnswers = resetState.sessionCorrectAnswers;
-    sessionIncorrectAnswers = resetState.sessionIncorrectAnswers;
-    guestAnsweredCount = 0;
-    totalCorrectAnswers = resetState.totalCorrectAnswers;
-    totalIncorrectAnswers = resetState.totalIncorrectAnswers;
-    pendingCategoryErrors = {};
-    pendingDirectionErrors = { ruEn: 0, enRu: 0 };
-    unsyncedAnswersCount = 0;
-    sessionIndex = resetState.sessionIndex;
-    consecutiveErrors = resetState.consecutiveErrors;
-    currentInput = resetState.currentInput;
-    lastFeedback = resetState.lastFeedback;
-    lastFeedbackColor = resetState.lastFeedbackColor;
-    secondsElapsed = resetState.secondsElapsed;
-    lastSyncedSeconds = resetState.lastSyncedSeconds;
-    isTestMode = resetState.isTestMode;
-    testQuestionsAnswered = resetState.testQuestionsAnswered;
-    testCorrectCount = resetState.testCorrectCount;
-    activeTestQuestionCount = guestTestSettings.questionCount;
-    testSecondsLeft = resetState.testSecondsLeft;
-    activeCategories = applyCategoriesForLevel(currentLevel, null, resetState.activeCategories);
-
-    syncReadinessForContext(null, currentLevel);
-    updateStyleLevel();
-    pickNewTask();
-  }
-
-  async function handleGoogleAuthAction() {
-    if (isAuthActionInProgress) return;
-    isAuthActionInProgress = true;
-    renderTrainer();
-
-    try {
-      const credential = await signInWithPopup(auth, googleProvider);
-      if (credential && credential.user) {
-        hasRegisteredBefore = true;
-        markHasRegisteredBefore();
-      }
-    } catch (error) {
-      if (error?.code !== 'auth/popup-closed-by-user' && error?.code !== 'auth/cancelled-popup-request') {
-        alert("Ошибка входа через Google: " + (error?.message || error));
-      }
-    } finally {
-      isAuthActionInProgress = false;
-      renderTrainer();
-    }
-  }
-
-  async function handleLogoutAction() {
-    if (isAuthActionInProgress) return;
-    isAuthActionInProgress = true;
-    renderTrainer();
-
-    try {
-      await syncUserProgressToCloud(true);
-      if (userUnsubscribe) {
-        userUnsubscribe();
-        userUnsubscribe = null;
-      }
-      resetAllLevelsAndCountersForLogout();
-      await signOut(auth);
-    } catch (error) {
-      alert("Ошибка выхода: " + (error?.message || error));
-    } finally {
-      isAuthActionInProgress = false;
-      renderTrainer();
-    }
-  }
-
-  function maybePromptRegistrationAfterAnswers() {
-    if (!shouldTriggerAuthPrompt({
-      user: currentUser,
-      isTestMode,
-      answeredCount: guestAnsweredCount,
-      triggerCount: AUTH_PROMPT_AFTER_ANSWERS
-    })) {
-      return;
-    }
-
-    openAuthPromptModal({
-      hasRegisteredBefore,
-      correctCount: sessionCorrectAnswers,
-      answeredCount: guestAnsweredCount,
-      onConfirmAuth: async () => {
-        await handleGoogleAuthAction();
-      },
-      onClose: () => {
-        const inputEl = document.getElementById('answer-display');
-        syncInputWithoutAutoCaret(inputEl);
-      }
-    });
-  }
-
-  function handleToggleCategory(cat) {
-    if (isTestMode) return;
-    clearPendingAdvance();
-    stopErrorSpeech();
-    const available = getAvailableCategoriesForLevel(currentLevel);
-    if (!available.includes(cat)) return;
-
-    const currentValid = normalizeCategoriesForLevel(activeCategories, available);
-    let nextCategories;
-
-    if (currentValid.includes(cat)) {
-      const filtered = currentValid.filter(c => c !== cat);
-      nextCategories = filtered.length > 0 ? filtered : [...available];
-    } else {
-      nextCategories = [...currentValid, cat];
-    }
-
-    activeCategories = saveCategoriesForLevel(currentUser, currentLevel, nextCategories, available);
-    resetTaskPools();
-    currentInput = "";
-    lastFeedback = "";
-    pickNewTask();
-    renderTrainer();
-  }
-
-  const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
-  const audioCtx = AudioCtxClass ? new AudioCtxClass() : null;
-
-  function playSound(type) {
-    if (!isSoundEnabled || !audioCtx) return;
-    if (audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {});
-    }
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-
-    if (type === 'success') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(587.33, audioCtx.currentTime);
-      osc.frequency.setValueAtTime(880, audioCtx.currentTime + 0.08);
-      gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.25);
-    } else if (type === 'error') {
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(150, audioCtx.currentTime);
-      osc.frequency.setValueAtTime(100, audioCtx.currentTime + 0.1);
-      gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.2);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.2);
-    }
-  }
-
-  function speakCorrectAnswerAndWait(spokenText, onDone) {
-    let finished = false;
-    const finishOnce = () => {
-      if (finished) return;
-      finished = true;
-      if (advanceTimeoutId) {
-        clearTimeout(advanceTimeoutId);
-        advanceTimeoutId = null;
-      }
-      if (typeof onDone === 'function') {
-        onDone();
-      }
-    };
-
-    if (!isEnglishPhraseSpeechActive || !spokenText || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      finishOnce();
-      return;
-    }
-
-    const estimatedMs = Math.min(3500, Math.max(1400, spokenText.length * 95 + 600));
-    advanceTimeoutId = setTimeout(finishOnce, estimatedMs);
-
-    speakEnglishWord(spokenText, {
-      rate: 0.92,
-      pitch: 1.0,
-      onEnd: () => {
-        setTimeout(finishOnce, 180);
-      }
-    });
-  }
-
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', async () => {
-      try {
-        const reg = await navigator.serviceWorker.register('/sw.js');
-        await reg.update();
-      } catch (_) {}
-    });
-
-    navigator.serviceWorker.addEventListener('message', (event) => {
-      if (event.data && event.data.type === 'SW_UPDATED') {
-        checkAndApplyRemoteVersion(true);
-      }
-    });
-  }
-
-  window.addEventListener('error', (event) => {
-    const isAssetError = event?.target && (event.target.tagName === 'SCRIPT' || event.target.tagName === 'LINK');
-    if (isAssetError) {
-      checkAndApplyRemoteVersion(true);
-    }
-  }, true);
-
-  subscribeNetworkStatus((online) => {
-    if (isOnline === online) return;
-    isOnline = online;
-
-    const prevInput = document.getElementById('answer-display');
-    const savedCaret = prevInput ? prevInput.selectionStart : null;
-
-    renderTrainer();
-
-    const nextInput = document.getElementById('answer-display');
-    syncInputWithoutAutoCaret(nextInput, savedCaret);
-
-    if (online) {
-      checkAndApplyRemoteVersion(true);
-      syncUserProgressToCloud(true);
-    }
-  });
-
-  onUpdateAvailable((ver) => {
-    const nextVer = ver || null;
-    if (availableUpdateVersion === nextVer) return;
-    const wasBannerShown = Boolean(availableUpdateVersion);
-    availableUpdateVersion = nextVer;
-
-    const prevInput = document.getElementById('answer-display');
-    const savedCaret = prevInput ? prevInput.selectionStart : null;
-
-    renderTrainer();
-
-    if (wasBannerShown && !nextVer) {
-      resetViewportPosition();
-      requestAnimationFrame(() => {
-        resetViewportPosition();
-        const nextInput = document.getElementById('answer-display');
-        syncInputWithoutAutoCaret(nextInput, savedCaret);
-      });
-      return;
-    }
-
-    const nextInput = document.getElementById('answer-display');
-    syncInputWithoutAutoCaret(nextInput, savedCaret);
-  });
-
-  checkAndApplyRemoteVersion(true);
-  startRemoteVersionWatcher();
-
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    deferredPrompt = e;
-    renderTrainer();
-  });
-
-  function flushSessionTime(flushCloudNow = false) {
-    const deltaSeconds = secondsElapsed - lastSyncedSeconds;
-    if (deltaSeconds <= 0) return 0;
-    lastSyncedSeconds = secondsElapsed;
-
-    recordDailyProgress({ user: currentUser, secondsDelta: deltaSeconds, flushNow: flushCloudNow });
-
-    if (currentUser && isNetworkOnline()) {
-      const userRef = doc(db, "users", currentUser.uid);
-      updateDoc(userRef, {
-        totalTimeSpent: increment(deltaSeconds),
-        lastActive: serverTimestamp()
-      }).catch(() => {});
-    }
-    return deltaSeconds;
-  }
-
-  window.addEventListener('beforeunload', () => {
-    clearPendingAdvance();
-    stopErrorSpeech();
-    destroyActiveCaretHandle();
-    persistCurrentReadiness();
-    syncUserProgressToCloud(true);
-  });
-
-  window.addEventListener('blur', () => {
-    readinessTracker.handleAwayStart(Date.now());
-  });
-
-  window.addEventListener('focus', () => {
-    readinessTracker.handleAwayEnd(Date.now());
-  });
-
-  document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'hidden') {
-      readinessTracker.handleAwayStart(Date.now());
-      clearPendingAdvance();
-      stopErrorSpeech();
-      if (activeCaretHandle) {
-        activeCaretHandle.deactivate();
-      }
-      persistCurrentReadiness();
-      syncUserProgressToCloud(true);
-    } else if (document.visibilityState === 'visible') {
-      readinessTracker.handleAwayEnd(Date.now());
-      resetViewportPosition();
-      if ('serviceWorker' in navigator) {
-        try {
-          const regs = await navigator.serviceWorker.getRegistrations();
-          await Promise.all(regs.map((r) => r.update()));
-        } catch (_) {}
-      }
-      checkAndApplyRemoteVersion(true);
-    }
-  });
-
-  function updateStyleLevel() {
-    const styleLevel = calculateStyleLevel(totalCorrectAnswers);
-    applyStyleLevelToBody(styleLevel);
-    return styleLevel;
-  }
-
-  function getWrongPhrase(errorsCount) {
-    const phrases = getWrongPhrases();
-    const lvl = Math.min(Math.max(errorsCount, 1), 5);
-    const list = phrases[lvl] || phrases[1];
-    return list[Math.floor(Math.random() * list.length)];
-  }
-
-  function recordCurrentTaskError() {
-    const cat = currentTask?.category || 'unknown';
-    pendingCategoryErrors[cat] = (pendingCategoryErrors[cat] || 0) + 1;
-
-    if (isEnglishToRussian) {
-      pendingDirectionErrors.enRu = (pendingDirectionErrors.enRu || 0) + 1;
-    } else {
-      pendingDirectionErrors.ruEn = (pendingDirectionErrors.ruEn || 0) + 1;
-    }
-  }
-
-  function buildErrorIncrementPayload() {
-    const payload = {};
-    Object.entries(pendingCategoryErrors).forEach(([cat, cnt]) => {
-      if (cnt > 0) {
-        payload[`errorStats.byCategory.${cat}`] = increment(cnt);
-      }
-    });
-    if (pendingDirectionErrors.ruEn > 0) {
-      payload['errorStats.byDirection.ruEn'] = increment(pendingDirectionErrors.ruEn);
-    }
-    if (pendingDirectionErrors.enRu > 0) {
-      payload['errorStats.byDirection.enRu'] = increment(pendingDirectionErrors.enRu);
-    }
-    return payload;
-  }
-
-  function clearPendingErrorCounters() {
-    pendingCategoryErrors = {};
-    pendingDirectionErrors = { ruEn: 0, enRu: 0 };
-  }
-
-  function saveAcceptedTaskToSessionHistory(acceptedAnswerText) {
-    if (!currentTask) return;
-
-    const questionText = isEnglishToRussian ? currentTask.en : currentTask.ru;
-    const expectedAnswer = isEnglishToRussian
-      ? (currentTask.correct || currentTask.ru || '')
-      : (currentTask.en || '');
-
-    recordCompletedTask({
-      questionText,
-      direction: isEnglishToRussian ? 'en-ru' : 'ru-en',
-      acceptedAnswer: acceptedAnswerText,
-      expectedAnswer,
-      level: currentLevel,
-      category: currentTask.category || 'statement',
-      isTestMode
-    });
-  }
-
-  async function syncUserProgressToCloud(forceCloud = false) {
-    updateStyleLevel();
-    saveLocalCounters(currentUser, {
-      correct: totalCorrectAnswers,
-      incorrect: totalIncorrectAnswers
-    });
-
-    const deltaSeconds = secondsElapsed - lastSyncedSeconds;
-    if (deltaSeconds > 0) {
-      lastSyncedSeconds = secondsElapsed;
-      await recordDailyProgress({
-        user: currentUser,
-        tasksDelta: 0,
-        secondsDelta: deltaSeconds,
-        flushNow: false
-      });
-    }
-
-    if (!currentUser || !isNetworkOnline()) return;
-
-    const hasPendingData =
-      unsyncedAnswersCount > 0 ||
-      deltaSeconds > 0 ||
-      Object.keys(pendingCategoryErrors).length > 0 ||
-      pendingDirectionErrors.ruEn > 0 ||
-      pendingDirectionErrors.enRu > 0;
-
-    if (!forceCloud && unsyncedAnswersCount < CLOUD_SYNC_BATCH_SIZE) {
-      return;
-    }
-
-    if (!forceCloud && !hasPendingData) {
-      return;
-    }
-
-    try {
-      const userRef = doc(db, "users", currentUser.uid);
-      const errorIncrements = buildErrorIncrementPayload();
-
-      const updatePayload = {
-        uid: currentUser.uid,
-        email: currentUser.email || "anonymous",
-        displayName: String(currentUser.displayName || "").slice(0, 120),
-        photoURL: String(currentUser.photoURL || "").slice(0, 500),
-        totalCorrect: toSafeNonNegativeInt(totalCorrectAnswers, 0),
-        totalIncorrect: toSafeNonNegativeInt(totalIncorrectAnswers, 0),
-        currentLessonLevel: Math.max(1, toSafeNonNegativeInt(currentLevel, 1)),
-        lastActive: serverTimestamp(),
-        ...errorIncrements
-      };
-
-      if (deltaSeconds > 0) {
-        updatePayload.totalTimeSpent = increment(toSafeNonNegativeInt(deltaSeconds, 0));
-      }
-
-      await setDoc(userRef, updatePayload, { merge: true });
-      await flushPendingDailyStats(currentUser);
-
-      clearPendingErrorCounters();
-      unsyncedAnswersCount = 0;
-    } catch (error) {
-      console.error("Ошибка сохранения данных:", error);
-    }
-  }
-
-  async function initUserProfile(user) {
-    if (!user) return;
-    try {
-      const userRef = doc(db, "users", user.uid);
-      const docSnap = await getDoc(userRef);
-
-      if (!docSnap.exists()) {
-        const localCounters = getLocalCounters(user);
-        totalCorrectAnswers = toSafeNonNegativeInt(localCounters.correct, 0);
-        totalIncorrectAnswers = toSafeNonNegativeInt(localCounters.incorrect, 0);
-        await ensureLevelLoaded(1, { preloadDictionaryHistory: true });
-        currentLevel = 1;
-        syncCategoriesWithLevel(1, user);
-        syncReadinessForContext(user, currentLevel);
-        pickNewTask();
-        await setDoc(userRef, {
-          uid: user.uid,
-          email: user.email || "anonymous",
-          displayName: String(user.displayName || "").slice(0, 120),
-          photoURL: String(user.photoURL || "").slice(0, 500),
-          isAdmin: false,
-          currentLessonLevel: 1,
-          totalCorrect: totalCorrectAnswers,
-          totalIncorrect: totalIncorrectAnswers,
-          visitCount: 1,
-          totalTimeSpent: 0,
-          createdAt: serverTimestamp(),
-          lastLogin: serverTimestamp(),
-          lastActive: serverTimestamp()
-        });
-      } else {
-        const data = docSnap.data();
-        const localCounters = getLocalCounters(user);
-        totalCorrectAnswers = Math.max(
-          toSafeNonNegativeInt(data.totalCorrect, 0),
-          toSafeNonNegativeInt(localCounters.correct, 0)
-        );
-        totalIncorrectAnswers = Math.max(
-          toSafeNonNegativeInt(data.totalIncorrect, 0),
-          toSafeNonNegativeInt(localCounters.incorrect, 0)
-        );
-        saveLocalCounters(user, {
-          correct: totalCorrectAnswers,
-          incorrect: totalIncorrectAnswers
-        });
-
-        currentLevel = Math.max(1, toSafeNonNegativeInt(data.currentLessonLevel, 1));
-        await ensureLevelLoaded(currentLevel, { preloadDictionaryHistory: true });
-        syncCategoriesWithLevel(currentLevel, user);
-        syncReadinessForContext(user, currentLevel);
-        pickNewTask();
-
-        updateStyleLevel();
-        const extraFields = {
-          lastLogin: serverTimestamp(),
-          lastActive: serverTimestamp(),
-          visitCount: increment(1),
-          totalCorrect: totalCorrectAnswers,
-          totalIncorrect: totalIncorrectAnswers
-        };
-        if (!data.createdAt) {
-          extraFields.createdAt = data.lastLogin || serverTimestamp();
-        }
-        await setDoc(userRef, extraFields, { merge: true });
-      }
-    } catch (error) {
-      console.error("Ошибка инициализации профиля:", error);
-    }
-  }
-
-  onAuthStateChanged(auth, async (user) => {
-    if (userUnsubscribe) {
-      userUnsubscribe();
-      userUnsubscribe = null;
-    }
-
-    if (user) {
-      currentUser = user;
-      hasRegisteredBefore = true;
-      markHasRegisteredBefore();
-      await initUserProfile(user);
-
-      const userRef = doc(db, "users", user.uid);
-      userUnsubscribe = onSnapshot(userRef, (docSnap) => {
-        if (docSnap.exists()) {
-          const data = docSnap.data();
-          const newAdminStatus = !!data.isAdmin;
-          if (isAdminUser !== newAdminStatus) {
-            isAdminUser = newAdminStatus;
-            renderTrainer();
-          }
-        }
-      });
-    } else {
-      resetAllLevelsAndCountersForLogout();
-    }
-    renderTrainer();
-  });
-
-  function getCurrentTasksForLevel(lvl) {
-    return getTasksForLevel(lvl);
-  }
-
-  function pickNewTask() {
-    readinessTracker.setPauseThresholdMs(
-      (gameConfig.readinessPauseThresholdSeconds || 25) * 1000
-    );
-    const tasks = getCurrentTasksForLevel(currentLevel);
-    const categoriesToUse = isTestMode ? getAvailableCategoriesForLevel(currentLevel) : activeCategories;
-    const result = getCyclicTask(sessionIndex, tasks, categoriesToUse);
-    currentTask = result.task;
-    isEnglishToRussian = result.isEnglishToRussian;
-    readinessTracker.beginQuestion(Date.now());
-  }
-
-  function formatTime(totalSeconds) {
-    const safeSec = toSafeNonNegativeInt(totalSeconds, 0);
-    const mins = Math.floor(safeSec / 60);
-    const secs = safeSec % 60;
-    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
-  }
-
-  function startTimer() {
-    if (timerInterval) return;
-    timerInterval = setInterval(() => {
-      secondsElapsed++;
-      const timerEl = document.getElementById('timer-display');
-      const elementLevel = calculateElementLevel(totalCorrectAnswers);
-      if (timerEl && elementLevel >= 3 && !isTestMode) {
-        timerEl.textContent = `${formatTime(secondsElapsed)}`;
-      }
-    }, 1000);
-  }
-
-  function startTestMode() {
-    clearPendingAdvance();
-    stopErrorSpeech();
-    stopTestTimerIfRunning();
-
-    const levelTestCfg = getActiveLevelTestConfig(currentLevel);
-    isTestMode = true;
-    sessionIndex = 0;
-    currentInput = "";
-    testQuestionsAnswered = 0;
-    testCorrectCount = 0;
-    activeTestQuestionCount = levelTestCfg.questionCount;
-    testSecondsLeft = levelTestCfg.timeSeconds;
-    resetTaskPools();
-    pickNewTask();
-    renderTrainer();
-
-    trackAnalyticsEvent('test_start', {
-      level: currentLevel,
-      question_count: activeTestQuestionCount,
-      time_seconds: levelTestCfg.timeSeconds
-    });
-
-    testTimerInterval = setInterval(() => {
-      testSecondsLeft--;
-      const testTimerEl = document.getElementById('test-timer-display');
-      if (testTimerEl) {
-        testTimerEl.textContent = `Осталось времени: ${formatTime(testSecondsLeft)}`;
-      }
-
-      if (testSecondsLeft <= 0) {
-        finishTest(false);
-      }
-    }, 1000);
-  }
-
-  async function finishTest(passed) {
-    clearPendingAdvance();
-    stopErrorSpeech();
-    stopTestTimerIfRunning();
-
-    const totalQ = activeTestQuestionCount;
-    const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
-    const earnedCorrect = testCorrectCount;
-    const isPassed = Boolean(passed && earnedCorrect >= requiredCorrect);
-
-    isTestMode = false;
-    sessionIndex = 0;
-    currentInput = "";
-
-    if (isPassed) {
-      const previousLevel = currentLevel;
-      const unlockedLevel = currentLevel + 1;
-      resetReadinessForLevel(currentUser, previousLevel);
-      resetReadinessForLevel(currentUser, unlockedLevel);
-      await ensureLevelLoaded(unlockedLevel, { preloadDictionaryHistory: true });
-      currentLevel = unlockedLevel;
-      syncCategoriesWithLevel(currentLevel, currentUser);
-      await syncUserProgressToCloud(true);
-
-      trackAnalyticsEvent('level_up', {
-        from_level: previousLevel,
-        to_level: unlockedLevel,
-        correct_count: earnedCorrect,
-        total_count: totalQ
-      });
-
-      pickNewTask();
-      renderTrainer();
-
-      const wantsShare = await promptLevelUpShare({
-        unlockedLevel,
-        correctCount: earnedCorrect,
-        totalCount: totalQ
-      });
-
-      if (wantsShare) {
-        await shareProjectContent({
-          title: `Уровень ${unlockedLevel} в Pareto English`,
-          text: buildLevelUpShareText(unlockedLevel),
-          url: SHARE_APP_URL
-        });
-      }
-      return;
-    }
-
-    trackAnalyticsEvent('test_fail', {
-      level: currentLevel,
-      correct_count: earnedCorrect,
-      total_count: totalQ,
-      required_correct: requiredCorrect
-    });
-
-    await syncUserProgressToCloud(true);
-    alert(`Время вышло или недостаточно правильных ответов (${earnedCorrect}/${totalQ}, нужно >= ${requiredCorrect}). Вы остаетесь на текущем уровне, тренируйтесь дальше!`);
-    resetTaskPools();
-    pickNewTask();
-    renderTrainer();
-  }
-
-  async function handleAnswerResult(
-    isCorrect,
-    spokenEnglishText = "",
-    customErrorHint = "",
-    acceptedAnswerText = ""
-  ) {
-    if (isAdvancingAfterSpeech) return;
-
-    if (!isTestMode) {
-      readinessTracker.setPauseThresholdMs(
-        (gameConfig.readinessPauseThresholdSeconds || 25) * 1000
-      );
-      readinessTracker.recordAttempt(isCorrect, Date.now());
-      persistCurrentReadiness();
-      if (!currentUser) {
-        guestAnsweredCount++;
-      }
-    }
-
-    const elementLevel = calculateElementLevel(totalCorrectAnswers);
-    unsyncedAnswersCount++;
-
-    if (isTestMode) {
-      testQuestionsAnswered++;
-      if (isCorrect) {
-        stopErrorSpeech();
-        testCorrectCount++;
-        sessionCorrectAnswers++;
-        saveAcceptedTaskToSessionHistory(
-          acceptedAnswerText || (isEnglishToRussian ? currentTask?.correct : currentTask?.en) || ""
-        );
-        const updatedCounters = await recordAnswerAttempt({
-          user: currentUser,
-          isCorrect: true,
-          countTowardCompletedTasks: true,
-          flushNow: false
-        });
-        totalCorrectAnswers = updatedCounters.correct;
-        totalIncorrectAnswers = updatedCounters.incorrect;
-        await syncUserProgressToCloud(false);
-        if (elementLevel >= 5) playSound('success');
-      } else {
-        sessionIncorrectAnswers++;
-        recordCurrentTaskError();
-        const updatedCounters = await recordAnswerAttempt({
-          user: currentUser,
-          isCorrect: false,
-          countTowardCompletedTasks: false,
-          flushNow: false
-        });
-        totalCorrectAnswers = updatedCounters.correct;
-        totalIncorrectAnswers = updatedCounters.incorrect;
-        await syncUserProgressToCloud(false);
-        if (elementLevel >= 5) playSound('error');
-      }
-
-      const totalQ = activeTestQuestionCount;
-      const requiredCorrect = Math.ceil(totalQ * gameConfig.testPassThreshold);
-
-      if (testQuestionsAnswered >= totalQ) {
-        if (testCorrectCount >= requiredCorrect) {
-          await finishTest(true);
-        } else {
-          await finishTest(false);
-        }
-        return;
-      }
-      sessionIndex++;
-      currentInput = "";
-      pickNewTask();
-      renderTrainer();
-      return;
-    }
-
-    if (isCorrect) {
-      stopErrorSpeech();
-      sessionCorrectAnswers++;
-      saveAcceptedTaskToSessionHistory(
-        acceptedAnswerText || (isEnglishToRussian ? currentTask?.correct : currentTask?.en) || ""
-      );
-    } else {
-      sessionIncorrectAnswers++;
-      recordCurrentTaskError();
-    }
-
-    const updatedCounters = await recordAnswerAttempt({
-      user: currentUser,
-      isCorrect,
-      countTowardCompletedTasks: isCorrect,
-      flushNow: false
-    });
-    totalCorrectAnswers = updatedCounters.correct;
-    totalIncorrectAnswers = updatedCounters.incorrect;
-
-    if (isCorrect) {
-      consecutiveErrors = 0;
-
-      if (elementLevel >= 1) {
-        lastFeedback = "Правильно";
-        lastFeedbackColor = "#22c55e";
-      }
-
-      const shouldSpeakEnglish =
-        isEnglishPhraseSpeechActive &&
-        elementLevel >= 5 &&
-        !isEnglishToRussian &&
-        Boolean(spokenEnglishText);
-
-      if (shouldSpeakEnglish) {
-        isAdvancingAfterSpeech = true;
-        renderTrainer();
-
-        if (elementLevel >= 6) {
-          const inputEl = document.getElementById('answer-display');
-          if (inputEl) {
-            inputEl.classList.add('success-flash');
-          }
-        }
-
-        await syncUserProgressToCloud(false);
-
-        speakCorrectAnswerAndWait(spokenEnglishText, () => {
-          isAdvancingAfterSpeech = false;
-          sessionIndex++;
-          currentInput = "";
-          pickNewTask();
-          renderTrainer();
-          maybePromptRegistrationAfterAnswers();
-        });
-        return;
-      }
-
-      if (elementLevel >= 5) {
-        playSound('success');
-      }
-
-      if (elementLevel >= 6 && !isEnglishToRussian) {
-        const inputEl = document.getElementById('answer-display');
-        if (inputEl) {
-          inputEl.classList.add('success-flash');
-        }
-
-        sessionIndex++;
-        currentInput = "";
-
-        setTimeout(() => {
-          pickNewTask();
-          renderTrainer();
-          maybePromptRegistrationAfterAnswers();
-        }, 300);
-
-        await syncUserProgressToCloud(false);
-        return;
-      }
-
-      sessionIndex++;
-      currentInput = "";
-      pickNewTask();
-      await syncUserProgressToCloud(false);
-      renderTrainer();
-      maybePromptRegistrationAfterAnswers();
-    } else {
-      consecutiveErrors++;
-
-      if (elementLevel >= 5) {
-        playSound('error');
-      }
-
-      if (elementLevel >= 1 || customErrorHint) {
-        const phrase = customErrorHint || getWrongPhrase(consecutiveErrors);
-        lastFeedback = phrase;
-        lastFeedbackColor = "#ef4444";
-
-        if (!customErrorHint && consecutiveErrors > 1) {
-          speakErrorMessage(phrase, { enabled: isSoundEnabled });
-        }
-      }
-
-      if (elementLevel >= 6 && !isEnglishToRussian) {
-        const inputEl = document.getElementById('answer-display');
-        if (inputEl) {
-          inputEl.classList.add('shake-effect');
-          setTimeout(() => {
-            inputEl.classList.remove('shake-effect');
-          }, 400);
-        }
-      }
-
-      await syncUserProgressToCloud(false);
-      renderTrainer();
-      maybePromptRegistrationAfterAnswers();
-    }
-  }
-
-  function maybeShowStartupPresentation() {
-    if (hasShownStartupPresentation) return;
-    hasShownStartupPresentation = true;
-
-    if (!isIntroHidden()) {
-      showProjectPresentation({
-        onClose: () => {
-          const inputEl = document.getElementById('answer-display');
-          syncInputWithoutAutoCaret(inputEl);
-        }
-      });
-    }
-  }
-
-  function renderTrainer() {
-    destroyActiveCaretHandle();
-
-    if (!currentTask) {
-      pickNewTask();
-    }
-
-    syncReadinessThresholdFromConfig();
-    syncViewportMetrics();
-    updateStyleLevel();
-    const elementLevel = calculateElementLevel(totalCorrectAnswers);
-    const levelTestCfg = getActiveLevelTestConfig(currentLevel);
-    const displayTestTotalQ = isTestMode ? activeTestQuestionCount : levelTestCfg.questionCount;
-
-    const showFeedback = elementLevel >= 1;
-    const showCounters = elementLevel >= 2;
-    const showShareButton = !isTestMode && showCounters;
-    const showTimer = elementLevel >= 3 && !isTestMode;
-    const showTestButton = elementLevel >= 4;
-    const showReadiness = showTestButton && !isTestMode;
-    const readinessData = showReadiness ? readinessTracker.getReadiness() : null;
-    const showSoundToggle = elementLevel >= 5;
-    const showSettingsButton = Boolean(currentUser) && elementLevel >= 7;
-    const showPreviousTaskButton = elementLevel >= gameConfig.maxElementLevel;
-    const showSoftUpdateBanner = Boolean(availableUpdateVersion) && !isTestMode;
-    const hasPrevTask = hasCompletedTasksHistory();
-
-    const userLabelHtml = currentUser
-      ? escapeHtml(currentUser.displayName || currentUser.email || 'Пользователь')
-      : 'Гость';
-    const authButtonLabel = escapeHtml(getAuthActionButtonLabel(currentUser, hasRegisteredBefore));
-    const safeFeedbackColor = lastFeedbackColor === '#22c55e' || lastFeedbackColor === '#ef4444' || lastFeedbackColor === '#eab308'
-      ? lastFeedbackColor
-      : 'inherit';
-
-    app.innerHTML = `
-      <div class="app-header">
-        ${showSoftUpdateBanner ? `
-          <div id="soft-update-banner" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: var(--ui-gap); border-radius: 8px; background: var(--accent-bg); border: 1px solid var(--accent); font-size: 12px;">
-            <span style="font-weight: 600; text-align: left; line-height: 1.25;">Доступна версия v${escapeHtml(availableUpdateVersion)}</span>
-            <button type="button" id="apply-soft-update-btn" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; background: var(--accent); color: #fff; border: none; flex-shrink: 0;">Обновить</button>
-          </div>
-        ` : ''}
-
-        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: var(--ui-gap); gap: 6px;">
-          <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
-            <span style="font-weight: 800; color: var(--accent); background: var(--accent-bg); padding: 2px 7px; border-radius: 6px; border: 1px solid var(--accent); white-space: nowrap; font-size: 12px;">Pareto English</span>
-            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-              ${userLabelHtml} · Ур. ${escapeHtml(currentLevel)}
-            </span>
-          </div>
-          <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-            ${!isOnline ? `
-              <span id="network-status-badge" title="Нет подключения к интернету. Прогресс сохраняется локально." style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #f59e0b; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); white-space: nowrap;">
-                <span style="width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; display: inline-block;"></span>
-                Офлайн
-              </span>
-            ` : ''}
-            ${showShareButton ? `
-              <button id="share-top-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 14px; color: inherit; padding: 2px; line-height: 1;">📤</button>
-            ` : ''}
-            ${currentUser ? `
-              <button id="logout-btn" ${isAuthActionInProgress ? 'disabled' : ''} style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px; white-space: nowrap;">${authButtonLabel}</button>
-            ` : `
-              <button id="login-trigger-btn" ${isAuthActionInProgress ? 'disabled' : ''} style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px; white-space: nowrap;">${authButtonLabel}</button>
-            `}
-          </div>
+export function renderTimerStatusBar({
+  containerId,
+  formattedTime,
+  showTimer,
+  showSoundToggle,
+  isSoundEnabled,
+  showSettingsButton,
+  showPreviousTaskButton = false,
+  hasPreviousTask = false,
+  readiness = null,
+  showReadiness = false,
+  onToggleSound,
+  onOpenSettings,
+  onOpenPreviousTask
+}) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  const isPrevInteractive = showPreviousTaskButton && hasPreviousTask;
+
+  const readinessPercent = readiness ? clampReadinessPercent(readiness.percent) : 0;
+  const readinessStatus = readiness ? readiness.status : 'collecting';
+  const readinessHint = readiness ? readiness.hint : '';
+  const readinessTitle = readiness
+    ? `${readiness.label} (${readiness.hint}, ср. темп: ${readiness.avgActiveSeconds}с; паузы отвлечения исключены)`
+    : 'Индикатор готовности к тесту';
+
+  container.innerHTML = `
+    <div style="display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--ui-gap); width: 100%; min-width: 0; box-sizing: border-box;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; min-width: 0; box-sizing: border-box;">
+        <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+          <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;">Слова</button>
+          <button
+            type="button"
+            id="prev-task-btn"
+            ${isPrevInteractive ? '' : 'disabled'}
+            title="Посмотреть предыдущее задание"
+            aria-label="Посмотреть предыдущее задание"
+            style="
+              padding: clamp(6px, 1.1dvh, 9px) 8px;
+              font-size: 15px;
+              font-weight: 700;
+              line-height: 1;
+              cursor: ${isPrevInteractive ? 'pointer' : 'default'};
+              opacity: ${hasPreviousTask ? '1' : '0.45'};
+              visibility: ${showPreviousTaskButton ? 'visible' : 'hidden'};
+              border-radius: 6px;
+              white-space: nowrap;
+            "
+          >
+            ↩
+          </button>
         </div>
 
-        <div id="timer-status-bar-container"></div>
+        <div style="display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; flex: 1 1 auto;">
+          <button
+            type="button"
+            id="sound-toggle-btn"
+            style="
+              background: none;
+              border: none;
+              cursor: pointer;
+              font-size: 15px;
+              padding: 2px;
+              line-height: 1;
+              visibility: ${showSoundToggle ? 'visible' : 'hidden'};
+            "
+            title="Вкл/Выкл звук"
+            aria-label="Вкл/Выкл звук"
+          >
+            ${isSoundEnabled ? '🔊' : '🔇'}
+          </button>
 
-        ${showTestButton && !isTestMode ? `
-          <div style="margin-bottom: var(--ui-gap);">
-            <button id="start-test-btn" style="width: 100%; padding: clamp(7px, 1.2dvh, 10px); font-weight: bold; font-size: clamp(13px, 2dvh, 15px); cursor: pointer; border-radius: 8px;">Перейти на ${escapeHtml(currentLevel + 1)} уровень (тест)</button>
+          <div
+            id="timer-display"
+            style="
+              font-size: 13px;
+              font-weight: bold;
+              min-width: 36px;
+              text-align: center;
+              visibility: ${showTimer ? 'visible' : 'hidden'};
+            "
+          >
+            ${formattedTime}
           </div>
-        ` : ''}
 
-        <div id="category-filters-container"></div>
+          <button
+            type="button"
+            id="settings-btn"
+            style="
+              background: none;
+              border: none;
+              cursor: pointer;
+              font-size: 15px;
+              padding: 2px;
+              line-height: 1;
+              visibility: ${showSettingsButton ? 'visible' : 'hidden'};
+            "
+            title="Настройки"
+            aria-label="Настройки"
+          >
+            ⚙️
+          </button>
+        </div>
 
-        ${isTestMode ? `
-          <div style="margin-bottom: var(--ui-gap); background: rgba(170,59,255,0.1); padding: 6px 10px; border: 1px solid var(--accent); border-radius: 8px;">
-            <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${escapeHtml(testQuestionsAnswered)}/${escapeHtml(displayTestTotalQ)})</div>
-            <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${escapeHtml(formatTime(testSecondsLeft))}</div>
-          </div>
-        ` : ''}
-
-        ${deferredPrompt ? `
-          <div style="margin-bottom: var(--ui-gap);">
-            <button id="install-pwa-btn" style="width: 100%; padding: 8px; font-size: 14px; font-weight: bold; cursor: pointer; border-radius: 8px;">📲 Установить приложение</button>
-          </div>
-        ` : ''}
-
-        ${isAdminUser ? `
-          <div style="margin-bottom: var(--ui-gap); text-align: center;">
-            <button id="admin-panel-btn" style="padding: 5px 12px; font-size: 12px; font-weight: bold; cursor: pointer; border-radius: 6px;">📊 Админ-панель</button>
-          </div>
-        ` : ''}
+        <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>
       </div>
 
-      <div class="app-main">
-        ${!isEnglishToRussian ? `
-          <div>
-            <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionCorrectAnswers)}</div>
-              <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${escapeHtml(currentTask?.ru || '')}</p>
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionIncorrectAnswers)}</div>
-            </div>
-
-            <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${escapeAttr(currentInput)}" />
-            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${safeFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px); visibility: ${showFeedback || lastFeedback ? 'visible' : 'hidden'};">${escapeHtml(lastFeedback)}</div>
+      ${showReadiness ? `
+        <div
+          id="test-readiness-indicator"
+          class="readiness-box readiness-${readinessStatus}"
+          style="--rd-progress: ${readinessPercent}%;"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="${readinessPercent}"
+          aria-label="Готовность к тесту"
+          title="${readinessTitle}"
+        >
+          <div class="readiness-progress-bar" aria-hidden="true">
+            <div class="readiness-progress-fill"></div>
           </div>
-        ` : `
-          <div>
-            <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionCorrectAnswers)}</div>
-              <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${escapeHtml(currentTask?.en || '')}</p>
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionIncorrectAnswers)}</div>
-            </div>
-
-            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; margin-bottom: var(--ui-gap); color: ${safeFeedbackColor}; line-height: 1.15; visibility: ${showFeedback ? 'visible' : 'hidden'};">${escapeHtml(lastFeedback)}</div>
-            <div id="options-container" style="display: flex; flex-direction: column; gap: clamp(6px, 1dvh, 10px);">
-              ${(Array.isArray(currentTask?.options) ? currentTask.options : []).map(opt => `
-                <button class="option-btn" style="font-weight: 600; cursor: pointer; text-align: center; border-radius: 8px;">${escapeHtml(opt)}</button>
-              `).join('')}
-            </div>
+          <div class="readiness-content">
+            <span class="readiness-label">Готовность к тесту: <strong>${readinessPercent}%</strong></span>
+            <span class="readiness-hint">${readinessHint}</span>
           </div>
-        `}
-      </div>
+        </div>
+      ` : ''}
+    </div>
+  `;
 
-      <div class="app-footer">
-        <div id="keyboard"></div>
-      </div>
-    `;
-
-    renderTimerStatusBar({
-      containerId: 'timer-status-bar-container',
-      formattedTime: formatTime(secondsElapsed),
-      showTimer,
-      showSoundToggle,
-      isSoundEnabled,
-      showSettingsButton,
-      showPreviousTaskButton,
-      hasPreviousTask: hasPrevTask,
-      readiness: readinessData,
-      showReadiness,
-      onToggleSound: () => {
-        isSoundEnabled = !isSoundEnabled;
-        localStorage.setItem('rkai_sound_enabled', isSoundEnabled);
-        if (!isSoundEnabled) {
-          stopErrorSpeech();
-        }
-        renderTrainer();
-      },
-      onOpenSettings: () => {
-        clearPendingAdvance();
-        stopErrorSpeech();
-        openSettingsModal({
-          user: currentUser,
-          currentLevel,
-          onBeforeOpen: () => syncUserProgressToCloud(true),
-          onToggleEnglishSpeech: (enabled) => {
-            isEnglishPhraseSpeechActive = Boolean(enabled);
-          }
-        });
-      },
-      onOpenPreviousTask: () => {
-        if (!hasCompletedTasksHistory()) return;
-        clearPendingAdvance();
-        stopErrorSpeech();
-        openPreviousTaskModal({
-          onClose: () => {
-            const inputEl = document.getElementById('answer-display');
-            syncInputWithoutAutoCaret(inputEl);
-          }
-        });
-      }
-    });
-
-    renderCategoryFilters({
-      containerId: 'category-filters-container',
-      currentLevel,
-      activeCategories,
-      isTestMode,
-      onToggleCategory: handleToggleCategory
-    });
-
-    if (!isEnglishToRussian) {
-      const inputEl = document.getElementById('answer-display');
-      let refreshShift = () => {};
-
-      if (inputEl) {
-        applyCustomKeyboardInputGuards(inputEl);
-
-        activeCaretHandle = attachCaretDragHandle(inputEl, {
-          isEnabled: () => !isEnglishToRussian && !isAdvancingAfterSpeech && inputEl.isConnected
-        });
-
-        if (!isAdvancingAfterSpeech) {
-          setCustomInputValueWithCaret(inputEl, currentInput, currentInput.length);
-          syncInputWithoutAutoCaret(inputEl, currentInput.length);
-        }
-
-        const placeCaretAtClientXByTouch = (clientX) => {
-          if (isAdvancingAfterSpeech || typeof clientX !== 'number') return;
-          currentInput = inputEl.value;
-          const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
-          setCustomInputValueWithCaret(inputEl, currentInput, targetCaret);
-          ensureCaretVisibleInInput(inputEl, targetCaret);
-          if (activeCaretHandle) {
-            activeCaretHandle.activateByTouch(targetCaret);
-          }
-          resetViewportPosition();
-          refreshShift();
-        };
-
-        let touchStartPoint = null;
-        let touchMoved = false;
-
-        inputEl.addEventListener('touchstart', (e) => {
-          if (isAdvancingAfterSpeech || !e.touches || e.touches.length === 0) return;
-          const touch = e.touches[0];
-          touchStartPoint = { x: touch.clientX, y: touch.clientY };
-          touchMoved = false;
-          placeCaretAtClientXByTouch(touch.clientX);
-        }, { passive: true });
-
-        inputEl.addEventListener('touchmove', (e) => {
-          if (!touchStartPoint || !e.touches || e.touches.length === 0) return;
-          const touch = e.touches[0];
-          if (Math.abs(touch.clientX - touchStartPoint.x) > 4 || Math.abs(touch.clientY - touchStartPoint.y) > 8) {
-            touchMoved = true;
-            placeCaretAtClientXByTouch(touch.clientX);
-          }
-        }, { passive: true });
-
-        inputEl.addEventListener('touchend', (e) => {
-          if (isAdvancingAfterSpeech) return;
-          const changedTouch = e.changedTouches && e.changedTouches[0];
-          if (changedTouch) {
-            e.preventDefault();
-            placeCaretAtClientXByTouch(changedTouch.clientX);
-          }
-          touchStartPoint = null;
-          touchMoved = false;
-        });
-
-        inputEl.addEventListener('pointerdown', (e) => {
-          if (isAdvancingAfterSpeech) return;
-          if (e.pointerType === 'touch' && typeof e.clientX === 'number') {
-            placeCaretAtClientXByTouch(e.clientX);
-          }
-        });
-
-        inputEl.addEventListener('keydown', (e) => {
-          if (e.key !== 'Tab' && e.key !== 'Enter') {
-            e.preventDefault();
-          }
-        });
-      }
-
-      const kbApi = setupKeyboard({
-        level: currentLevel,
-        getInputState: () => {
-          if (!inputEl) {
-            return { value: currentInput, selectionStart: currentInput.length, selectionEnd: currentInput.length };
-          }
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          return {
-            value: inputEl.value,
-            selectionStart: start,
-            selectionEnd: end
-          };
-        },
-        onInput: (char) => {
-          if (isAdvancingAfterSpeech || !inputEl) return;
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          const val = inputEl.value;
-
-          if (val.length < MAX_INPUT_LENGTH) {
-            const nextVal = val.substring(0, start) + char + val.substring(end);
-            const nextCaret = start + 1;
-            currentInput = nextVal;
-            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-            ensureCaretVisibleInInput(inputEl, nextCaret);
-            if (activeCaretHandle) {
-              activeCaretHandle.update(nextCaret, false);
-            }
-          }
-        },
-        onBackspace: () => {
-          if (isAdvancingAfterSpeech || !inputEl) return;
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          const val = inputEl.value;
-
-          if (start !== end) {
-            const nextVal = val.substring(0, start) + val.substring(end);
-            currentInput = nextVal;
-            setCustomInputValueWithCaret(inputEl, nextVal, start);
-            ensureCaretVisibleInInput(inputEl, start);
-            if (activeCaretHandle) {
-              activeCaretHandle.update(start, false);
-            }
-          } else if (start > 0) {
-            const nextVal = val.substring(0, start - 1) + val.substring(start);
-            const nextCaret = start - 1;
-            currentInput = nextVal;
-            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-            ensureCaretVisibleInInput(inputEl, nextCaret);
-            if (activeCaretHandle) {
-              activeCaretHandle.update(nextCaret, false);
-            }
-          } else {
-            currentInput = val;
-            setCustomInputValueWithCaret(inputEl, val, 0);
-            ensureCaretVisibleInInput(inputEl, 0);
-            if (activeCaretHandle) {
-              activeCaretHandle.update(0, false);
-            }
-          }
-        },
-        onSpace: () => {
-          if (isAdvancingAfterSpeech || !inputEl) return;
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          const val = inputEl.value;
-
-          if (val.length < MAX_INPUT_LENGTH) {
-            const nextVal = val.substring(0, start) + " " + val.substring(end);
-            const nextCaret = start + 1;
-            currentInput = nextVal;
-            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-            ensureCaretVisibleInInput(inputEl, nextCaret);
-            if (activeCaretHandle) {
-              activeCaretHandle.update(nextCaret, false);
-            }
-          }
-        },
-        onOk: async () => {
-          if (isAdvancingAfterSpeech) return;
-          if (inputEl) currentInput = inputEl.value;
-          const normalizedInput = normalizeTranslationInput(currentInput);
-
-          if (!normalizedInput) {
-            lastFeedback = "Сначала введите перевод";
-            lastFeedbackColor = "#eab308";
-            renderTrainer();
-            return;
-          }
-
-          const checkResult = evaluateTranslationAnswer(normalizedInput, currentTask.en);
-          await handleAnswerResult(
-            checkResult.isCorrect,
-            checkResult.isCorrect ? normalizedInput : "",
-            checkResult.hint,
-            normalizedInput
-          );
-        }
-      });
-
-      if (kbApi && typeof kbApi.refreshShiftState === 'function') {
-        refreshShift = kbApi.refreshShiftState;
-        refreshShift();
-      }
-    } else {
-      setupOptions();
-    }
-
-    setupModals({ currentLevel });
-    if (!isTestMode) startTimer();
-
-    const applySoftUpdateBtn = document.getElementById('apply-soft-update-btn');
-    if (applySoftUpdateBtn) {
-      applySoftUpdateBtn.onclick = async () => {
-        const versionToApply = availableUpdateVersion;
-        availableUpdateVersion = null;
-        clearPendingAdvance();
-        stopErrorSpeech();
-        renderTrainer();
-        resetViewportPosition();
-        await syncUserProgressToCloud(true);
-        await applyPendingAppUpdate(versionToApply);
-      };
-    }
-
-    const shareTopBtn = document.getElementById('share-top-btn');
-    if (shareTopBtn) {
-      shareTopBtn.onclick = () => {
-        shareProjectContent({
-          title: "Pareto English — самый эффективный тренажёр английского",
-          text: buildProjectShareText(),
-          url: SHARE_APP_URL
-        });
-      };
-    }
-
-    const startTestBtn = document.getElementById('start-test-btn');
-    if (startTestBtn) {
-      startTestBtn.onclick = () => {
-        const lvlTestCfg = getActiveLevelTestConfig(currentLevel);
-        const testMins = Math.floor(lvlTestCfg.timeSeconds / 60);
-        const testSecs = lvlTestCfg.timeSeconds % 60;
-        const timeStr = `${testMins > 0 ? testMins + ' мин. ' : ''}${testSecs > 0 ? testSecs + ' сек.' : ''}`;
-
-        if (confirm(`Вы переходите в режим тестирования на уровень ${currentLevel + 1}. Вам нужно ответить на ${lvlTestCfg.questionCount} вопросов за ${timeStr} (по схеме 7 рус-анг / 3 англ-рус). Начать?`)) {
-          startTestMode();
-        }
-      };
-    }
-
-    const installBtn = document.getElementById('install-pwa-btn');
-    if (installBtn) {
-      installBtn.onclick = async () => {
-        if (!deferredPrompt) return;
-        deferredPrompt.prompt();
-        const { outcome } = await deferredPrompt.userChoice;
-        if (outcome === 'accepted') {
-          console.log('Пользователь установил PWA');
-        }
-        deferredPrompt = null;
-        renderTrainer();
-      };
-    }
-
-    const adminBtn = document.getElementById('admin-panel-btn');
-    if (adminBtn) {
-      adminBtn.onclick = () => {
-        clearPendingAdvance();
-        stopErrorSpeech();
-        openAdminPanel({
-          onClose: () => {
-            const inputEl = document.getElementById('answer-display');
-            syncInputWithoutAutoCaret(inputEl);
-          }
-        });
-      };
-    }
-
-    const loginTriggerBtn = document.getElementById('login-trigger-btn');
-    if (loginTriggerBtn) {
-      loginTriggerBtn.onclick = handleGoogleAuthAction;
-    }
-
-    const logoutBtn = document.getElementById('logout-btn');
-    if (logoutBtn) {
-      logoutBtn.onclick = handleLogoutAction;
-    }
-
-    maybeShowStartupPresentation();
+  const prevTaskBtn = container.querySelector('#prev-task-btn');
+  if (prevTaskBtn && isPrevInteractive && typeof onOpenPreviousTask === 'function') {
+    prevTaskBtn.onclick = onOpenPreviousTask;
   }
 
-  function setupOptions() {
-    const optionButtons = document.querySelectorAll('.option-btn');
-    optionButtons.forEach(btn => {
-      btn.addEventListener('click', async () => {
-        if (isAdvancingAfterSpeech) return;
-        const chosenText = btn.textContent.trim();
-        const isCorrect = chosenText === currentTask.correct;
-        await handleAnswerResult(isCorrect, "", "", chosenText);
-      });
-    });
+  const soundBtn = container.querySelector('#sound-toggle-btn');
+  if (soundBtn && typeof onToggleSound === 'function') {
+    soundBtn.onclick = onToggleSound;
   }
-}); 
-=== FILE: ./vite.config.js ===
-import { defineConfig } from 'vite';
-import fs from 'node:fs';
-import path from 'node:path';
 
-function autoReleaseManifestPlugin(mode = 'development') {
-  const isStaging = mode === 'staging';
+  const settingsBtn = container.querySelector('#settings-btn');
+  if (settingsBtn && typeof onOpenSettings === 'function') {
+    settingsBtn.onclick = onOpenSettings;
+  }
+}
+=== FILE: ./src/components/categoryFilters.js ===
+// src/components/categoryFilters.js
+
+const LEVEL_CATEGORY_BUTTONS = Object.freeze([
+  { id: 'question', label: 'Вопрос', minLevel: 3 },
+  { id: 'statement', label: 'Утверждение', minLevel: 1 },
+  { id: 'negative', label: 'Отрицание', minLevel: 2 }
+]);
+
+export function getCategoryButtonsForLevel(level = 1) {
+  const safeLevel = Math.max(1, Number(level) || 1);
+  return LEVEL_CATEGORY_BUTTONS.filter((item) => safeLevel >= item.minLevel);
+}
+
+export function renderCategoryFilters({
+  containerId,
+  currentLevel,
+  activeCategories,
+  isTestMode,
+  onToggleCategory
+}) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  if (isTestMode) {
+    container.innerHTML = '';
+    return;
+  }
+
+  const buttons = getCategoryButtonsForLevel(currentLevel);
+  const activeList = Array.isArray(activeCategories) ? activeCategories : [];
+
+  container.innerHTML = `
+    <div style="display: flex; justify-content: center; gap: 6px; margin-bottom: var(--ui-gap, 8px);">
+      ${buttons.map(btn => {
+        const isActive = activeList.includes(btn.id);
+        return `
+          <button
+            type="button"
+            class="cat-filter-btn"
+            data-cat="${btn.id}"
+            aria-pressed="${isActive ? 'true' : 'false'}"
+            style="
+              flex: 1;
+              padding: clamp(6px, 1.1dvh, 9px) 4px;
+              font-size: clamp(12px, 1.9dvh, 14px);
+              font-weight: 700;
+              cursor: pointer;
+              border-radius: var(--border-radius, 8px);
+              background: ${isActive ? 'var(--accent, #38bdf8)' : 'var(--btn-bg, transparent)'};
+              color: ${isActive ? '#ffffff' : 'inherit'};
+              border: 2px solid ${isActive ? 'var(--accent, #38bdf8)' : 'var(--btn-border, currentColor)'};
+              opacity: ${isActive ? '1' : '0.55'};
+              transition: all 0.2s ease;
+            "
+          >
+            ${btn.label}
+          </button>
+        `;
+      }).join('')}
+    </div>
+  `;
+
+  container.querySelectorAll('.cat-filter-btn').forEach(btn => {
+    btn.onclick = () => {
+      const cat = btn.getAttribute('data-cat');
+      if (cat && typeof onToggleCategory === 'function') {
+        onToggleCategory(cat);
+      }
+    };
+  });
+}
+=== FILE: ./src/components/simpleHint.js ===
+// src/components/simpleHint.js
+
+import {
+  registerOverlayOpen,
+  closeOverlayByUi,
+  isOverlayOpen
+} from '../utils/overlayStack.js';
+
+const HINT_MODAL_ID = 'simple-hint-modal';
+const HINT_STYLE_ID = 'simple-hint-styles';
+const OVERLAY_KEY = 'simple-hint';
+
+const COLUMNS_DATA = {
+  question: {
+    id: 'question',
+    label: 'Вопрос',
+    html: `
+      <div class="sh-tense">Будущее время</div>
+      <div class="sh-row">
+        <span class="sh-aux">Will</span><span class="sh-brace sh-brace-l"></span>
+        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span><span>He</span><span>She</span><span>It</span></div>
+        <span class="sh-brace"></span>
+        <div><div class="sh-en">work?</div><div class="sh-ru">буду работать?</div></div>
+      </div>
+      <div class="sh-tense">Настоящее время</div>
+      <div class="sh-row">
+        <span class="sh-aux">Do</span><span class="sh-brace sh-brace-l"></span>
+        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span></div>
+        <span class="sh-brace"></span>
+        <div><div class="sh-en">work?</div><div class="sh-ru">работаю? / работают?</div></div>
+      </div>
+      <div class="sh-row">
+        <span class="sh-aux">Does</span><span class="sh-brace sh-brace-l"></span>
+        <div class="sh-pronouns"><span>He</span><span>She</span><span>It</span></div>
+        <span class="sh-brace"></span>
+        <div><div class="sh-en">work?</div><div class="sh-ru">работает?</div></div>
+      </div>
+      <div class="sh-tense">Прошедшее время</div>
+      <div class="sh-row">
+        <span class="sh-aux">Did</span><span class="sh-brace sh-brace-l"></span>
+        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span><span>He</span><span>She</span><span>It</span></div>
+        <span class="sh-brace"></span>
+        <div><div class="sh-en">work?</div><div class="sh-ru">работал(а/и)?</div></div>
+      </div>
+    `
+  },
+  statement: {
+    id: 'statement',
+    label: 'Утверждение',
+    html: `
+      <div class="sh-tense">Будущее время</div>
+      <div class="sh-row">
+        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span><span>He</span><span>She</span><span>It</span></div>
+        <span class="sh-brace"></span>
+        <div><div class="sh-en"><b>will</b> work</div><div class="sh-ru">буду работать</div></div>
+      </div>
+      <div class="sh-tense">Настоящее время</div>
+      <div class="sh-row">
+        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span></div>
+        <span class="sh-brace"></span>
+        <div><div class="sh-en">work</div><div class="sh-ru">работаю / работают</div></div>
+      </div>
+      <div class="sh-row">
+        <div class="sh-pronouns"><span>He</span><span>She</span><span>It</span></div>
+        <span class="sh-brace"></span>
+        <div><div class="sh-en">work<b>s</b></div><div class="sh-ru">работает</div></div>
+      </div>
+      <div class="sh-tense">Прошедшее время</div>
+      <div class="sh-row">
+        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span><span>He</span><span>She</span><span>It</span></div>
+        <span class="sh-brace"></span>
+        <div><div class="sh-en">work<b>ed</b></div><div class="sh-ru">работал / работала / работали</div></div>
+      </div>
+    `
+  },
+  negative: {
+    id: 'negative',
+    label: 'Отрицание',
+    html: `
+      <div class="sh-tense">Будущее время</div>
+      <div class="sh-row">
+        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span><span>He</span><span>She</span><span>It</span></div>
+        <span class="sh-brace"></span>
+        <div><div class="sh-en"><b>won't</b> work</div><div class="sh-ru">не буду работать</div></div>
+      </div>
+      <div class="sh-tense">Настоящее время</div>
+      <div class="sh-row">
+        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span></div>
+        <span class="sh-brace"></span>
+        <div><div class="sh-en"><b>don't</b> work</div><div class="sh-ru">не работаю / не работают</div></div>
+      </div>
+      <div class="sh-row">
+        <div class="sh-pronouns"><span>He</span><span>She</span><span>It</span></div>
+        <span class="sh-brace"></span>
+        <div><div class="sh-en"><b>doesn't</b> work</div><div class="sh-ru">не работает</div></div>
+      </div>
+      <div class="sh-tense">Прошедшее время</div>
+      <div class="sh-row">
+        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span><span>He</span><span>She</span><span>It</span></div>
+        <span class="sh-brace"></span>
+        <div><div class="sh-en"><b>didn't</b> work</div><div class="sh-ru">не работал(а/и)</div></div>
+      </div>
+    `
+  }
+};
+
+function getHintConfigForLevel(level = 1) {
+  const safeLevel = Math.max(1, Number(level) || 1);
+
+  if (safeLevel === 1) {
+    return {
+      columns: [COLUMNS_DATA.statement],
+      defaultIndex: 0
+    };
+  }
+
+  if (safeLevel === 2) {
+    return {
+      columns: [COLUMNS_DATA.statement, COLUMNS_DATA.negative],
+      defaultIndex: 1
+    };
+  }
 
   return {
-    name: 'auto-release-manifest',
-    apply: 'build',
-    closeBundle() {
-      const distDir = path.resolve(process.cwd(), 'dist');
-      const versionFile = path.join(distDir, 'version.json');
-      const swFile = path.join(distDir, 'sw.js');
-      const indexFile = path.join(distDir, 'index.html');
-      const manifestFile = path.join(distDir, 'manifest.json');
-
-      let baseVersion = 8;
-      if (fs.existsSync(versionFile)) {
-        try {
-          const parsed = JSON.parse(fs.readFileSync(versionFile, 'utf-8'));
-          if (Number.isFinite(Number(parsed.version))) {
-            baseVersion = Number(parsed.version);
-          }
-        } catch (_) {}
-      }
-
-      const now = new Date();
-      const stamp = now.toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
-      const releasePayload = {
-        version: baseVersion,
-        buildId: `${stamp}-v${baseVersion}`,
-        builtAt: now.toISOString(),
-        env: isStaging ? 'staging' : 'prod'
-      };
-
-      fs.writeFileSync(versionFile, JSON.stringify(releasePayload, null, 2), 'utf-8');
-
-      if (fs.existsSync(swFile)) {
-        const swContent = fs.readFileSync(swFile, 'utf-8');
-        const updatedSw = swContent.replace(
-          /const CACHE_NAME = `\$\{CACHE_PREFIX\}-v\$\{CACHE_VERSION\}`;/,
-          `const CACHE_NAME = "pareto-eng-cache-v${baseVersion}-${stamp}";`
-        );
-        fs.writeFileSync(swFile, updatedSw, 'utf-8');
-      }
-
-      if (isStaging) {
-        if (fs.existsSync(indexFile)) {
-          let htmlContent = fs.readFileSync(indexFile, 'utf-8');
-          htmlContent = htmlContent.replace(
-            /<title>([^<]*)<\/title>/i,
-            '<title>[TEST] $1</title>'
-          );
-          htmlContent = htmlContent.replace(
-            /<meta\s+name="apple-mobile-web-app-title"\s+content="([^"]*)"\s*\/?>/i,
-            '<meta name="apple-mobile-web-app-title" content="Pareto TEST" />'
-          );
-          fs.writeFileSync(indexFile, htmlContent, 'utf-8');
-        }
-
-        if (fs.existsSync(manifestFile)) {
-          try {
-            const manifestData = JSON.parse(fs.readFileSync(manifestFile, 'utf-8'));
-            manifestData.name = 'Pareto TEST';
-            manifestData.short_name = 'TEST';
-            fs.writeFileSync(manifestFile, JSON.stringify(manifestData, null, 2), 'utf-8');
-          } catch (_) {}
-        }
-      }
-    }
+    columns: [COLUMNS_DATA.question, COLUMNS_DATA.statement, COLUMNS_DATA.negative],
+    defaultIndex: 0
   };
 }
 
-export default defineConfig(({ mode }) => ({
-  plugins: [autoReleaseManifestPlugin(mode)],
-  server: {
-    host: '0.0.0.0',
-    port: 5173,
-    hmr: {
-      clientPort: 443
+function ensureHintStyles() {
+  if (document.getElementById(HINT_STYLE_ID)) return;
+
+  const style = document.createElement('style');
+  style.id = HINT_STYLE_ID;
+  style.textContent = `
+    #${HINT_MODAL_ID} {
+      display: none;
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100dvh;
+      max-height: 100dvh;
+      z-index: 2500;
+      background: #0f172a;
+      color: #f1f5f9;
+      flex-direction: column;
+      overflow: hidden;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      box-sizing: border-box;
+      font-family: system-ui, -apple-system, sans-serif;
     }
+
+    #${HINT_MODAL_ID}.open {
+      display: flex;
+    }
+
+    #${HINT_MODAL_ID} * {
+      box-sizing: border-box;
+    }
+
+    .sh-floating-close {
+      position: fixed;
+      top: calc(env(safe-area-inset-top, 0px) + 8px);
+      right: 10px;
+      z-index: 2600;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: 1px solid #475569;
+      background: rgba(15, 23, 42, 0.88);
+      color: #f8fafc;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+
+    .sh-floating-close:active {
+      transform: scale(0.94);
+      background: #1e293b;
+    }
+
+    .sh-tabs {
+      display: grid;
+      gap: 6px;
+      padding: 8px 50px 8px 10px;
+      background: #111827;
+      border-bottom: 1px solid #1e293b;
+      flex-shrink: 0;
+    }
+
+    .sh-tabs button {
+      padding: clamp(6px, 0.9dvh, 9px) 4px;
+      font-size: clamp(12px, 1.8dvh, 14px);
+      font-weight: 700;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #cbd5e1;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .sh-tabs button.active {
+      background: #3b82f6;
+      color: #ffffff;
+      border-color: #3b82f6;
+    }
+
+    .sh-scroll-area {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scroll-snap-type: x mandatory;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+
+    .sh-scroll-area::-webkit-scrollbar {
+      display: none;
+    }
+
+    .sh-col {
+      flex: 0 0 100%;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      scroll-snap-align: start;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 2px 10px 4px;
+    }
+
+    .sh-tense {
+      padding: clamp(3px, 0.5dvh, 6px) 10px;
+      font-size: clamp(12px, 1.85dvh, 15px);
+      font-weight: 800;
+      background: #1e293b;
+      color: #e2e8f0;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      line-height: 1.15;
+      flex-shrink: 0;
+    }
+
+    .sh-row {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: clamp(2px, 0.45dvh, 6px) 4px;
+      border-bottom: 1px dashed #263349;
+    }
+
+    .sh-row:last-child {
+      border-bottom: none;
+    }
+
+    .sh-pronouns {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      font-size: clamp(12px, 1.85dvh, 15px);
+      font-weight: 700;
+      line-height: 1.18;
+      color: #f1f5f9;
+    }
+
+    .sh-brace {
+      align-self: stretch;
+      max-height: 92%;
+      width: 10px;
+      flex-shrink: 0;
+      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 100' preserveAspectRatio='none'%3E%3Cpath d='M2 2 C8 2, 7 10, 7 22 L7 42 C7 47, 10 50, 13 50 C10 50, 7 53, 7 58 L7 78 C7 90, 8 98, 2 98' fill='none' stroke='%2360a5fa' stroke-width='2.4'/%3E%3C/svg%3E") no-repeat center / 100% 100%;
+    }
+
+    .sh-brace-l {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 100' preserveAspectRatio='none'%3E%3Cpath d='M12 2 C6 2, 7 10, 7 22 L7 42 C7 47, 4 50, 1 50 C4 50, 7 53, 7 58 L7 78 C7 90, 6 98, 12 98' fill='none' stroke='%2360a5fa' stroke-width='2.4'/%3E%3C/svg%3E");
+    }
+
+    .sh-aux {
+      font-size: clamp(14px, 2.2dvh, 18px);
+      font-weight: 800;
+      color: #60a5fa;
+      line-height: 1.1;
+    }
+
+    .sh-en {
+      font-size: clamp(15px, 2.35dvh, 19px);
+      font-weight: 800;
+      color: #f8fafc;
+      line-height: 1.15;
+    }
+
+    .sh-en b {
+      color: #60a5fa;
+    }
+
+    .sh-ru {
+      font-size: clamp(11px, 1.7dvh, 14px);
+      color: #94a3b8;
+      margin-top: 2px;
+      line-height: 1.15;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function getSimpleHintModalElement() {
+  ensureHintStyles();
+
+  let modal = document.getElementById(HINT_MODAL_ID);
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = HINT_MODAL_ID;
+    document.body.appendChild(modal);
   }
-}));
+  return modal;
+}
+
+function hideSimpleHintDom() {
+  const modal = document.getElementById(HINT_MODAL_ID);
+  if (modal) {
+    modal.classList.remove('open');
+  }
+}
+
+function renderHintContent(modal, { columns, defaultIndex }) {
+  modal.innerHTML = `
+    <button type="button" class="sh-floating-close" id="sh-close-btn" aria-label="Закрыть подсказку">✕</button>
+
+    <div class="sh-tabs" id="sh-tabs" style="grid-template-columns: repeat(${columns.length}, 1fr);">
+      ${columns.map((col, idx) => `
+        <button type="button" data-col="${idx}" class="${idx === defaultIndex ? 'active' : ''}">
+          ${col.label}
+        </button>
+      `).join('')}
+    </div>
+
+    <div class="sh-scroll-area" id="sh-scroll">
+      ${columns.map(col => `
+        <div class="sh-col" data-col-id="${col.id}">
+          ${col.html}
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  const closeBtn = modal.querySelector('#sh-close-btn');
+  const scrollArea = modal.querySelector('#sh-scroll');
+  const tabButtons = modal.querySelectorAll('#sh-tabs button');
+
+  function setActiveTab(index) {
+    tabButtons.forEach((btn, idx) => {
+      btn.classList.toggle('active', idx === index);
+    });
+  }
+
+  closeBtn.addEventListener('click', () => {
+    closeSimpleHint();
+  });
+
+  tabButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const colIndex = Number(btn.getAttribute('data-col'));
+      scrollArea.scrollTo({
+        left: colIndex * scrollArea.clientWidth,
+        behavior: 'smooth'
+      });
+      setActiveTab(colIndex);
+    });
+  });
+
+  scrollArea.addEventListener('scroll', () => {
+    if (!scrollArea.clientWidth) return;
+    const index = Math.round(scrollArea.scrollLeft / scrollArea.clientWidth);
+    setActiveTab(index);
+  });
+
+  return { scrollArea, tabButtons, setActiveTab };
+}
+
+export function openSimpleHint(level = 1) {
+  const modal = getSimpleHintModalElement();
+  const alreadyOpen = isSimpleHintOpen();
+  const { columns, defaultIndex } = getHintConfigForLevel(level);
+  const { scrollArea, setActiveTab } = renderHintContent(modal, { columns, defaultIndex });
+
+  modal.classList.add('open');
+
+  if (!alreadyOpen) {
+    registerOverlayOpen(OVERLAY_KEY, hideSimpleHintDom);
+  }
+
+  requestAnimationFrame(() => {
+    scrollArea.scrollLeft = defaultIndex * scrollArea.clientWidth;
+    setActiveTab(defaultIndex);
+  });
+}
+
+export function closeSimpleHint() {
+  closeOverlayByUi(OVERLAY_KEY, hideSimpleHintDom);
+}
+
+export function isSimpleHintOpen() {
+  const modal = document.getElementById(HINT_MODAL_ID);
+  return Boolean(modal && modal.classList.contains('open')) || isOverlayOpen(OVERLAY_KEY);
+}

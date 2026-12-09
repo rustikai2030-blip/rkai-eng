@@ -12,6 +12,10 @@ import { openAdminPanel } from './components/admin.js';
 import { renderCategoryFilters, getCategoryButtonsForLevel } from './components/categoryFilters.js';
 import { renderTimerStatusBar } from './components/timerStatusBar.js';
 import { isIntroHidden, showProjectPresentation } from './components/onboarding.js';
+import {
+  isTrainerCalloutHidden,
+  showTrainerCoachCallout
+} from './components/trainerCoachCallout.js';
 import { openSettingsModal } from './components/settingsModal.js';
 import { openPreviousTaskModal } from './components/previousTaskModal.js';
 import { promptLevelUpShare } from './components/levelUpShareModal.js';
@@ -191,6 +195,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let userUnsubscribe = null;
   let deferredPrompt = null;
   let hasShownStartupPresentation = false;
+  let hasShownTrainerCoachCallout = false;
   let availableUpdateVersion = null;
   let isOnline = isNetworkOnline();
 
@@ -1178,8 +1183,25 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function maybeShowTrainerCoachCallout() {
+    if (hasShownTrainerCoachCallout) return;
+    if (isTrainerCalloutHidden()) return;
+    hasShownTrainerCoachCallout = true;
+
+    showTrainerCoachCallout({
+      targetLevel: Math.max(2, currentLevel + 1),
+      onClose: () => {
+        const inputEl = document.getElementById('answer-display');
+        syncInputWithoutAutoCaret(inputEl);
+      }
+    });
+  }
+
   function maybeShowStartupPresentation() {
-    if (hasShownStartupPresentation) return;
+    if (hasShownStartupPresentation) {
+      maybeShowTrainerCoachCallout();
+      return;
+    }
     hasShownStartupPresentation = true;
 
     if (!isIntroHidden()) {
@@ -1187,8 +1209,11 @@ document.addEventListener('DOMContentLoaded', () => {
         onClose: () => {
           const inputEl = document.getElementById('answer-display');
           syncInputWithoutAutoCaret(inputEl);
+          maybeShowTrainerCoachCallout();
         }
       });
+    } else {
+      maybeShowTrainerCoachCallout();
     }
   }
 
