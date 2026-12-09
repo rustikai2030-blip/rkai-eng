@@ -85,8 +85,14 @@ import {
 } from './utils/networkStatus.js';
 import { initExternalAnalytics, trackAnalyticsEvent } from './utils/externalAnalytics.js';
 import { escapeHtml, escapeAttr, toSafeNonNegativeInt } from './utils/security.js';
+import {
+  shouldTriggerAuthPrompt,
+  openAuthPromptModal,
+  resetAuthPromptSessionState
+} from './utils/authPrompt.js';
 
 const REGISTERED_FLAG_STORAGE_KEY = 'rkai_has_registered_google';
+const AUTH_PROMPT_AFTER_ANSWERS = 3;
 
 function readHasRegisteredBefore() {
   try {
@@ -149,6 +155,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let sessionCorrectAnswers = 0;
   let sessionIncorrectAnswers = 0;
+  let guestAnsweredCount = 0;
 
   const initialCounters = getLocalCounters(null);
   let totalCorrectAnswers = initialCounters.correct;
@@ -290,6 +297,7 @@ document.addEventListener('DOMContentLoaded', () => {
     clearCompletedTasksHistory();
     readinessTracker.reset();
     clearReadinessStorage(null);
+    resetAuthPromptSessionState();
 
     const guestTestSettings = getTestSettingsForLevel(1, gameConfig);
     const resetState = buildGuestResetState({
@@ -302,6 +310,7 @@ document.addEventListener('DOMContentLoaded', () => {
     currentLevel = resetState.currentLevel;
     sessionCorrectAnswers = resetState.sessionCorrectAnswers;
     sessionIncorrectAnswers = resetState.sessionIncorrectAnswers;
+    guestAnsweredCount = 0;
     totalCorrectAnswers = resetState.totalCorrectAnswers;
     totalIncorrectAnswers = resetState.totalIncorrectAnswers;
     pendingCategoryErrors = {};
@@ -366,6 +375,30 @@ document.addEventListener('DOMContentLoaded', () => {
       isAuthActionInProgress = false;
       renderTrainer();
     }
+  }
+
+  function maybePromptRegistrationAfterAnswers() {
+    if (!shouldTriggerAuthPrompt({
+      user: currentUser,
+      isTestMode,
+      answeredCount: guestAnsweredCount,
+      triggerCount: AUTH_PROMPT_AFTER_ANSWERS
+    })) {
+      return;
+    }
+
+    openAuthPromptModal({
+      hasRegisteredBefore,
+      correctCount: sessionCorrectAnswers,
+      answeredCount: guestAnsweredCount,
+      onConfirmAuth: async () => {
+        await handleGoogleAuthAction();
+      },
+      onClose: () => {
+        const inputEl = document.getElementById('answer-display');
+        syncInputWithoutAutoCaret(inputEl);
+      }
+    });
   }
 
   function handleToggleCategory(cat) {
@@ -963,6 +996,9 @@ document.addEventListener('DOMContentLoaded', () => {
       );
       readinessTracker.recordAttempt(isCorrect, Date.now());
       persistCurrentReadiness();
+      if (!currentUser) {
+        guestAnsweredCount++;
+      }
     }
 
     const elementLevel = calculateElementLevel(totalCorrectAnswers);
@@ -1073,6 +1109,7 @@ document.addEventListener('DOMContentLoaded', () => {
           currentInput = "";
           pickNewTask();
           renderTrainer();
+          maybePromptRegistrationAfterAnswers();
         });
         return;
       }
@@ -1093,6 +1130,7 @@ document.addEventListener('DOMContentLoaded', () => {
         setTimeout(() => {
           pickNewTask();
           renderTrainer();
+          maybePromptRegistrationAfterAnswers();
         }, 300);
 
         await syncUserProgressToCloud(false);
@@ -1104,6 +1142,7 @@ document.addEventListener('DOMContentLoaded', () => {
       pickNewTask();
       await syncUserProgressToCloud(false);
       renderTrainer();
+      maybePromptRegistrationAfterAnswers();
     } else {
       consecutiveErrors++;
 
@@ -1133,6 +1172,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       await syncUserProgressToCloud(false);
       renderTrainer();
+      maybePromptRegistrationAfterAnswers();
     }
   }
 
@@ -1614,4 +1654,4 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
   }
-});
+}); 

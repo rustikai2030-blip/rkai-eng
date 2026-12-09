@@ -155,6 +155,10 @@
 --- ./src/config/gameConfig.js ---
 22: function sanitizePositiveInt(value, fallback, min = 1) {
 30: function normalizeLevelKey(level) {
+--- ./src/main.js ---
+91: function readHasRegisteredBefore() {
+99: function markHasRegisteredBefore() {
+105: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
 11: function extractDate(rawVal) {
 186: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {

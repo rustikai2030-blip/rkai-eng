@@ -1,29 +1,4 @@
 
-=== FILE: ./index.html ===
-<!DOCTYPE html>
-<html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Pareto English — Тренажер английского языка</title>
-    
-    <!-- Подключение PWA манифеста -->
-    <link rel="manifest" href="/manifest.json" />
-    
-    <!-- Настройка цвета темы для браузера -->
-    <meta name="theme-color" content="#0284c7" />
-    
-    <!-- Настройки для iOS (Apple) -->
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Pareto English" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
-  </head>
-  <body data-level="0">
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
-</html>
 === FILE: ./src/main.js ===
 // src/main.js
 import './styles/evolution.css';
@@ -113,6 +88,29 @@ import {
 import { initExternalAnalytics, trackAnalyticsEvent } from './utils/externalAnalytics.js';
 import { escapeHtml, escapeAttr, toSafeNonNegativeInt } from './utils/security.js';
 
+const REGISTERED_FLAG_STORAGE_KEY = 'rkai_has_registered_google';
+
+function readHasRegisteredBefore() {
+  try {
+    return localStorage.getItem(REGISTERED_FLAG_STORAGE_KEY) === 'true';
+  } catch (_) {
+    return false;
+  }
+}
+
+function markHasRegisteredBefore() {
+  try {
+    localStorage.setItem(REGISTERED_FLAG_STORAGE_KEY, 'true');
+  } catch (_) {}
+}
+
+function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+  if (user) {
+    return 'Выйти';
+  }
+  return hasRegisteredBefore ? 'Войти' : 'Регистрация';
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const app = document.querySelector('#app');
   initViewportAdaptation();
@@ -180,6 +178,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let lastSyncedSeconds = 0;
   let timerInterval = null;
   let currentUser = null;
+  let hasRegisteredBefore = readHasRegisteredBefore();
+  let isAuthActionInProgress = false;
   let isAdminUser = false;
   let userUnsubscribe = null;
   let deferredPrompt = null;
@@ -326,6 +326,48 @@ document.addEventListener('DOMContentLoaded', () => {
     syncReadinessForContext(null, currentLevel);
     updateStyleLevel();
     pickNewTask();
+  }
+
+  async function handleGoogleAuthAction() {
+    if (isAuthActionInProgress) return;
+    isAuthActionInProgress = true;
+    renderTrainer();
+
+    try {
+      const credential = await signInWithPopup(auth, googleProvider);
+      if (credential && credential.user) {
+        hasRegisteredBefore = true;
+        markHasRegisteredBefore();
+      }
+    } catch (error) {
+      if (error?.code !== 'auth/popup-closed-by-user' && error?.code !== 'auth/cancelled-popup-request') {
+        alert("Ошибка входа через Google: " + (error?.message || error));
+      }
+    } finally {
+      isAuthActionInProgress = false;
+      renderTrainer();
+    }
+  }
+
+  async function handleLogoutAction() {
+    if (isAuthActionInProgress) return;
+    isAuthActionInProgress = true;
+    renderTrainer();
+
+    try {
+      await syncUserProgressToCloud(true);
+      if (userUnsubscribe) {
+        userUnsubscribe();
+        userUnsubscribe = null;
+      }
+      resetAllLevelsAndCountersForLogout();
+      await signOut(auth);
+    } catch (error) {
+      alert("Ошибка выхода: " + (error?.message || error));
+    } finally {
+      isAuthActionInProgress = false;
+      renderTrainer();
+    }
   }
 
   function handleToggleCategory(cat) {
@@ -753,6 +795,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (user) {
       currentUser = user;
+      hasRegisteredBefore = true;
+      markHasRegisteredBefore();
       await initUserProfile(user);
 
       const userRef = doc(db, "users", user.uid);
@@ -1138,6 +1182,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const userLabelHtml = currentUser
       ? escapeHtml(currentUser.displayName || currentUser.email || 'Пользователь')
       : 'Гость';
+    const authButtonLabel = escapeHtml(getAuthActionButtonLabel(currentUser, hasRegisteredBefore));
     const safeFeedbackColor = lastFeedbackColor === '#22c55e' || lastFeedbackColor === '#ef4444' || lastFeedbackColor === '#eab308'
       ? lastFeedbackColor
       : 'inherit';
@@ -1169,9 +1214,9 @@ document.addEventListener('DOMContentLoaded', () => {
               <button id="share-top-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 14px; color: inherit; padding: 2px; line-height: 1;">📤</button>
             ` : ''}
             ${currentUser ? `
-              <button id="logout-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Выйти</button>
+              <button id="logout-btn" ${isAuthActionInProgress ? 'disabled' : ''} style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px; white-space: nowrap;">${authButtonLabel}</button>
             ` : `
-              <button id="login-trigger-btn" style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px;">Войти</button>
+              <button id="login-trigger-btn" ${isAuthActionInProgress ? 'disabled' : ''} style="background: none; border: none; text-decoration: underline; cursor: pointer; font-size: 13px; color: inherit; padding: 2px; white-space: nowrap;">${authButtonLabel}</button>
             `}
           </div>
         </div>
@@ -1549,31 +1594,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const loginTriggerBtn = document.getElementById('login-trigger-btn');
     if (loginTriggerBtn) {
-      loginTriggerBtn.onclick = async () => {
-        try {
-          await signInWithPopup(auth, googleProvider);
-        } catch (error) {
-          alert("Ошибка входа: " + (error?.message || error));
-        }
-      };
+      loginTriggerBtn.onclick = handleGoogleAuthAction;
     }
 
     const logoutBtn = document.getElementById('logout-btn');
     if (logoutBtn) {
-      logoutBtn.onclick = async () => {
-        await syncUserProgressToCloud(true);
-        if (userUnsubscribe) {
-          userUnsubscribe();
-          userUnsubscribe = null;
-        }
-        resetAllLevelsAndCountersForLogout();
-        renderTrainer();
-        try {
-          await signOut(auth);
-        } catch (error) {
-          alert("Ошибка выхода: " + (error?.message || error));
-        }
-      };
+      logoutBtn.onclick = handleLogoutAction;
     }
 
     maybeShowStartupPresentation();
@@ -1591,67 +1617,682 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
-=== FILE: ./src/firebase.js ===
-// src/firebase.js
-import { initializeApp, getApps, getApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+=== FILE: ./src/utils/answerChecker.js ===
+// src/utils/answerChecker.js
 
-const STAGING_FIREBASE_CONFIG = {
-  apiKey: "AIzaSyBVrrDM0tDYGn_jawgnUs0vhCQs0zQQwq0",
-  authDomain: "rkai-eng.firebaseapp.com",
-  projectId: "rkai-eng",
-  storageBucket: "rkai-eng.firebasestorage.app",
-  messagingSenderId: "657270448176",
-  appId: "1:657270448176:web:66fcbf90aa4746c5eb0df5"
-};
+const IRREGULAR_CONTRACTIONS_TO_FULL = [
+  { pattern: /\bwon't\b/g, replacement: 'will not' },
+  { pattern: /\bcan't\b/g, replacement: 'cannot' },
+  { pattern: /\bcan not\b/g, replacement: 'cannot' },
+  { pattern: /\bshan't\b/g, replacement: 'shall not' },
+  { pattern: /\blet's\b/g, replacement: 'let us' }
+];
 
-const PROD_FIREBASE_CONFIG = {
-  apiKey: "AIzaSyC2O7aKMat-XZOFwOt2dv6_ig-sgsyfYcU",
-  authDomain: "eng80-319d2.firebaseapp.com",
-  projectId: "eng80-319d2",
-  storageBucket: "eng80-319d2.firebasestorage.app",
-  messagingSenderId: "937422631051",
-  appId: "1:937422631051:web:52e960d9b2ce65cfd1248e",
-  measurementId: "G-9TRG4D0LNR"
-};
+const REGULAR_CONTRACTION_RULES = [
+  // Отрицательные стяжения вида don't / doesn't / didn't / isn't / aren't / wasn't / weren't / haven't / hasn't / hadn't / wouldn't / couldn't / shouldn't / mustn't
+  { pattern: /\b([a-z]+)n't\b/g, replacement: '$1 not' },
+  // Личные местоимения + be / will / have / would
+  { pattern: /\bi'm\b/g, replacement: 'i am' },
+  { pattern: /\b(he|she|it)'s\b/g, replacement: '$1 is' },
+  { pattern: /\b(we|you|they)'re\b/g, replacement: '$1 are' },
+  { pattern: /\b([a-z]+)'ll\b/g, replacement: '$1 will' },
+  { pattern: /\b([a-z]+)'ve\b/g, replacement: '$1 have' },
+  { pattern: /\b([a-z]+)'d\b/g, replacement: '$1 would' }
+];
 
-function isProductionHostname() {
-  if (typeof window === "undefined" || !window.location) {
-    return false;
-  }
-  const host = String(window.location.hostname || "").toLowerCase();
-  return host === "eng80.com" || host.endsWith(".eng80.com");
+/**
+ * Убирает лишние пробелы, унифицирует апострофы и убирает случайную точку в конце.
+ */
+export function normalizeTranslationInput(rawText) {
+  return String(rawText ?? '')
+    .replace(/[\u2018\u2019`´]/g, "'")
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/\s*'\s*/g, "'")
+    .replace(/\s*\?\s*/g, '?')
+    .replace(/\.+$/g, '')
+    .trim();
 }
 
-function isStagingHostname() {
-  if (typeof window === "undefined" || !window.location) {
-    return false;
+/**
+ * Приводит английскую фразу к каноническому виду для сравнения:
+ * разворачивает сокращения (don't -> do not, won't -> will not, doesn't -> does not и т.д.)
+ * и нормализует пробелы и регистр.
+ */
+export function canonicalizeEnglishPhrase(rawText) {
+  let normalized = normalizeTranslationInput(rawText).toLowerCase();
+
+  for (const rule of IRREGULAR_CONTRACTIONS_TO_FULL) {
+    normalized = normalized.replace(rule.pattern, rule.replacement);
   }
-  const host = String(window.location.hostname || "").toLowerCase();
-  return host === "eng.rkai.app" || host.endsWith(".rkai.app");
+
+  for (const rule of REGULAR_CONTRACTION_RULES) {
+    normalized = normalized.replace(rule.pattern, rule.replacement);
+  }
+
+  return normalized.replace(/\s+/g, ' ').trim();
 }
 
-export function isProductionHost() {
-  if (isProductionHostname()) {
+/**
+ * Проверяет, что если в эталонном ответе есть местоимение "I",
+ * то в вводе пользователя все отдельные токены "i" написаны с заглавной буквы "I".
+ */
+export function hasValidPronounCapitalization(userInput, expectedAnswer) {
+  const normalizedUser = normalizeTranslationInput(userInput);
+  const normalizedExpected = normalizeTranslationInput(expectedAnswer);
+
+  const expectedHasPronounI = /\bI\b/.test(normalizedExpected);
+  if (!expectedHasPronounI) {
     return true;
   }
-  if (isStagingHostname()) {
+
+  // Ищем все отдельные слова i / I в обоих регистрах (флаг 'gi')
+  const userPronounMatches = normalizedUser.match(/\bi\b/gi) || [];
+  if (userPronounMatches.length === 0) {
     return false;
   }
-  return import.meta.env.MODE === "prod";
+
+  return userPronounMatches.every((token) => token === 'I');
 }
 
-function resolveFirebaseConfig() {
-  return isProductionHost() ? PROD_FIREBASE_CONFIG : STAGING_FIREBASE_CONFIG;
+/**
+ * Полная проверка ответа пользователя с возвратом результата и опциональной подсказки.
+ */
+export function evaluateTranslationAnswer(userInput, expectedAnswer) {
+  const normalizedUser = normalizeTranslationInput(userInput);
+  const normalizedExpected = normalizeTranslationInput(expectedAnswer);
+
+  if (!normalizedUser || !normalizedExpected) {
+    return { isCorrect: false, hint: '' };
+  }
+
+  const canonicalUser = canonicalizeEnglishPhrase(normalizedUser);
+  const canonicalExpected = canonicalizeEnglishPhrase(normalizedExpected);
+
+  if (canonicalUser !== canonicalExpected) {
+    return { isCorrect: false, hint: '' };
+  }
+
+  if (!hasValidPronounCapitalization(normalizedUser, normalizedExpected)) {
+    return {
+      isCorrect: false,
+      hint: 'Местоимение «I» в английском всегда пишется с большой буквы'
+    };
+  }
+
+  return { isCorrect: true, hint: '' };
 }
 
-const activeConfig = resolveFirebaseConfig();
-const app = getApps().length > 0 ? getApp() : initializeApp(activeConfig);
+/**
+ * Булева обёртка для обратной совместимости.
+ */
+export function isTranslationAnswerCorrect(userInput, expectedAnswer) {
+  return evaluateTranslationAnswer(userInput, expectedAnswer).isCorrect;
+}
+=== FILE: ./src/utils/statsTracker.js ===
+// src/utils/statsTracker.js
+import { collection, doc, getDocs, setDoc, deleteDoc, increment, serverTimestamp } from "firebase/firestore";
+import { db } from "../firebase.js";
 
-export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-export const db = getFirestore(app);
+const LOCAL_STATS_PREFIX = 'rkai_daily_stats_';
+const LOCAL_COUNTERS_PREFIX = 'rkai_counters_';
+
+// Накопленные в памяти дельты дневной статистики по ключу `${uid}_${dateKey}`
+const pendingDailyDeltas = new Map();
+// Кэш флага загрузки полной статистики из Firestore в рамках текущей сессии
+const loadedStatsUids = new Set();
+
+export function getScopeKey(user) {
+  return user && user.uid ? `user_${user.uid}` : 'guest';
+}
+
+function getLocalCountersKey(user) {
+  return `${LOCAL_COUNTERS_PREFIX}${getScopeKey(user)}`;
+}
+
+function getLocalStatsKey(user) {
+  return `${LOCAL_STATS_PREFIX}${getScopeKey(user)}`;
+}
+
+/**
+ * Возвращает ключ даты в локальном часовом поясе: YYYY-MM-DD
+ */
+export function getLocalDateKey(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Форматирует секунды в минуты или часы (без секунд)
+ */
+export function formatStatsDuration(totalSeconds) {
+  const secs = Math.max(0, Math.round(totalSeconds || 0));
+  if (secs === 0) return '0 мин';
+
+  const totalMinutes = Math.round(secs / 60);
+  if (totalMinutes < 1) return '< 1 мин';
+
+  if (totalMinutes < 60) {
+    return `${totalMinutes} мин`;
+  }
+
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return mins > 0 ? `${hours} ч ${mins} мин` : `${hours} ч`;
+}
+
+/**
+ * Загружает дневную статистику из localStorage для конкретного scope (user / guest)
+ */
+export function getLocalDailyStats(user = null) {
+  try {
+    const raw = localStorage.getItem(getLocalStatsKey(user));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    console.warn("Ошибка чтения локальной статистики:", e);
+    return {};
+  }
+}
+
+function saveLocalDailyStats(user, statsMap) {
+  try {
+    localStorage.setItem(getLocalStatsKey(user), JSON.stringify(statsMap));
+  } catch (e) {
+    console.warn("Ошибка сохранения локальной статистики:", e);
+  }
+}
+
+/**
+ * Единое хранилище счётчиков правильных и неправильных ответов (гость / пользователь)
+ */
+export function getLocalCounters(user) {
+  try {
+    const raw = localStorage.getItem(getLocalCountersKey(user));
+    if (!raw) return { correct: 0, incorrect: 0 };
+    const parsed = JSON.parse(raw);
+    return {
+      correct: Math.max(0, Number(parsed?.correct) || 0),
+      incorrect: Math.max(0, Number(parsed?.incorrect) || 0)
+    };
+  } catch (e) {
+    console.warn("Ошибка чтения счётчиков:", e);
+    return { correct: 0, incorrect: 0 };
+  }
+}
+
+export function saveLocalCounters(user, { correct = 0, incorrect = 0 }) {
+  try {
+    const normalized = {
+      correct: Math.max(0, Number(correct) || 0),
+      incorrect: Math.max(0, Number(incorrect) || 0)
+    };
+    localStorage.setItem(getLocalCountersKey(user), JSON.stringify(normalized));
+    return normalized;
+  } catch (e) {
+    console.warn("Ошибка сохранения счётчиков:", e);
+    return { correct: 0, incorrect: 0 };
+  }
+}
+
+function queueDailyCloudDelta(uid, dateKey, tasksDelta, secondsDelta) {
+  if (!uid) return;
+  const safeTasks = Math.max(0, Number(tasksDelta) || 0);
+  const safeSeconds = Math.max(0, Number(secondsDelta) || 0);
+  if (safeTasks <= 0 && safeSeconds <= 0) return;
+
+  const mapKey = `${uid}::${dateKey}`;
+  const existing = pendingDailyDeltas.get(mapKey) || { uid, dateKey, tasks: 0, seconds: 0 };
+  existing.tasks += safeTasks;
+  existing.seconds += safeSeconds;
+  pendingDailyDeltas.set(mapKey, existing);
+}
+
+/**
+ * Отправляет все накопленные в памяти дельты дневной статистики в Firestore одним пакетом.
+ */
+export async function flushPendingDailyStats(user) {
+  if (!user || !user.uid) return;
+
+  const entriesToFlush = [];
+  pendingDailyDeltas.forEach((item, mapKey) => {
+    if (item.uid === user.uid && (item.tasks > 0 || item.seconds > 0)) {
+      entriesToFlush.push({ mapKey, ...item });
+    }
+  });
+
+  if (entriesToFlush.length === 0) return;
+
+  for (const entry of entriesToFlush) {
+    pendingDailyDeltas.delete(entry.mapKey);
+    try {
+      const dayDocRef = doc(db, "users", user.uid, "dailyStats", entry.dateKey);
+      const payload = {
+        date: entry.dateKey,
+        updatedAt: serverTimestamp()
+      };
+      if (entry.tasks > 0) payload.tasks = increment(entry.tasks);
+      if (entry.seconds > 0) payload.seconds = increment(entry.seconds);
+
+      await setDoc(dayDocRef, payload, { merge: true });
+    } catch (err) {
+      queueDailyCloudDelta(user.uid, entry.dateKey, entry.tasks, entry.seconds);
+      console.warn("Не удалось синхронизировать дневную статистику с Firestore:", err.message);
+    }
+  }
+}
+
+/**
+ * Единая запись результата ответа:
+ * обновляет локальные счётчики и ставит дневную статистику в пакетную очередь синхронизации
+ */
+export async function recordAnswerAttempt({ user, isCorrect, countTowardCompletedTasks = true, flushNow = false }) {
+  const prev = getLocalCounters(user);
+  const nextCounters = isCorrect
+    ? { correct: prev.correct + 1, incorrect: prev.incorrect }
+    : { correct: prev.correct, incorrect: prev.incorrect + 1 };
+
+  saveLocalCounters(user, nextCounters);
+
+  if (isCorrect && countTowardCompletedTasks) {
+    await recordDailyProgress({ user, tasksDelta: 1, secondsDelta: 0, flushNow });
+  }
+
+  return nextCounters;
+}
+
+/**
+ * Записывает прогресс за текущий день локально сразу, а в Firestore — через очередь (или сразу при flushNow = true)
+ */
+export async function recordDailyProgress({ user, tasksDelta = 0, secondsDelta = 0, flushNow = false }) {
+  if (tasksDelta <= 0 && secondsDelta <= 0) return;
+
+  const dateKey = getLocalDateKey();
+  const localStats = getLocalDailyStats(user);
+  const currentDay = localStats[dateKey] || { tasks: 0, seconds: 0 };
+
+  localStats[dateKey] = {
+    tasks: (currentDay.tasks || 0) + Math.max(0, tasksDelta),
+    seconds: (currentDay.seconds || 0) + Math.max(0, secondsDelta)
+  };
+  saveLocalDailyStats(user, localStats);
+
+  if (!user) return;
+
+  queueDailyCloudDelta(user.uid, dateKey, tasksDelta, secondsDelta);
+
+  if (flushNow) {
+    await flushPendingDailyStats(user);
+  }
+}
+
+/**
+ * Загружает статистику пользователя из Firestore (1 раз за сессию) или из localStorage
+ */
+export async function loadFullUserStats(user, forceRefresh = false) {
+  if (!user) {
+    return { ...getLocalDailyStats(null) };
+  }
+
+  await flushPendingDailyStats(user);
+
+  if (!forceRefresh && loadedStatsUids.has(user.uid)) {
+    return { ...getLocalDailyStats(user) };
+  }
+
+  try {
+    const statsColRef = collection(db, "users", user.uid, "dailyStats");
+    const snapshot = await getDocs(statsColRef);
+
+    const cloudMap = {};
+    snapshot.forEach((docSnap) => {
+      const data = docSnap.data();
+      cloudMap[docSnap.id] = {
+        tasks: Math.max(0, Number(data.tasks) || 0),
+        seconds: Math.max(0, Number(data.seconds) || 0)
+      };
+    });
+
+    const localMap = getLocalDailyStats(user);
+    Object.entries(localMap).forEach(([dateKey, localVal]) => {
+      const cloudVal = cloudMap[dateKey] || { tasks: 0, seconds: 0 };
+      cloudMap[dateKey] = {
+        tasks: Math.max(cloudVal.tasks, Number(localVal?.tasks) || 0),
+        seconds: Math.max(cloudVal.seconds, Number(localVal?.seconds) || 0)
+      };
+    });
+
+    saveLocalDailyStats(user, cloudMap);
+    loadedStatsUids.add(user.uid);
+    return cloudMap;
+  } catch (err) {
+    console.warn("Ошибка загрузки статистики из Firestore, используются локальные данные:", err.message);
+    return { ...getLocalDailyStats(user) };
+  }
+}
+
+/**
+ * Полный сброс счётчиков и дневной статистики для указанного пользователя (например, из админки)
+ */
+export async function resetUserStatsAndCounters(uid) {
+  try {
+    localStorage.removeItem(`${LOCAL_COUNTERS_PREFIX}user_${uid}`);
+    localStorage.removeItem(`${LOCAL_STATS_PREFIX}user_${uid}`);
+    localStorage.removeItem('rkai_daily_stats');
+  } catch (e) {
+    console.warn("Ошибка очистки локальных данных при сбросе:", e);
+  }
+
+  if (!uid) return;
+
+  loadedStatsUids.delete(uid);
+  Array.from(pendingDailyDeltas.keys()).forEach((mapKey) => {
+    if (mapKey.startsWith(`${uid}::`)) {
+      pendingDailyDeltas.delete(mapKey);
+    }
+  });
+
+  try {
+    const statsColRef = collection(db, "users", uid, "dailyStats");
+    const snapshot = await getDocs(statsColRef);
+    const deletions = [];
+    snapshot.forEach((docSnap) => {
+      deletions.push(deleteDoc(docSnap.ref));
+    });
+    await Promise.all(deletions);
+  } catch (err) {
+    console.warn("Не удалось очистить dailyStats в Firestore:", err.message);
+  }
+}
+=== FILE: ./src/utils/sessionReset.js ===
+// src/utils/sessionReset.js
+import { saveLocalCounters } from './statsTracker.js';
+import { resetTaskPools } from '../data/tasks.js';
+import { clearSavedCategories } from './categoryPreferences.js';
+
+/**
+ * Формирует чистое начальное состояние уровней, счётчиков и сессии
+ * при выходе из аккаунта (переходе в гостевой режим).
+ */
+export function buildGuestResetState({ defaultTestSeconds = 120, resetGuestStorage = true } = {}) {
+  if (resetGuestStorage) {
+    saveLocalCounters(null, { correct: 0, incorrect: 0 });
+    clearSavedCategories(null);
+  }
+
+  resetTaskPools();
+
+  return {
+    currentUser: null,
+    isAdminUser: false,
+    currentLevel: 1,
+    sessionCorrectAnswers: 0,
+    sessionIncorrectAnswers: 0,
+    totalCorrectAnswers: 0,
+    totalIncorrectAnswers: 0,
+    sessionIndex: 0,
+    consecutiveErrors: 0,
+    currentInput: '',
+    lastFeedback: '',
+    lastFeedbackColor: '',
+    secondsElapsed: 0,
+    lastSyncedSeconds: 0,
+    isTestMode: false,
+    testQuestionsAnswered: 0,
+    testCorrectCount: 0,
+    testSecondsLeft: Math.max(10, Number(defaultTestSeconds) || 120),
+    activeCategories: ['statement']
+  };
+}
+=== FILE: ./src/components/modals.js ===
+// src/components/modals.js
+import { getDictionaryForLevel, ensureLevelLoaded } from '../levels/registry.js';
+import { helpGuideHtml, showProjectPresentation } from './onboarding.js';
+import { openSimpleHint } from './simpleHint.js';
+import { speakEnglishWord, stopErrorSpeech } from '../utils/speechFeedback.js';
+import { escapeHtml, escapeAttr } from '../utils/security.js';
+import {
+  registerOverlayOpen,
+  closeOverlayByUi,
+  isOverlayOpen
+} from '../utils/overlayStack.js';
+
+const MAIN_MODAL_OVERLAY_KEY = 'main-modal';
+let activeLessonLevel = 1;
+
+function renderDictionaryWordRow(wordItem) {
+  const safeEnAttr = escapeAttr(wordItem?.en || '');
+  const safeEnHtml = escapeHtml(wordItem?.en || '');
+  const safeRuHtml = escapeHtml(wordItem?.ru || '');
+  const safeNoteHtml = wordItem?.note
+    ? `<span style="font-size: 12px; font-weight: 500; color: #93c5fd; background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(96, 165, 250, 0.35); padding: 2px 8px; border-radius: 999px; white-space: nowrap;">${escapeHtml(wordItem.note)}</span>`
+    : '';
+
+  return `
+    <div
+      class="dict-word-row"
+      data-en="${safeEnAttr}"
+      role="button"
+      tabindex="0"
+      style="
+        background: #1e293b;
+        padding: 13px 16px;
+        border-radius: 8px;
+        border: 1px solid #334155;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px 12px;
+        cursor: pointer;
+        transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.1s ease;
+      "
+    >
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0;">
+        <span style="font-size: 16px; opacity: 0.85;">🔊</span>
+        <span style="color: #60a5fa; font-size: 20px; font-weight: 800;">${safeEnHtml}</span>
+        ${safeNoteHtml}
+      </div>
+      <span style="color: #94a3b8; font-size: 17px; font-weight: 600; text-align: right; margin-left: auto;">${safeRuHtml}</span>
+    </div>
+  `;
+}
+
+function renderDictionarySectionDivider(labelText = 'Ранее изученные слова') {
+  return `
+    <div style="margin: 8px 0 4px;">
+      <div style="border-top: 3px solid #64748b; margin-bottom: 8px;"></div>
+      <div style="font-size: 12px; font-weight: 700; color: #94a3b8; letter-spacing: 0.04em; text-transform: uppercase;">
+        ${escapeHtml(labelText)}
+      </div>
+    </div>
+  `;
+}
+
+function hideMainModalDom() {
+  stopErrorSpeech();
+  const modal = document.getElementById('modal');
+  if (modal) {
+    modal.style.display = 'none';
+  }
+}
+
+export function setupModals({ currentLevel = 1 } = {}) {
+  activeLessonLevel = Math.max(1, Number(currentLevel) || 1);
+
+  if (!document.getElementById('modal')) {
+    const modalDiv = document.createElement('div');
+    modalDiv.id = 'modal';
+    modalDiv.style.cssText = [
+      'display: none;',
+      'position: fixed;',
+      'inset: 0;',
+      'width: 100%;',
+      'height: 100dvh;',
+      'background: #0f172a;',
+      'color: #f1f5f9;',
+      'padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px calc(env(safe-area-inset-bottom, 0px) + 16px);',
+      'box-sizing: border-box;',
+      'overflow-y: auto;',
+      '-webkit-overflow-scrolling: touch;',
+      'text-align: left;',
+      'z-index: 1000;',
+      'font-family: system-ui, -apple-system, sans-serif;'
+    ].join(' ');
+
+    modalDiv.innerHTML = `
+      <div style="max-width: 680px; margin: 0 auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #1e293b; gap: 12px;">
+          <h2 id="modal-title" style="margin: 0; font-size: 22px; font-weight: 800; color: #f8fafc;">Словарь</h2>
+          <button
+            id="close-modal"
+            aria-label="Закрыть"
+            style="
+              width: 34px;
+              height: 34px;
+              border-radius: 999px;
+              border: 1px solid #475569;
+              background: rgba(15, 23, 42, 0.88);
+              color: #f8fafc;
+              font-size: 16px;
+              font-weight: 700;
+              line-height: 1;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              cursor: pointer;
+              flex-shrink: 0;
+              box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+            "
+          >✕</button>
+        </div>
+        <div id="modal-content" style="display: flex; flex-direction: column; gap: 10px; line-height: 1.4;"></div>
+      </div>
+    `;
+    document.body.appendChild(modalDiv);
+  }
+
+  const modal = document.getElementById('modal');
+  const modalTitle = document.getElementById('modal-title');
+  const modalContent = document.getElementById('modal-content');
+
+  function openModal(titleText, contentHtml) {
+    const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
+    modalTitle.textContent = String(titleText ?? '');
+    modalContent.innerHTML = contentHtml;
+    modal.style.display = 'block';
+    modal.scrollTop = 0;
+
+    if (!wasAlreadyOpen) {
+      registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+    }
+  }
+
+  const wordsBtn = document.getElementById('words-btn');
+  if (wordsBtn) {
+    wordsBtn.onclick = async () => {
+      const targetLevel = activeLessonLevel;
+      openModal(
+        `Словарь · Ур. ${targetLevel}`,
+        `<div style="font-size: 14px; color: #94a3b8; padding: 8px 0;">Загрузка словаря...</div>`
+      );
+
+      await ensureLevelLoaded(targetLevel, { preloadDictionaryHistory: true });
+
+      const { newWords, previousWords } = getDictionaryForLevel(targetLevel);
+
+      const previousSectionHtml = previousWords.length > 0
+        ? `${renderDictionarySectionDivider()}${previousWords.map(w => renderDictionaryWordRow(w)).join('')}`
+        : '';
+
+      const html = `
+        <div style="font-size: 13px; color: #94a3b8; margin-bottom: 2px;">
+          Нажмите на слово, чтобы прослушать произношение
+        </div>
+        ${newWords.map(w => renderDictionaryWordRow(w)).join('')}
+        ${previousSectionHtml}
+      `;
+
+      openModal(`Словарь · Ур. ${targetLevel}`, html);
+
+      const wordRows = modalContent.querySelectorAll('.dict-word-row');
+      wordRows.forEach((row) => {
+        const triggerSpeak = () => {
+          const wordToSpeak = row.getAttribute('data-en');
+
+          wordRows.forEach((r) => {
+            r.style.borderColor = '#334155';
+            r.style.backgroundColor = '#1e293b';
+          });
+
+          row.style.borderColor = '#60a5fa';
+          row.style.backgroundColor = '#263349';
+
+          speakEnglishWord(wordToSpeak, {
+            onEnd: () => {
+              row.style.borderColor = '#334155';
+              row.style.backgroundColor = '#1e293b';
+            }
+          });
+        };
+
+        row.addEventListener('click', triggerSpeak);
+        row.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            triggerSpeak();
+          }
+        });
+      });
+    };
+  }
+
+  const rulesBtn = document.getElementById('rules-btn');
+  if (rulesBtn) {
+    rulesBtn.textContent = "Помощь";
+    rulesBtn.onclick = () => {
+      openSimpleHint(activeLessonLevel);
+    };
+  }
+
+  const closeModal = document.getElementById('close-modal');
+  if (closeModal) {
+    closeModal.onclick = () => {
+      closeOverlayByUi(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+    };
+  }
+}
+
+export function openHelpGuideModal() {
+  setupModals({ currentLevel: activeLessonLevel });
+  const modal = document.getElementById('modal');
+  const modalTitle = document.getElementById('modal-title');
+  const modalContent = document.getElementById('modal-content');
+  const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
+
+  modalTitle.textContent = "Помощь";
+  modalContent.innerHTML = helpGuideHtml;
+  modal.style.display = 'block';
+  modal.scrollTop = 0;
+
+  if (!wasAlreadyOpen) {
+    registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+  }
+
+  const reopenIntroBtn = document.getElementById('reopen-intro-btn');
+  if (reopenIntroBtn) {
+    reopenIntroBtn.onclick = () => {
+      modal.style.display = 'block';
+      if (!isOverlayOpen(MAIN_MODAL_OVERLAY_KEY)) {
+        registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+      }
+      showProjectPresentation();
+    };
+  }
+}
 === FILE: ./src/components/settingsModal.js ===
 // src/components/settingsModal.js
 import { loadFullUserStats, formatStatsDuration, getLocalDateKey } from '../utils/statsTracker.js';
@@ -2600,3 +3241,291 @@ function buildYearsViewHtml() {
     </div>
   `;
 }
+=== FILE: ./src/components/onboarding.js ===
+// src/components/onboarding.js
+import { openSimpleHint } from './simpleHint.js';
+import { shareProjectContent, buildProjectShareText, SHARE_APP_URL } from '../utils/share.js';
+import {
+  registerOverlayOpen,
+  closeOverlayByUi,
+  isOverlayOpen
+} from '../utils/overlayStack.js';
+
+const HIDE_INTRO_STORAGE_KEY = 'rkai_hide_intro';
+const INTRO_OVERLAY_KEY = 'intro-presentation';
+
+let activeIntroOnClose = null;
+
+export const projectPresentationHtml = `
+  <div style="font-size: 20px; color: #e5e7eb; display: flex; flex-direction: column; gap: 18px; line-height: 1.65;">
+    <p style="margin: 0;">Сейчас существует множество отличных приложений для изучения английского языка.</p>
+
+    <p style="margin: 0;">Но знаете ли вы, какой у них процент отсева? <b style="color: #ffffff;">Более 95% пользователей</b> бросают занятия в первые один-два месяца.</p>
+
+    <p style="margin: 0;">На это есть серьёзная причина. Именно она не позволяет вам заговорить по-английски, даже если вы учите язык уже не первый год.</p>
+
+    <div style="background: rgba(255, 255, 255, 0.05); border-left: 4px solid #38bdf8; padding: 14px 16px; border-radius: 0 10px 10px 0;">
+      <p style="margin: 0; font-size: 21px; color: #ffffff;"><b>Не стоит начинать обучение, пока вы не разберётесь в этой причине.</b></p>
+    </div>
+
+    <p style="margin: 0;">А причина в следующем.<br>В русском языке слова связываются между собой с помощью окончаний.<br>В английском эту роль берёт на себя глагол — практически вся грамматика строится вокруг его различных форм.</p>
+
+    <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid #2e303a; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #ffffff; font-size: 22px; line-height: 1.35; margin: 0 0 12px 0;">Давайте посчитаем, сколько форм глагола нужно освоить, чтобы знать английский:</h3>
+      <p style="margin: 0 0 10px 0;">В английском языке существует 4 группы времён: <b style="color: #ffffff;">Simple, Continuous, Perfect, Perfect Continuous</b>.</p>
+      <ul style="margin: 0 0 12px 0; padding-left: 24px; display: flex; flex-direction: column; gap: 8px;">
+        <li>В каждой группе — 9 форм (настоящее, прошедшее и будущее время в утверждении, отрицании и вопросе).</li>
+        <li>Для каждой из этих ячеек используется 7 основных местоимений.</li>
+      </ul>
+      <p style="margin: 0 0 10px 0;">Получается <b style="color: #ffffff;">4 × 9 × 7 = 252 варианта</b>.<br>И это только активный залог. Если добавить пассивный залог, количество вариантов удваивается — до <b style="color: #ffffff;">504 форм</b>, которые приходится заучивать ученику, плюс хотя бы 1 000 базовых слов.</p>
+      <p style="margin: 0; color: #cbd5e1;">Неудивительно, что при таком объёме материала почти все учащиеся быстро бросают занятия.</p>
+    </div>
+
+    <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid #2e303a; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #ffffff; font-size: 22px; line-height: 1.35; margin: 0 0 12px 0;">Мы же пойдём другим путём:</h3>
+      <p style="margin: 0 0 10px 0;">Применим <b style="color: #38bdf8;">принцип Парето (80/20)</b>:</p>
+      <ul style="margin: 0 0 12px 0; padding-left: 24px; display: flex; flex-direction: column; gap: 10px;">
+        <li>Полностью отбрасываем пассивный залог, так как в живой речи на него приходится не более 10%. Остаётся <b style="color: #ffffff;">252 варианта</b>.</li>
+        <li>Берём только базовую группу времён — <b style="color: #ffffff;">Simple</b> (на неё приходится до 80% повседневной речи), а остальные 3 группы времён временно убираем. Остаётся <b style="color: #ffffff;">63 варианта</b>.</li>
+        <li>В группе Simple все местоимения делятся всего на 2 группы (вместо 7). Считаем: <code style="font-size: 18px; padding: 3px 8px; border-radius: 6px; background: rgba(255,255,255,0.08); color: #ffffff;">63 ÷ 7 × 2 = <b>18 вариантов</b></code>.</li>
+      </ul>
+      <p style="margin: 0 0 10px 0; font-size: 21px; color: #ffffff;"><b>В итоге вместо 504 сложных форм остаётся всего 18, которые покрывают 80% разговорного языка.</b></p>
+      <p style="margin: 0; color: #cbd5e1;">Звучит невероятно, но мы действительно упрощаем старт обучения в 28 раз.</p>
+    </div>
+
+    <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid #2e303a; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #ffffff; font-size: 22px; line-height: 1.35; margin: 0 0 12px 0;">Почему не нужно учить 1 000 слов на старте</h3>
+      <p style="margin: 0 0 10px 0;">При этом нам не нужно на старте учить 1 000 слов.</p>
+      <p style="margin: 0 0 10px 0;">Чтобы довести до автоматизма базу (Simple), достаточно 7 обычных местоимений и одного глагола — например, <code style="font-size: 18px; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.08); color: #ffffff;">work</code> («работать»). Сначала доводим до автоматизма базу, а потом уже можно спокойно добавлять новые слова. Это логично и, главное, интересно.</p>
+      <p style="margin: 0;">Когда вы сразу начинаете заучивать большое количество слов, вы пытаетесь решить задачу в обратном порядке. Выученные слова быстро забываются, если не применять их на практике, а применять их сложно, пока построение простых предложений не доведено до максимального автоматизма.</p>
+    </div>
+
+    <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid #2e303a; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #ffffff; font-size: 22px; line-height: 1.35; margin: 0 0 12px 0;">Главный секрет успеха</h3>
+      <p style="margin: 0 0 10px 0;">Но эти 18 конструкций нужно не просто выучить, а довести их использование до полного автоматизма. Именно этого мы и добиваемся на наших тренажёрах.</p>
+      <p style="margin: 0 0 10px 0;">Английскому языку нужно не столько обучать, сколько тренировать его. Обычная зубрёжка правил бесполезна: вы не сможете свободно говорить, пока не доведёте грамматику до автоматизма — как в родном языке. И помочь в этом могут только регулярные тренировки.</p>
+      <p style="margin: 0;">Как только мы отработаем базу до автоматизма, мы добавим ещё пару правил и охватим до 95–96% языка.</p>
+    </div>
+
+    <div style="background: rgba(56, 189, 248, 0.15); border: 2px solid #38bdf8; padding: 18px; border-radius: 14px; text-align: center; margin-top: 4px;">
+      <p style="font-weight: bold; font-size: 21px; line-height: 1.45; color: #38bdf8; margin: 0;">Добро пожаловать в Pareto English — эффективный тренажёр английского языка. Обучение полностью бесплатное.</p>
+    </div>
+  </div>
+`;
+
+export const helpGuideHtml = `
+  <div style="font-size: 20px; color: #e5e7eb; display: flex; flex-direction: column; gap: 18px; line-height: 1.6;">
+    <button id="open-simple-scheme-btn" style="width: 100%; padding: 14px 18px; background: #3b82f6; color: #ffffff; border: none; border-radius: 12px; font-size: 18px; font-weight: 700; cursor: pointer;">
+      Открыть схему форм Simple
+    </button>
+
+    <div style="background: var(--code-bg, #1f2028); padding: 16px 18px; border-radius: 14px; border: 1px solid var(--border, #2e303a);">
+      <h3 style="color: #ffffff; font-size: 22px; margin: 0 0 10px 0;">Как устроен тренажёр</h3>
+      <p style="margin: 0 0 10px 0;">Задания идут циклами: <b style="color: #ffffff;">7 переводов с русского на английский</b> (набор на встроенной клавиатуре) и <b style="color: #ffffff;">3 с английского на русский</b> (выбор варианта).</p>
+      <p style="margin: 0;">Клавиша <code style="font-size: 18px; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.08); color: #ffffff;">⇧</code> ставит заглавную букву (по умолчанию активна в начале строки), <code style="font-size: 18px; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.08); color: #ffffff;">⌫</code> удаляет символ (при удержании — непрерывно), <code style="font-size: 18px; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,0.08); color: #ffffff;">✓</code> проверяет ответ.</p>
+    </div>
+
+    <div style="background: var(--code-bg, #1f2028); padding: 16px 18px; border-radius: 14px; border: 1px solid var(--border, #2e303a);">
+      <h3 style="color: #ffffff; font-size: 22px; margin: 0 0 10px 0;">Уровни, фильтры и тест</h3>
+      <p style="margin: 0 0 10px 0;">По мере прогресса открываются отрицания и вопросы, а также появляются кнопки фильтров категорий — можно тренировать нужный тип отдельно.</p>
+      <p style="margin: 0;">Когда откроется кнопка перехода на следующий уровень, нажмите её для запуска теста на время. Для перехода нужно набрать не менее 90% правильных ответов.</p>
+    </div>
+
+    <div style="background: var(--code-bg, #1f2028); padding: 16px 18px; border-radius: 14px; border: 1px solid var(--border, #2e303a);">
+      <h3 style="color: #ffffff; font-size: 22px; margin: 0 0 10px 0;">Сохранение прогресса и PWA</h3>
+      <p style="margin: 0 0 10px 0;">Войдите через Google, чтобы сохранять прогресс и статистику в облаке. Без входа тренировка работает в гостевом режиме.</p>
+      <p style="margin: 0;">Сайт можно установить на экран смартфона как приложение через кнопку установки или меню браузера.</p>
+    </div>
+
+    <button id="reopen-intro-btn" style="width: 100%; padding: 14px 18px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 2px solid #38bdf8; border-radius: 12px; font-size: 18px; font-weight: 700; cursor: pointer;">
+      Показать презентацию «О проекте "Pareto English"»
+    </button>
+  </div>
+`;
+
+export function bindHelpGuideActions(onRequestCloseParentModal) {
+  const schemeBtn = document.getElementById('open-simple-scheme-btn');
+  if (schemeBtn) {
+    schemeBtn.onclick = () => {
+      if (typeof onRequestCloseParentModal === 'function') {
+        onRequestCloseParentModal();
+      }
+      openSimpleHint(1);
+    };
+  }
+}
+
+export function isIntroHidden() {
+  return localStorage.getItem(HIDE_INTRO_STORAGE_KEY) === 'true';
+}
+
+export function setIntroHidden(hidden) {
+  localStorage.setItem(HIDE_INTRO_STORAGE_KEY, hidden ? 'true' : 'false');
+}
+
+function hideIntroModalDom() {
+  const introModal = document.getElementById('intro-presentation-modal');
+  const checkbox = document.getElementById('dont-show-intro-checkbox');
+  if (checkbox) {
+    setIntroHidden(checkbox.checked);
+  }
+  if (introModal) {
+    introModal.style.display = 'none';
+  }
+  const onCloseCallback = activeIntroOnClose;
+  activeIntroOnClose = null;
+  if (typeof onCloseCallback === 'function') {
+    onCloseCallback();
+  }
+}
+
+export function closeProjectPresentation() {
+  closeOverlayByUi(INTRO_OVERLAY_KEY, hideIntroModalDom);
+}
+
+export function showProjectPresentation({ onClose } = {}) {
+  let introModal = document.getElementById('intro-presentation-modal');
+  const wasAlreadyOpen =
+    Boolean(introModal && introModal.style.display === 'flex') ||
+    isOverlayOpen(INTRO_OVERLAY_KEY);
+
+  if (!introModal) {
+    introModal = document.createElement('div');
+    introModal.id = 'intro-presentation-modal';
+    introModal.style.cssText = [
+      'display: none;',
+      'position: fixed;',
+      'inset: 0;',
+      'width: 100%;',
+      'height: 100dvh;',
+      'background: #16171d;',
+      'color: #f3f4f6;',
+      'box-sizing: border-box;',
+      'z-index: 2500;',
+      'flex-direction: column;',
+      'font-family: system-ui, -apple-system, sans-serif;'
+    ].join(' ');
+
+    introModal.innerHTML = `
+      <div style="max-width: 680px; width: 100%; height: 100%; margin: 0 auto; display: flex; flex-direction: column; padding: max(18px, env(safe-area-inset-top)) 20px max(18px, env(safe-area-inset-bottom)); box-sizing: border-box;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #2e303a; flex-shrink: 0;">
+          <h2 id="intro-modal-title" style="margin: 0; font-size: 22px; font-weight: 700; color: #ffffff; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">О проекте "Pareto English"</h2>
+          <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+            <button id="intro-share-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 16px; color: inherit; padding: 4px 6px; line-height: 1;">📤</button>
+            <button id="intro-close-top-btn" style="padding: 9px 15px; background: #272935; color: #f3f4f6; border: 1px solid #3f4254; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer;">✕</button>
+          </div>
+        </div>
+
+        <div id="intro-modal-body" style="flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 18px 2px; text-align: left;">
+          ${projectPresentationHtml}
+        </div>
+
+        <div style="flex-shrink: 0; padding-top: 12px; border-top: 1px solid #2e303a; display: flex; flex-direction: column; gap: 10px; background: #16171d;">
+          <label style="display: flex; align-items: center; gap: 10px; font-size: 17px; color: #e2e8f0; cursor: pointer; user-select: none;">
+            <input type="checkbox" id="dont-show-intro-checkbox" style="width: 20px; height: 20px; accent-color: #38bdf8; cursor: pointer;" />
+            <span>Не показывать при следующем входе</span>
+          </label>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(introModal);
+  }
+
+  activeIntroOnClose = typeof onClose === 'function' ? onClose : null;
+
+  const checkbox = document.getElementById('dont-show-intro-checkbox');
+  if (checkbox) {
+    checkbox.checked = isIntroHidden();
+    checkbox.onchange = () => {
+      setIntroHidden(checkbox.checked);
+    };
+  }
+
+  const closeIntroByButton = () => {
+    closeOverlayByUi(INTRO_OVERLAY_KEY, hideIntroModalDom);
+  };
+
+  const closeTopBtn = document.getElementById('intro-close-top-btn');
+  const shareBtn = document.getElementById('intro-share-btn');
+
+  if (closeTopBtn) closeTopBtn.onclick = closeIntroByButton;
+  if (shareBtn) {
+    shareBtn.onclick = () => {
+      shareProjectContent({
+        title: "Pareto English — Тренажёр английского языка",
+        text: buildProjectShareText(),
+        url: SHARE_APP_URL
+      });
+    };
+  }
+
+  introModal.style.display = 'flex';
+  const bodyEl = document.getElementById('intro-modal-body');
+  if (bodyEl) bodyEl.scrollTop = 0;
+
+  if (!wasAlreadyOpen) {
+    registerOverlayOpen(INTRO_OVERLAY_KEY, hideIntroModalDom);
+  }
+}
+=== FILE: ./src/firebase.js ===
+// src/firebase.js
+import { initializeApp, getApps, getApp } from "firebase/app";
+import { getAuth, GoogleAuthProvider } from "firebase/auth";
+import { getFirestore } from "firebase/firestore";
+
+const STAGING_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBVrrDM0tDYGn_jawgnUs0vhCQs0zQQwq0",
+  authDomain: "rkai-eng.firebaseapp.com",
+  projectId: "rkai-eng",
+  storageBucket: "rkai-eng.firebasestorage.app",
+  messagingSenderId: "657270448176",
+  appId: "1:657270448176:web:66fcbf90aa4746c5eb0df5"
+};
+
+const PROD_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyC2O7aKMat-XZOFwOt2dv6_ig-sgsyfYcU",
+  authDomain: "eng80-319d2.firebaseapp.com",
+  projectId: "eng80-319d2",
+  storageBucket: "eng80-319d2.firebasestorage.app",
+  messagingSenderId: "937422631051",
+  appId: "1:937422631051:web:52e960d9b2ce65cfd1248e",
+  measurementId: "G-9TRG4D0LNR"
+};
+
+function isProductionHostname() {
+  if (typeof window === "undefined" || !window.location) {
+    return false;
+  }
+  const host = String(window.location.hostname || "").toLowerCase();
+  return host === "eng80.com" || host.endsWith(".eng80.com");
+}
+
+function isStagingHostname() {
+  if (typeof window === "undefined" || !window.location) {
+    return false;
+  }
+  const host = String(window.location.hostname || "").toLowerCase();
+  return host === "eng.rkai.app" || host.endsWith(".rkai.app");
+}
+
+export function isProductionHost() {
+  if (isProductionHostname()) {
+    return true;
+  }
+  if (isStagingHostname()) {
+    return false;
+  }
+  return import.meta.env.MODE === "prod";
+}
+
+function resolveFirebaseConfig() {
+  return isProductionHost() ? PROD_FIREBASE_CONFIG : STAGING_FIREBASE_CONFIG;
+}
+
+const activeConfig = resolveFirebaseConfig();
+const app = getApps().length > 0 ? getApp() : initializeApp(activeConfig);
+
+export const auth = getAuth(app);
+export const googleProvider = new GoogleAuthProvider();
+export const db = getFirestore(app);
