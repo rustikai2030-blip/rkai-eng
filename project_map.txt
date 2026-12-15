@@ -35,6 +35,7 @@
 ./src/components/simpleHint.js
 ./src/components/teachersModal.js
 ./src/components/timerStatusBar.js
+./src/components/trainerCoachCallout.js
 ./src/config/gameConfig.js
 ./src/counter.js
 ./src/data/levels/level1.js
@@ -118,6 +119,10 @@
 60: function ensureHowToLearnStyles() {
 156: function getHowToLearnModalElement() {
 167: function hideHowToLearnModalDom() {
+--- ./src/components/trainerCoachCallout.js ---
+30: function detachRepositionListeners() {
+38: function positionCalloutAndArrows(overlayEl, bubbleEl, svgEl, leftArrowEl, rightArrowEl) {
+130: function hideTrainerCoachCalloutDom() {
 --- ./src/components/simpleHint.js ---
 107: function getHintConfigForLevel(level = 1) {
 130: function ensureHintStyles() {
@@ -158,9 +163,9 @@
 22: function sanitizePositiveInt(value, fallback, min = 1) {
 30: function normalizeLevelKey(level) {
 --- ./src/main.js ---
-98: function readHasRegisteredBefore() {
-106: function markHasRegisteredBefore() {
-112: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+102: function readHasRegisteredBefore() {
+110: function markHasRegisteredBefore() {
+116: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
 11: function extractDate(rawVal) {
 186: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {

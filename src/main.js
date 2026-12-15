@@ -98,6 +98,8 @@ import {
 
 const REGISTERED_FLAG_STORAGE_KEY = 'rkai_has_registered_google';
 const AUTH_PROMPT_AFTER_ANSWERS = 3;
+const HINT_MILESTONE_CORRECT_COUNT = 1;
+const PRESENTATION_MILESTONE_CORRECT_COUNT = 2;
 
 function readHasRegisteredBefore() {
   try {
@@ -162,6 +164,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let sessionCorrectAnswers = 0;
   let sessionIncorrectAnswers = 0;
   let guestAnsweredCount = 0;
+  let correctlyTranslatedPhrasesCount = 0;
 
   const initialCounters = getLocalCounters(null);
   let totalCorrectAnswers = initialCounters.correct;
@@ -194,8 +197,12 @@ document.addEventListener('DOMContentLoaded', () => {
   let isAdminUser = false;
   let userUnsubscribe = null;
   let deferredPrompt = null;
-  let hasShownStartupPresentation = false;
-  let hasShownTrainerCoachCallout = false;
+
+  let hasShownHintAfterFirstPhrase = false;
+  let hasShownPresentationAfterSecondPhrase = false;
+  let isCoachCalloutCurrentlyOpen = false;
+  let pendingPresentationAfterCallout = false;
+
   let availableUpdateVersion = null;
   let isOnline = isNetworkOnline();
 
@@ -318,6 +325,12 @@ document.addEventListener('DOMContentLoaded', () => {
     sessionCorrectAnswers = resetState.sessionCorrectAnswers;
     sessionIncorrectAnswers = resetState.sessionIncorrectAnswers;
     guestAnsweredCount = 0;
+    correctlyTranslatedPhrasesCount = 0;
+    hasShownHintAfterFirstPhrase = false;
+    hasShownPresentationAfterSecondPhrase = false;
+    isCoachCalloutCurrentlyOpen = false;
+    pendingPresentationAfterCallout = false;
+
     totalCorrectAnswers = resetState.totalCorrectAnswers;
     totalIncorrectAnswers = resetState.totalIncorrectAnswers;
     pendingCategoryErrors = {};
@@ -406,6 +419,64 @@ document.addEventListener('DOMContentLoaded', () => {
         syncInputWithoutAutoCaret(inputEl);
       }
     });
+  }
+
+  function openCoursePresentationModal() {
+    if (isIntroHidden()) return;
+    showProjectPresentation({
+      onClose: () => {
+        const inputEl = document.getElementById('answer-display');
+        syncInputWithoutAutoCaret(inputEl);
+      }
+    });
+  }
+
+  function openHintCalloutModal() {
+    if (isTrainerCalloutHidden()) {
+      if (pendingPresentationAfterCallout) {
+        pendingPresentationAfterCallout = false;
+        openCoursePresentationModal();
+      }
+      return;
+    }
+
+    isCoachCalloutCurrentlyOpen = true;
+    showTrainerCoachCallout({
+      targetLevel: Math.max(2, currentLevel + 1),
+      onClose: () => {
+        isCoachCalloutCurrentlyOpen = false;
+        const inputEl = document.getElementById('answer-display');
+        syncInputWithoutAutoCaret(inputEl);
+        if (pendingPresentationAfterCallout) {
+          pendingPresentationAfterCallout = false;
+          openCoursePresentationModal();
+        }
+      }
+    });
+  }
+
+  function evaluatePostTranslationModals() {
+    if (isTestMode) return;
+
+    if (
+      correctlyTranslatedPhrasesCount >= HINT_MILESTONE_CORRECT_COUNT &&
+      !hasShownHintAfterFirstPhrase
+    ) {
+      hasShownHintAfterFirstPhrase = true;
+      openHintCalloutModal();
+    }
+
+    if (
+      correctlyTranslatedPhrasesCount >= PRESENTATION_MILESTONE_CORRECT_COUNT &&
+      !hasShownPresentationAfterSecondPhrase
+    ) {
+      hasShownPresentationAfterSecondPhrase = true;
+      if (isCoachCalloutCurrentlyOpen) {
+        pendingPresentationAfterCallout = true;
+      } else {
+        openCoursePresentationModal();
+      }
+    }
   }
 
   function handleToggleCategory(cat) {
@@ -569,23 +640,6 @@ document.addEventListener('DOMContentLoaded', () => {
     deferredPrompt = e;
     renderTrainer();
   });
-
-  function flushSessionTime(flushCloudNow = false) {
-    const deltaSeconds = secondsElapsed - lastSyncedSeconds;
-    if (deltaSeconds <= 0) return 0;
-    lastSyncedSeconds = secondsElapsed;
-
-    recordDailyProgress({ user: currentUser, secondsDelta: deltaSeconds, flushNow: flushCloudNow });
-
-    if (currentUser && isNetworkOnline()) {
-      const userRef = doc(db, "users", currentUser.uid);
-      updateDoc(userRef, {
-        totalTimeSpent: increment(deltaSeconds),
-        lastActive: serverTimestamp()
-      }).catch(() => {});
-    }
-    return deltaSeconds;
-  }
 
   window.addEventListener('beforeunload', () => {
     clearPendingAdvance();
@@ -989,6 +1043,12 @@ document.addEventListener('DOMContentLoaded', () => {
     renderTrainer();
   }
 
+  function finalizeCorrectPhraseProgress() {
+    correctlyTranslatedPhrasesCount++;
+    evaluatePostTranslationModals();
+    maybePromptRegistrationAfterAnswers();
+  }
+
   async function handleAnswerResult(
     isCorrect,
     spokenEnglishText = "",
@@ -1116,7 +1176,7 @@ document.addEventListener('DOMContentLoaded', () => {
           currentInput = "";
           pickNewTask();
           renderTrainer();
-          maybePromptRegistrationAfterAnswers();
+          finalizeCorrectPhraseProgress();
         });
         return;
       }
@@ -1137,7 +1197,7 @@ document.addEventListener('DOMContentLoaded', () => {
         setTimeout(() => {
           pickNewTask();
           renderTrainer();
-          maybePromptRegistrationAfterAnswers();
+          finalizeCorrectPhraseProgress();
         }, 300);
 
         await syncUserProgressToCloud(false);
@@ -1149,7 +1209,7 @@ document.addEventListener('DOMContentLoaded', () => {
       pickNewTask();
       await syncUserProgressToCloud(false);
       renderTrainer();
-      maybePromptRegistrationAfterAnswers();
+      finalizeCorrectPhraseProgress();
     } else {
       consecutiveErrors++;
 
@@ -1180,40 +1240,6 @@ document.addEventListener('DOMContentLoaded', () => {
       await syncUserProgressToCloud(false);
       renderTrainer();
       maybePromptRegistrationAfterAnswers();
-    }
-  }
-
-  function maybeShowTrainerCoachCallout() {
-    if (hasShownTrainerCoachCallout) return;
-    if (isTrainerCalloutHidden()) return;
-    hasShownTrainerCoachCallout = true;
-
-    showTrainerCoachCallout({
-      targetLevel: Math.max(2, currentLevel + 1),
-      onClose: () => {
-        const inputEl = document.getElementById('answer-display');
-        syncInputWithoutAutoCaret(inputEl);
-      }
-    });
-  }
-
-  function maybeShowStartupPresentation() {
-    if (hasShownStartupPresentation) {
-      maybeShowTrainerCoachCallout();
-      return;
-    }
-    hasShownStartupPresentation = true;
-
-    if (!isIntroHidden()) {
-      showProjectPresentation({
-        onClose: () => {
-          const inputEl = document.getElementById('answer-display');
-          syncInputWithoutAutoCaret(inputEl);
-          maybeShowTrainerCoachCallout();
-        }
-      });
-    } else {
-      maybeShowTrainerCoachCallout();
     }
   }
 
@@ -1666,8 +1692,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (logoutBtn) {
       logoutBtn.onclick = handleLogoutAction;
     }
-
-    maybeShowStartupPresentation();
   }
 
   function setupOptions() {

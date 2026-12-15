@@ -112,11 +112,17 @@ export function bindHelpGuideActions(onRequestCloseParentModal) {
 }
 
 export function isIntroHidden() {
-  return localStorage.getItem(HIDE_INTRO_STORAGE_KEY) === 'true';
+  try {
+    return localStorage.getItem(HIDE_INTRO_STORAGE_KEY) === 'true';
+  } catch (_) {
+    return false;
+  }
 }
 
 export function setIntroHidden(hidden) {
-  localStorage.setItem(HIDE_INTRO_STORAGE_KEY, hidden ? 'true' : 'false');
+  try {
+    localStorage.setItem(HIDE_INTRO_STORAGE_KEY, hidden ? 'true' : 'false');
+  } catch (_) {}
 }
 
 function hideIntroModalDom() {
