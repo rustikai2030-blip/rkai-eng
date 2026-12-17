@@ -97,7 +97,7 @@ import {
 } from './utils/authPrompt.js';
 
 const REGISTERED_FLAG_STORAGE_KEY = 'rkai_has_registered_google';
-const AUTH_PROMPT_AFTER_ANSWERS = 3;
+const AUTH_PROMPT_AFTER_CORRECT_TRANSLATIONS = 3;
 const HINT_MILESTONE_CORRECT_COUNT = 1;
 const PRESENTATION_MILESTONE_CORRECT_COUNT = 2;
 
@@ -163,7 +163,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let sessionCorrectAnswers = 0;
   let sessionIncorrectAnswers = 0;
-  let guestAnsweredCount = 0;
+  let guestCorrectTranslationsCount = 0;
   let correctlyTranslatedPhrasesCount = 0;
 
   const initialCounters = getLocalCounters(null);
@@ -324,7 +324,7 @@ document.addEventListener('DOMContentLoaded', () => {
     currentLevel = resetState.currentLevel;
     sessionCorrectAnswers = resetState.sessionCorrectAnswers;
     sessionIncorrectAnswers = resetState.sessionIncorrectAnswers;
-    guestAnsweredCount = 0;
+    guestCorrectTranslationsCount = 0;
     correctlyTranslatedPhrasesCount = 0;
     hasShownHintAfterFirstPhrase = false;
     hasShownPresentationAfterSecondPhrase = false;
@@ -397,12 +397,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function maybePromptRegistrationAfterAnswers() {
+  function maybePromptRegistrationAfterCorrectTranslations() {
     if (!shouldTriggerAuthPrompt({
       user: currentUser,
       isTestMode,
-      answeredCount: guestAnsweredCount,
-      triggerCount: AUTH_PROMPT_AFTER_ANSWERS
+      answeredCount: guestCorrectTranslationsCount,
+      triggerCount: AUTH_PROMPT_AFTER_CORRECT_TRANSLATIONS
     })) {
       return;
     }
@@ -410,7 +410,7 @@ document.addEventListener('DOMContentLoaded', () => {
     openAuthPromptModal({
       hasRegisteredBefore,
       correctCount: sessionCorrectAnswers,
-      answeredCount: guestAnsweredCount,
+      answeredCount: guestCorrectTranslationsCount,
       onConfirmAuth: async () => {
         await handleGoogleAuthAction();
       },
@@ -1045,8 +1045,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function finalizeCorrectPhraseProgress() {
     correctlyTranslatedPhrasesCount++;
+    if (!currentUser && !isTestMode) {
+      guestCorrectTranslationsCount++;
+    }
     evaluatePostTranslationModals();
-    maybePromptRegistrationAfterAnswers();
+    maybePromptRegistrationAfterCorrectTranslations();
   }
 
   async function handleAnswerResult(
@@ -1063,9 +1066,6 @@ document.addEventListener('DOMContentLoaded', () => {
       );
       readinessTracker.recordAttempt(isCorrect, Date.now());
       persistCurrentReadiness();
-      if (!currentUser) {
-        guestAnsweredCount++;
-      }
     }
 
     const elementLevel = calculateElementLevel(totalCorrectAnswers);
@@ -1239,7 +1239,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
       await syncUserProgressToCloud(false);
       renderTrainer();
-      maybePromptRegistrationAfterAnswers();
     }
   }
 
