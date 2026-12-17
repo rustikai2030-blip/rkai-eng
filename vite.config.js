@@ -3,18 +3,40 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const PROD_SITE_URL = 'https://eng80.com';
+const SITEMAP_ROUTES = [
+  { path: '/', changefreq: 'weekly', priority: '1.0' }
+];
 
-function buildSitemapXml(lastModIsoDate) {
+function normalizeRoutePath(routePath) {
+  if (!routePath || routePath === '/') return '/';
+  return routePath.startsWith('/') ? routePath : `/${routePath}`;
+}
+
+function buildSitemapXml(lastModIsoDate, routes = SITEMAP_ROUTES) {
   const safeDate = String(lastModIsoDate || new Date().toISOString()).slice(0, 10);
+  const baseUrl = PROD_SITE_URL.replace(/\/+$/, '');
+  const list = Array.isArray(routes) && routes.length > 0 ? routes : SITEMAP_ROUTES;
+
+  const urlEntries = list.map((item) => {
+    const cleanPath = normalizeRoutePath(item?.path);
+    const loc = `${baseUrl}${cleanPath}`;
+    const changefreq = item?.changefreq || 'weekly';
+    const priority = item?.priority || '0.8';
+
+    return [
+      '  <url>',
+      `    <loc>${loc}</loc>`,
+      `    <lastmod>${safeDate}</lastmod>`,
+      `    <changefreq>${changefreq}</changefreq>`,
+      `    <priority>${priority}</priority>`,
+      '  </url>'
+    ].join('\n');
+  });
+
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    '  <url>',
-    `    <loc>${PROD_SITE_URL}/</loc>`,
-    `    <lastmod>${safeDate}</lastmod>`,
-    '    <changefreq>weekly</changefreq>',
-    '    <priority>1.0</priority>',
-    '  </url>',
+    ...urlEntries,
     '</urlset>',
     ''
   ].join('\n');
@@ -68,7 +90,7 @@ function autoReleaseManifestPlugin(mode = 'development') {
           `User-agent: *\nAllow: /\nSitemap: ${PROD_SITE_URL}/sitemap.xml\n`,
           'utf-8'
         );
-        fs.writeFileSync(sitemapFile, buildSitemapXml(now.toISOString()), 'utf-8');
+        fs.writeFileSync(sitemapFile, buildSitemapXml(now.toISOString(), SITEMAP_ROUTES), 'utf-8');
       }
 
       if (fs.existsSync(swFile)) {
