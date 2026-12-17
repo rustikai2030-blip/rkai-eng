@@ -2,7 +2,7 @@
 import './styles/evolution.css';
 import { auth, googleProvider, db } from './firebase.js';
 import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
-import { doc, getDoc, setDoc, updateDoc, onSnapshot, serverTimestamp, increment } from "firebase/firestore";
+import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, increment } from "firebase/firestore";
 import { getCyclicTask, resetTaskPools } from './data/tasks.js';
 import { getTasksForLevel, ensureLevelLoaded } from './levels/registry.js';
 import { getWrongPhrases } from './data/wrongPhrases.js';
@@ -1258,7 +1258,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const displayTestTotalQ = isTestMode ? activeTestQuestionCount : levelTestCfg.questionCount;
 
     const showFeedback = elementLevel >= 1;
-    const showCounters = elementLevel >= 2;
+    const showCounters = elementLevel >= 2 && !isTestMode;
     const showShareButton = !isTestMode && showCounters;
     const showTimer = elementLevel >= 3 && !isTestMode;
     const showTestButton = elementLevel >= 4;
@@ -1268,7 +1268,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const showSettingsButton = Boolean(currentUser) && elementLevel >= 7;
     const showPreviousTaskButton = elementLevel >= gameConfig.maxElementLevel;
     const showSoftUpdateBanner = Boolean(availableUpdateVersion) && !isTestMode;
-    const hasPrevTask = hasCompletedTasksHistory();
 
     const userLabelHtml = currentUser
       ? escapeHtml(currentUser.displayName || currentUser.email || 'Пользователь')
@@ -1346,23 +1345,27 @@ document.addEventListener('DOMContentLoaded', () => {
         ${!isEnglishToRussian ? `
           <div>
             <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionCorrectAnswers)}</div>
+              ${showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e;">${escapeHtml(sessionCorrectAnswers)}</div>` : ''}
               <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${escapeHtml(currentTask?.ru || '')}</p>
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionIncorrectAnswers)}</div>
+              ${showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
             </div>
 
             <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${escapeAttr(currentInput)}" />
-            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${safeFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px); visibility: ${showFeedback || lastFeedback ? 'visible' : 'hidden'};">${escapeHtml(lastFeedback)}</div>
+            ${showFeedback || lastFeedback ? `
+              <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${safeFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px);">${escapeHtml(lastFeedback)}</div>
+            ` : ''}
           </div>
         ` : `
           <div>
             <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionCorrectAnswers)}</div>
+              ${showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e;">${escapeHtml(sessionCorrectAnswers)}</div>` : ''}
               <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${escapeHtml(currentTask?.en || '')}</p>
-              <div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444; visibility: ${showCounters && !isTestMode ? 'visible' : 'hidden'};">${escapeHtml(sessionIncorrectAnswers)}</div>
+              ${showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
             </div>
 
-            <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; margin-bottom: var(--ui-gap); color: ${safeFeedbackColor}; line-height: 1.15; visibility: ${showFeedback ? 'visible' : 'hidden'};">${escapeHtml(lastFeedback)}</div>
+            ${showFeedback ? `
+              <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; margin-bottom: var(--ui-gap); color: ${safeFeedbackColor}; line-height: 1.15;">${escapeHtml(lastFeedback)}</div>
+            ` : ''}
             <div id="options-container" style="display: flex; flex-direction: column; gap: clamp(6px, 1dvh, 10px);">
               ${(Array.isArray(currentTask?.options) ? currentTask.options : []).map(opt => `
                 <button class="option-btn" style="font-weight: 600; cursor: pointer; text-align: center; border-radius: 8px;">${escapeHtml(opt)}</button>
@@ -1385,7 +1388,7 @@ document.addEventListener('DOMContentLoaded', () => {
       isSoundEnabled,
       showSettingsButton,
       showPreviousTaskButton,
-      hasPreviousTask: hasPrevTask,
+      hasPreviousTask: hasCompletedTasksHistory(),
       readiness: readinessData,
       showReadiness,
       onToggleSound: () => {
@@ -1445,7 +1448,7 @@ document.addEventListener('DOMContentLoaded', () => {
           syncInputWithoutAutoCaret(inputEl, currentInput.length);
         }
 
-        const placeCaretAtClientXByTouch = (clientX) => {
+        const placeCaretAtClientX = (clientX) => {
           if (isAdvancingAfterSpeech || typeof clientX !== 'number') return;
           currentInput = inputEl.value;
           const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
@@ -1458,41 +1461,10 @@ document.addEventListener('DOMContentLoaded', () => {
           refreshShift();
         };
 
-        let touchStartPoint = null;
-        let touchMoved = false;
-
-        inputEl.addEventListener('touchstart', (e) => {
-          if (isAdvancingAfterSpeech || !e.touches || e.touches.length === 0) return;
-          const touch = e.touches[0];
-          touchStartPoint = { x: touch.clientX, y: touch.clientY };
-          touchMoved = false;
-          placeCaretAtClientXByTouch(touch.clientX);
-        }, { passive: true });
-
-        inputEl.addEventListener('touchmove', (e) => {
-          if (!touchStartPoint || !e.touches || e.touches.length === 0) return;
-          const touch = e.touches[0];
-          if (Math.abs(touch.clientX - touchStartPoint.x) > 4 || Math.abs(touch.clientY - touchStartPoint.y) > 8) {
-            touchMoved = true;
-            placeCaretAtClientXByTouch(touch.clientX);
-          }
-        }, { passive: true });
-
-        inputEl.addEventListener('touchend', (e) => {
+        inputEl.addEventListener('click', (e) => {
           if (isAdvancingAfterSpeech) return;
-          const changedTouch = e.changedTouches && e.changedTouches[0];
-          if (changedTouch) {
-            e.preventDefault();
-            placeCaretAtClientXByTouch(changedTouch.clientX);
-          }
-          touchStartPoint = null;
-          touchMoved = false;
-        });
-
-        inputEl.addEventListener('pointerdown', (e) => {
-          if (isAdvancingAfterSpeech) return;
-          if (e.pointerType === 'touch' && typeof e.clientX === 'number') {
-            placeCaretAtClientXByTouch(e.clientX);
+          if (typeof e.clientX === 'number') {
+            placeCaretAtClientX(e.clientX);
           }
         });
 

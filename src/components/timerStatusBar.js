@@ -38,77 +38,81 @@ export function renderTimerStatusBar({
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; min-width: 0; box-sizing: border-box;">
         <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
           <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;">Слова</button>
-          <button
-            type="button"
-            id="prev-task-btn"
-            ${isPrevInteractive ? '' : 'disabled'}
-            title="Посмотреть предыдущее задание"
-            aria-label="Посмотреть предыдущее задание"
-            style="
-              padding: clamp(6px, 1.1dvh, 9px) 8px;
-              font-size: 15px;
-              font-weight: 700;
-              line-height: 1;
-              cursor: ${isPrevInteractive ? 'pointer' : 'default'};
-              opacity: ${hasPreviousTask ? '1' : '0.45'};
-              visibility: ${showPreviousTaskButton ? 'visible' : 'hidden'};
-              border-radius: 6px;
-              white-space: nowrap;
-            "
-          >
-            ↩
-          </button>
+          ${showPreviousTaskButton ? `
+            <button
+              type="button"
+              id="prev-task-btn"
+              ${isPrevInteractive ? '' : 'disabled'}
+              title="Посмотреть предыдущее задание"
+              aria-label="Посмотреть предыдущее задание"
+              style="
+                padding: clamp(6px, 1.1dvh, 9px) 8px;
+                font-size: 15px;
+                font-weight: 700;
+                line-height: 1;
+                cursor: ${isPrevInteractive ? 'pointer' : 'default'};
+                opacity: ${hasPreviousTask ? '1' : '0.45'};
+                border-radius: 6px;
+                white-space: nowrap;
+              "
+            >
+              ↩
+            </button>
+          ` : ''}
         </div>
 
         <div style="display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; flex: 1 1 auto;">
-          <button
-            type="button"
-            id="sound-toggle-btn"
-            style="
-              background: none;
-              border: none;
-              cursor: pointer;
-              font-size: 15px;
-              padding: 2px;
-              line-height: 1;
-              visibility: ${showSoundToggle ? 'visible' : 'hidden'};
-            "
-            title="Вкл/Выкл звук"
-            aria-label="Вкл/Выкл звук"
-          >
-            ${isSoundEnabled ? '🔊' : '🔇'}
-          </button>
+          ${showSoundToggle ? `
+            <button
+              type="button"
+              id="sound-toggle-btn"
+              style="
+                background: none;
+                border: none;
+                cursor: pointer;
+                font-size: 15px;
+                padding: 2px;
+                line-height: 1;
+              "
+              title="Вкл/Выкл звук"
+              aria-label="Вкл/Выкл звук"
+            >
+              ${isSoundEnabled ? '🔊' : '🔇'}
+            </button>
+          ` : ''}
 
-          <div
-            id="timer-display"
-            style="
-              font-size: 13px;
-              font-weight: bold;
-              min-width: 36px;
-              text-align: center;
-              visibility: ${showTimer ? 'visible' : 'hidden'};
-            "
-          >
-            ${formattedTime}
-          </div>
+          ${showTimer ? `
+            <div
+              id="timer-display"
+              style="
+                font-size: 13px;
+                font-weight: bold;
+                min-width: 36px;
+                text-align: center;
+              "
+            >
+              ${formattedTime}
+            </div>
+          ` : ''}
 
-          <button
-            type="button"
-            id="settings-btn"
-            style="
-              background: none;
-              border: none;
-              cursor: pointer;
-              font-size: 15px;
-              padding: 2px;
-              line-height: 1;
-              visibility: ${showSettingsButton ? 'visible' : 'hidden'};
-            "
-            title="Настройки"
-            aria-label="Настройки"
-          >
-            ⚙️
-          </button>
+          ${showSettingsButton ? `
+            <button
+              type="button"
+              id="settings-btn"
+              style="
+                background: none;
+                border: none;
+                cursor: pointer;
+                font-size: 15px;
+                padding: 2px;
+                line-height: 1;
+              "
+              title="Настройки"
+              aria-label="Настройки"
+            >
+              ⚙️
+            </button>
+          ` : ''}
         </div>
 
         <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>

@@ -227,5 +227,6 @@
 --- ./src/utils/share.js ---
 21: function formatShareMessage(text, url) {
 --- ./vite.config.js ---
-7: function buildSitemapXml(lastModIsoDate) {
-23: function autoReleaseManifestPlugin(mode = 'development') {
+10: function normalizeRoutePath(routePath) {
+15: function buildSitemapXml(lastModIsoDate, routes = SITEMAP_ROUTES) {
+45: function autoReleaseManifestPlugin(mode = 'development') {
