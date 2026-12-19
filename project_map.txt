@@ -58,6 +58,7 @@
 ./src/utils/categoryPreferences.js
 ./src/utils/externalAnalytics.js
 ./src/utils/indexingControl.js
+./src/utils/inputHint.js
 ./src/utils/networkStatus.js
 ./src/utils/overlayStack.js
 ./src/utils/platformCompat.js
@@ -163,9 +164,9 @@
 31: function sanitizeNonNegativeInt(value, fallback, min = 0) {
 39: function normalizeLevelKey(level) {
 --- ./src/main.js ---
-98: function readHasRegisteredBefore() {
-106: function markHasRegisteredBefore() {
-112: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+102: function readHasRegisteredBefore() {
+110: function markHasRegisteredBefore() {
+116: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
 11: function extractDate(rawVal) {
 186: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {

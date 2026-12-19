@@ -1,5 +1,6 @@
 // src/main.js
 import './styles/evolution.css';
+import './styles/calm-hud.css';
 import { auth, googleProvider, db } from './firebase.js';
 import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, increment } from "firebase/firestore";

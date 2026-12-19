@@ -61,13 +61,11 @@ export function setupKeyboard({ level = 1, rows, getInputState, onInput, onBacks
   function syncShiftVisual(shiftBtn) {
     if (!shiftBtn) return;
     const upper = isUpperCaseActive();
-    if (upper) {
-      shiftBtn.style.background = 'var(--accent, #38bdf8)';
-      shiftBtn.style.color = '#fff';
-    } else {
-      shiftBtn.style.background = '';
-      shiftBtn.style.color = '';
-    }
+    shiftBtn.setAttribute('data-shift-active', upper ? 'true' : 'false');
+    shiftBtn.setAttribute('aria-pressed', upper ? 'true' : 'false');
+    // Сбрасываем возможные старые inline-стили, чтобы работали CSS-переменные темы
+    shiftBtn.style.background = '';
+    shiftBtn.style.color = '';
   }
 
   let shiftButtonRef = null;
@@ -101,6 +99,7 @@ export function setupKeyboard({ level = 1, rows, getInputState, onInput, onBacks
 
         if (key === 'shift') {
           btn.textContent = '⇧';
+          btn.classList.add('kb-shift-btn');
           shiftButtonRef = btn;
           syncShiftVisual(btn);
           btn.onclick = () => {
