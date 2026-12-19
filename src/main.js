@@ -1257,7 +1257,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const showReadiness = showTestButton && !isTestMode;
     const readinessData = showReadiness ? readinessTracker.getReadiness() : null;
     const showSoundToggle = elementLevel >= 5;
-    const showSettingsButton = Boolean(currentUser) && elementLevel >= 7;
+    const showSettingsButton = elementLevel >= 7;
     const showPreviousTaskButton = elementLevel >= gameConfig.maxElementLevel;
     const showSoftUpdateBanner = Boolean(availableUpdateVersion) && !isTestMode;
 
@@ -1416,7 +1416,8 @@ document.addEventListener('DOMContentLoaded', () => {
           onBeforeOpen: () => syncUserProgressToCloud(true),
           onToggleEnglishSpeech: (enabled) => {
             isEnglishPhraseSpeechActive = Boolean(enabled);
-          }
+          },
+          onRequestAuth: handleGoogleAuthAction
         });
       },
       onOpenPreviousTask: () => {

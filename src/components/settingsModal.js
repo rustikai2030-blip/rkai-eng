@@ -135,6 +135,92 @@ function ensureSettingsStyles() {
       border-color: #0284c7;
     }
 
+    .st-menu-badge {
+      font-size: 12px;
+      font-weight: 700;
+      color: #475569;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      border-radius: 999px;
+      padding: 3px 9px;
+      white-space: nowrap;
+    }
+
+    .st-guest-card {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 16px;
+      padding: 22px 20px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .st-guest-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      align-self: flex-start;
+      background: #f0f9ff;
+      color: #0369a1;
+      border: 1px solid #bae6fd;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .st-guest-title {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 800;
+      color: #0f172a;
+      line-height: 1.3;
+    }
+
+    .st-guest-text {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.5;
+      color: #475569;
+    }
+
+    .st-guest-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 6px;
+    }
+
+    .st-primary-btn {
+      width: 100%;
+      padding: 13px 16px;
+      background: #0284c7;
+      color: #ffffff;
+      border: none;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .st-primary-btn:active {
+      background: #0369a1;
+    }
+
+    .st-secondary-btn {
+      width: 100%;
+      padding: 11px 16px;
+      background: #f8fafc;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
     .st-toggle-card {
       width: 100%;
       display: flex;
@@ -509,9 +595,14 @@ function openSubmenuFromSettings(openSubmenuFn) {
   openSubmenuFn();
 }
 
-export function openSettingsModal({ user, onBeforeOpen, onToggleEnglishSpeech } = {}) {
-  currentStatsUser = user;
-  currentModalCallbacks = { onToggleEnglishSpeech };
+export function openSettingsModal({
+  user,
+  onBeforeOpen,
+  onToggleEnglishSpeech,
+  onRequestAuth
+} = {}) {
+  currentStatsUser = user || null;
+  currentModalCallbacks = { onToggleEnglishSpeech, onRequestAuth };
 
   if (typeof onBeforeOpen === 'function') {
     onBeforeOpen();
@@ -526,13 +617,72 @@ export function openSettingsModal({ user, onBeforeOpen, onToggleEnglishSpeech } 
     registerOverlayOpen(SETTINGS_OVERLAY_KEY, hideSettingsModalDom);
   }
 
-  renderSettingsMenu(user);
+  renderSettingsMenu(currentStatsUser);
+}
+
+function renderGuestStatsNotice(user) {
+  currentStatsUser = user || null;
+  const modal = getSettingsModalElement();
+
+  if (!isOverlayOpen(SETTINGS_OVERLAY_KEY)) {
+    registerOverlayOpen(SETTINGS_OVERLAY_KEY, hideSettingsModalDom);
+  }
+  if (!isOverlayOpen(STATS_OVERLAY_KEY)) {
+    registerOverlayOpen(STATS_OVERLAY_KEY, returnFromStatsToMenuDom);
+  }
+
+  const hasAuthHandler = typeof currentModalCallbacks.onRequestAuth === 'function';
+
+  modal.innerHTML = `
+    <div class="st-wrapper">
+      <div class="st-header">
+        <button type="button" id="st-back-menu-btn" class="st-btn-icon">← Настройки</button>
+        <h2 class="st-title">Статистика</h2>
+        <button type="button" id="st-close-btn" class="st-btn-icon">✕</button>
+      </div>
+
+      <div class="st-guest-card">
+        <div class="st-guest-badge">🔒 После регистрации</div>
+        <h3 class="st-guest-title">Статистика доступна зарегистрированным пользователям</h3>
+        <p class="st-guest-text">
+          Подробная статистика по дням, месяцам и годам привязана к аккаунту Google, чтобы сохранять историю занятий и синхронизировать её между устройствами.
+        </p>
+
+        <div class="st-guest-actions">
+          ${hasAuthHandler ? `
+            <button type="button" id="st-guest-auth-btn" class="st-primary-btn">
+              Войти / Зарегистрироваться через Google
+            </button>
+          ` : ''}
+          <button type="button" id="st-guest-back-btn" class="st-secondary-btn">
+            Вернуться в настройки
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  modal.querySelector('#st-back-menu-btn').onclick = () => backFromStatsToMenu();
+  modal.querySelector('#st-close-btn').onclick = () => closeSettingsModal();
+  modal.querySelector('#st-guest-back-btn').onclick = () => backFromStatsToMenu();
+
+  const authBtn = modal.querySelector('#st-guest-auth-btn');
+  if (authBtn) {
+    authBtn.onclick = async () => {
+      const requestAuth = currentModalCallbacks.onRequestAuth;
+      closeSettingsModal();
+      if (typeof requestAuth === 'function') {
+        await requestAuth();
+      }
+    };
+  }
 }
 
 function renderSettingsMenu(user) {
-  currentStatsUser = user;
+  currentStatsUser = user || null;
   const modal = getSettingsModalElement();
   const enSpeechEnabled = isEnglishPhraseSpeechEnabled();
+  const isGuest = !user;
 
   modal.innerHTML = `
     <div class="st-wrapper">
@@ -585,7 +735,10 @@ function renderSettingsMenu(user) {
             <span style="font-size: 20px;">📊</span>
             <span>Статистика</span>
           </span>
-          <span style="color: #64748b; font-size: 18px;">→</span>
+          <span style="display: flex; align-items: center; gap: 8px;">
+            ${isGuest ? `<span class="st-menu-badge">Аккаунт</span>` : ''}
+            <span style="color: #64748b; font-size: 18px;">→</span>
+          </span>
         </button>
 
         <button type="button" id="st-open-feedback-btn" class="st-menu-item">
@@ -628,7 +781,12 @@ function renderSettingsMenu(user) {
   };
 
   modal.querySelector('#st-open-stats-btn').onclick = async () => {
-    currentStatsUser = user;
+    currentStatsUser = user || null;
+    if (!currentStatsUser) {
+      renderGuestStatsNotice(null);
+      return;
+    }
+
     const now = new Date();
     selectedYear = now.getFullYear();
     selectedMonth = now.getMonth();
@@ -655,9 +813,9 @@ function renderSettingsMenu(user) {
     modal.querySelector('#st-back-menu-btn').onclick = () => backFromStatsToMenu();
     modal.querySelector('#st-close-btn').onclick = () => closeSettingsModal();
 
-    cachedStatsMap = await loadFullUserStats(user);
+    cachedStatsMap = await loadFullUserStats(currentStatsUser);
     if (modal.classList.contains('open')) {
-      renderStatsView(user);
+      renderStatsView(currentStatsUser);
     }
   };
 }
