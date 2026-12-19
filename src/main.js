@@ -12,10 +12,6 @@ import { openAdminPanel } from './components/admin.js';
 import { renderCategoryFilters, getCategoryButtonsForLevel } from './components/categoryFilters.js';
 import { renderTimerStatusBar } from './components/timerStatusBar.js';
 import { isIntroHidden, showProjectPresentation } from './components/onboarding.js';
-import {
-  isTrainerCalloutHidden,
-  showTrainerCoachCallout
-} from './components/trainerCoachCallout.js';
 import { openSettingsModal } from './components/settingsModal.js';
 import { openPreviousTaskModal } from './components/previousTaskModal.js';
 import { promptLevelUpShare } from './components/levelUpShareModal.js';
@@ -98,7 +94,6 @@ import {
 
 const REGISTERED_FLAG_STORAGE_KEY = 'rkai_has_registered_google';
 const AUTH_PROMPT_AFTER_CORRECT_TRANSLATIONS = 3;
-const HINT_MILESTONE_CORRECT_COUNT = 1;
 const PRESENTATION_MILESTONE_CORRECT_COUNT = 2;
 
 function readHasRegisteredBefore() {
@@ -198,10 +193,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let userUnsubscribe = null;
   let deferredPrompt = null;
 
-  let hasShownHintAfterFirstPhrase = false;
   let hasShownPresentationAfterSecondPhrase = false;
-  let isCoachCalloutCurrentlyOpen = false;
-  let pendingPresentationAfterCallout = false;
 
   let availableUpdateVersion = null;
   let isOnline = isNetworkOnline();
@@ -326,10 +318,7 @@ document.addEventListener('DOMContentLoaded', () => {
     sessionIncorrectAnswers = resetState.sessionIncorrectAnswers;
     guestCorrectTranslationsCount = 0;
     correctlyTranslatedPhrasesCount = 0;
-    hasShownHintAfterFirstPhrase = false;
     hasShownPresentationAfterSecondPhrase = false;
-    isCoachCalloutCurrentlyOpen = false;
-    pendingPresentationAfterCallout = false;
 
     totalCorrectAnswers = resetState.totalCorrectAnswers;
     totalIncorrectAnswers = resetState.totalIncorrectAnswers;
@@ -431,51 +420,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  function openHintCalloutModal() {
-    if (isTrainerCalloutHidden()) {
-      if (pendingPresentationAfterCallout) {
-        pendingPresentationAfterCallout = false;
-        openCoursePresentationModal();
-      }
-      return;
-    }
-
-    isCoachCalloutCurrentlyOpen = true;
-    showTrainerCoachCallout({
-      targetLevel: Math.max(2, currentLevel + 1),
-      onClose: () => {
-        isCoachCalloutCurrentlyOpen = false;
-        const inputEl = document.getElementById('answer-display');
-        syncInputWithoutAutoCaret(inputEl);
-        if (pendingPresentationAfterCallout) {
-          pendingPresentationAfterCallout = false;
-          openCoursePresentationModal();
-        }
-      }
-    });
-  }
-
   function evaluatePostTranslationModals() {
     if (isTestMode) return;
-
-    if (
-      correctlyTranslatedPhrasesCount >= HINT_MILESTONE_CORRECT_COUNT &&
-      !hasShownHintAfterFirstPhrase
-    ) {
-      hasShownHintAfterFirstPhrase = true;
-      openHintCalloutModal();
-    }
 
     if (
       correctlyTranslatedPhrasesCount >= PRESENTATION_MILESTONE_CORRECT_COUNT &&
       !hasShownPresentationAfterSecondPhrase
     ) {
       hasShownPresentationAfterSecondPhrase = true;
-      if (isCoachCalloutCurrentlyOpen) {
-        pendingPresentationAfterCallout = true;
-      } else {
-        openCoursePresentationModal();
-      }
+      openCoursePresentationModal();
     }
   }
 
