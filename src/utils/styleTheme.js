@@ -1,18 +1,35 @@
 // src/utils/styleTheme.js
+import { DEFAULT_GAME_CONFIG, gameConfig } from '../config/gameConfig.js';
 
 const GOLDEN_ANGLE = 137.508;
-const BASE_HUE = 205; // Стартовый оттенок после 19-го уровня
+const BASE_HUE = 205; // Стартовый оттенок после витрины evolution.css
+const EVOLUTION_SLOTS_COUNT = 10; // Уровни 10..19 в evolution.css
 
 function normalizeHue(hue) {
   return ((hue % 360) + 360) % 360;
 }
 
+function getBaseStyleLevel() {
+  const raw = Number(gameConfig?.baseStyleLevel);
+  if (!Number.isFinite(raw) || raw < 0) {
+    return DEFAULT_GAME_CONFIG.baseStyleLevel;
+  }
+  return Math.floor(raw);
+}
+
+function getGeneratedStyleThreshold() {
+  return getBaseStyleLevel() + EVOLUTION_SLOTS_COUNT;
+}
+
 /**
  * Генерирует мягкую светлую пастельную тему с высоким контрастом текста
- * для уровней стиля начиная с 20-го (и выше).
+ * для уровней стиля начиная с порога генерации (по умолчанию с 20-го и выше).
  */
 export function getPastelThemeForLevel(styleLevel) {
-  const stepIndex = Math.max(0, styleLevel - 20);
+  const numericLevel = Number(styleLevel);
+  const safeLevel = Number.isFinite(numericLevel) ? numericLevel : getBaseStyleLevel();
+  const threshold = getGeneratedStyleThreshold();
+  const stepIndex = Math.max(0, safeLevel - threshold);
   const hue = Math.round(normalizeHue(BASE_HUE + stepIndex * GOLDEN_ANGLE));
 
   // Приглушённая насыщенность и высокая светлота — пастель без режущих глаз цветов
@@ -41,14 +58,22 @@ export function getPastelThemeForLevel(styleLevel) {
 
 /**
  * Применяет уровень стиля к document.body:
- * 0..19 — стили из evolution.css (витрина эволюции)
- * 20+   — бесконечная светлая пастельная палитра по золотому углу
+ * - нормализует уровень так, чтобы он не опускался ниже baseStyleLevel (по умолчанию 10)
+ * - [base..base+9] (по умолчанию 10..19) — стили из evolution.css
+ * - >= base+10 (по умолчанию 20+) — бесконечная светлая пастельная палитра по золотому углу
  */
 export function applyStyleLevelToBody(styleLevel) {
   const body = document.body;
   if (!body) return;
 
-  body.setAttribute('data-level', String(styleLevel));
+  const baseLevel = getBaseStyleLevel();
+  const numericLevel = Number(styleLevel);
+  const effectiveLevel = Number.isFinite(numericLevel)
+    ? Math.max(baseLevel, Math.floor(numericLevel))
+    : baseLevel;
+
+  body.setAttribute('data-level', String(effectiveLevel));
+  body.setAttribute('data-theme-mode', effectiveLevel >= baseLevel + 1 ? 'dark-or-evolved' : 'light');
 
   const pastelVars = [
     'background-color',
@@ -62,12 +87,14 @@ export function applyStyleLevelToBody(styleLevel) {
     '--accent-bg'
   ];
 
-  if (styleLevel < 20) {
+  const threshold = getGeneratedStyleThreshold();
+
+  if (effectiveLevel < threshold) {
     pastelVars.forEach((prop) => body.style.removeProperty(prop));
     return;
   }
 
-  const theme = getPastelThemeForLevel(styleLevel);
+  const theme = getPastelThemeForLevel(effectiveLevel);
   body.style.setProperty('background-color', theme.backgroundColor);
   body.style.setProperty('color', theme.color);
   body.style.setProperty('--border-radius', theme.borderRadius);

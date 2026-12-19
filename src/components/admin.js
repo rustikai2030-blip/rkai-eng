@@ -1,7 +1,7 @@
 // src/components/admin.js
 import { collection, getDocs, doc, getDoc, updateDoc, deleteDoc, query, orderBy } from "firebase/firestore";
 import { db, auth } from "../firebase.js";
-import { gameConfig, saveGameSettings, getTestSettingsForLevel } from "../config/gameConfig.js";
+import { DEFAULT_GAME_CONFIG, gameConfig, saveGameSettings, getTestSettingsForLevel } from "../config/gameConfig.js";
 import { getRegisteredLevelNumbers, ensureAllLevelsLoaded, getLevelConfig } from "../levels/registry.js";
 import { getWrongPhrases, saveWrongPhrases, initialWrongPhrases } from "../data/wrongPhrases.js";
 import { resetUserStatsAndCounters } from "../utils/statsTracker.js";
@@ -454,6 +454,9 @@ async function renderSettingsTab() {
   if (!contentContainer) return;
 
   const activeVer = getLocalAppliedVersion();
+  const baseStyleVal = Number.isFinite(Number(gameConfig.baseStyleLevel))
+    ? Number(gameConfig.baseStyleLevel)
+    : DEFAULT_GAME_CONFIG.baseStyleLevel;
 
   contentContainer.innerHTML = `
     <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px; margin-bottom: 16px;">
@@ -469,6 +472,11 @@ async function renderSettingsTab() {
 
     <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px;">
       <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 10px;">Игровые настройки</h3>
+
+      <div style="margin-bottom: 15px;">
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Стартовый уровень стиля (по умолчанию 10):</label>
+        <input type="number" id="setting-base-style-input" value="${escapeAttr(baseStyleVal)}" min="0" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+      </div>
       
       <div style="margin-bottom: 15px;">
         <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Шаг ответов для смены уровня стиля:</label>
@@ -518,6 +526,7 @@ async function renderSettingsTab() {
   const saveSettingsBtn = contentContainer.querySelector('#save-settings-btn');
   if (saveSettingsBtn) {
     saveSettingsBtn.onclick = async () => {
+      const baseStyleValInput = parseInt(document.getElementById('setting-base-style-input').value, 10);
       const styleVal = parseInt(document.getElementById('setting-style-step-input').value, 10);
       const elementVal = parseInt(document.getElementById('setting-element-step-input').value, 10);
       const testQCountVal = parseInt(document.getElementById('setting-test-q-count').value, 10);
@@ -525,18 +534,20 @@ async function renderSettingsTab() {
       const pauseThresholdVal = parseInt(document.getElementById('setting-pause-threshold-sec').value, 10);
 
       if (
+        isNaN(baseStyleValInput) || baseStyleValInput < 0 || baseStyleValInput > 100 ||
         isNaN(styleVal) || styleVal < 1 ||
         isNaN(elementVal) || elementVal < 1 ||
         isNaN(testQCountVal) || testQCountVal < 1 ||
         isNaN(testTimeVal) || testTimeVal < 10 ||
         isNaN(pauseThresholdVal) || pauseThresholdVal < 5
       ) {
-        alert("Введите корректные числовые значения (порог паузы — от 5 сек).");
+        alert("Введите корректные числовые значения (стартовый уровень стиля — 0..100, порог паузы — от 5 сек).");
         return;
       }
 
       try {
         await saveGameSettings({
+          baseStyleLevel: baseStyleValInput,
           stepPerStyleLevel: styleVal,
           stepPerElementLevel: elementVal,
           testQuestionCount: testQCountVal,

@@ -17,7 +17,7 @@ html, body {
   justify-content: center;
   align-items: center;
   transition: background-color 0.4s ease, color 0.4s ease;
-  
+
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
@@ -59,77 +59,7 @@ html, body {
   --option-font-size: clamp(17px, 2.6dvh, 22px);
 }
 
-/* Уровень 0: Чистый лист — строгий монохромный минимализм */
-body[data-level="0"] {
-  background-color: #ffffff; color: #000000; font-family: ui-monospace, Consolas, monospace;
-  --border-radius: 0px; --box-shadow: none; --btn-bg: #ffffff; --btn-border: #000000; --btn-color: #000000;
-  --accent: #000000; --accent-bg: rgba(0, 0, 0, 0.06);
-}
-
-/* Уровень 1: Первые штрихи — тонкая рамка и спокойный синий */
-body[data-level="1"] {
-  background-color: #f8fafc; color: #0f172a; font-family: system-ui, sans-serif;
-  --border-radius: 2px; --box-shadow: none; --btn-bg: #ffffff; --btn-border: #94a3b8; --btn-color: #0f172a;
-  --accent: #2563eb; --accent-bg: rgba(37, 99, 235, 0.1);
-}
-
-/* Уровень 2: Лёгкий рельеф — микро-тень и небесно-голубой акцент */
-body[data-level="2"] {
-  background-color: #f0f9ff; color: #0c4a6e; font-family: system-ui, sans-serif;
-  --border-radius: 3px; --box-shadow: 0 1px 2px rgba(2, 132, 199, 0.12); --btn-bg: #ffffff; --btn-border: #7dd3fc; --btn-color: #0c4a6e;
-  --accent: #0284c7; --accent-bg: rgba(2, 132, 199, 0.12);
-}
-
-/* Уровень 3: Тёплая бумага — кремовый фон и изумрудный акцент */
-body[data-level="3"] {
-  background-color: #fefce8; color: #1c1917; font-family: system-ui, sans-serif;
-  --border-radius: 4px; --box-shadow: 0 2px 4px rgba(28, 25, 23, 0.06); --btn-bg: #fffdf5; --btn-border: #d6d3d1; --btn-color: #1c1917;
-  --accent: #0d9488; --accent-bg: rgba(13, 148, 136, 0.12);
-}
-
-/* Уровень 4: Свежий мятный — прохладный светлый фон и зелёный акцент */
-body[data-level="4"] {
-  background-color: #f0fdf4; color: #14532d; font-family: system-ui, sans-serif;
-  --border-radius: 4px; --box-shadow: 0 2px 5px rgba(22, 163, 74, 0.1); --btn-bg: #ffffff; --btn-border: #86efac; --btn-color: #14532d;
-  --accent: #16a34a; --accent-bg: rgba(22, 163, 74, 0.12);
-}
-
-/* Уровень 5: Тёплый песок — выраженные рамки и янтарный акцент */
-body[data-level="5"] {
-  background-color: #fffbeb; color: #292524; font-family: system-ui, sans-serif;
-  --border-radius: 5px; --box-shadow: 0 3px 6px rgba(180, 83, 9, 0.1); --btn-bg: #ffffff; --btn-border: #fcd34d; --btn-color: #292524;
-  --accent: #d97706; --accent-bg: rgba(217, 119, 6, 0.12);
-}
-
-/* Уровень 6: Персиковый рассвет — мягкое тепло и оранжевый акцент */
-body[data-level="6"] {
-  background-color: #fff7ed; color: #431407; font-family: system-ui, sans-serif;
-  --border-radius: 5px; --box-shadow: 0 3px 7px rgba(234, 88, 12, 0.12); --btn-bg: #ffffff; --btn-border: #fdba74; --btn-color: #431407;
-  --accent: #ea580c; --accent-bg: rgba(234, 88, 12, 0.12);
-}
-
-/* Уровень 7: Коралловый акцент — плотная обводка и чёткие тени */
-body[data-level="7"] {
-  background-color: #fef2f2; color: #450a0a; font-family: system-ui, sans-serif;
-  --border-radius: 6px; --box-shadow: 0 4px 8px rgba(220, 38, 38, 0.12); --btn-bg: #ffffff; --btn-border: #fca5a5; --btn-color: #450a0a;
-  --accent: #dc2626; --accent-bg: rgba(220, 38, 38, 0.12);
-}
-
-/* Уровень 8: Ягодный штрих — живой розовый акцент */
-body[data-level="8"] {
-  background-color: #fdf2f8; color: #500724; font-family: system-ui, sans-serif;
-  --border-radius: 6px; --box-shadow: 0 4px 9px rgba(219, 39, 119, 0.13); --btn-bg: #ffffff; --btn-border: #f9a8d4; --btn-color: #500724;
-  --accent: #db2777; --accent-bg: rgba(219, 39, 119, 0.12);
-}
-
-/* Уровень 9: Лавандовый свет — мягкий сиренево-серый фон и фиолетовый акцент */
-body[data-level="9"] {
-  background-color: #faf5ff; color: #3b0764; font-family: system-ui, sans-serif;
-  --border-radius: 7px; --box-shadow: 0 5px 10px rgba(147, 51, 234, 0.13); --btn-bg: #ffffff; --btn-border: #d8b4fe; --btn-color: #3b0764;
-  --accent: #9333ea; --accent-bg: rgba(147, 51, 234, 0.13);
-}
-
-/* Уровень 10: Индиго-классика — глубокий сине-фиолетовый акцент */
+/* Уровень 10: Индиго-классика — стартовый уровень стиля */
 body[data-level="10"] {
   background-color: #eef2ff; color: #1e1b4b; font-family: system-ui, sans-serif;
   --border-radius: 7px; --box-shadow: 0 5px 12px rgba(79, 70, 229, 0.14); --btn-bg: #ffffff; --btn-border: #a5b4fc; --btn-color: #1e1b4b;

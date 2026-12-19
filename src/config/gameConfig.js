@@ -4,6 +4,7 @@ import { db } from "../firebase.js";
 
 export const DEFAULT_GAME_CONFIG = Object.freeze({
   stepPerStyleLevel: 5,
+  baseStyleLevel: 10,
   stepPerElementLevel: 5,
   testQuestionCount: 30,
   testTimeSeconds: 120,
@@ -20,6 +21,14 @@ export const gameConfig = {
 };
 
 function sanitizePositiveInt(value, fallback, min = 1) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < min) {
+    return fallback;
+  }
+  return Math.floor(num);
+}
+
+function sanitizeNonNegativeInt(value, fallback, min = 0) {
   const num = Number(value);
   if (!Number.isFinite(num) || num < min) {
     return fallback;
@@ -110,6 +119,11 @@ export function applyGameSettings(rawData = {}) {
     DEFAULT_GAME_CONFIG.stepPerStyleLevel,
     1
   );
+  gameConfig.baseStyleLevel = sanitizeNonNegativeInt(
+    safeData.baseStyleLevel,
+    DEFAULT_GAME_CONFIG.baseStyleLevel,
+    0
+  );
   gameConfig.stepPerElementLevel = sanitizePositiveInt(
     safeData.stepPerElementLevel,
     DEFAULT_GAME_CONFIG.stepPerElementLevel,
@@ -165,6 +179,11 @@ export async function saveGameSettings(nextValues = {}) {
       gameConfig.stepPerStyleLevel,
       1
     ),
+    baseStyleLevel: sanitizeNonNegativeInt(
+      nextValues.baseStyleLevel,
+      gameConfig.baseStyleLevel,
+      0
+    ),
     stepPerElementLevel: sanitizePositiveInt(
       nextValues.stepPerElementLevel,
       gameConfig.stepPerElementLevel,
@@ -198,7 +217,8 @@ loadGameSettings();
 
 export function calculateStyleLevel(totalCorrect) {
   const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
-  return Math.floor(safeCorrect / gameConfig.stepPerStyleLevel);
+  const base = sanitizeNonNegativeInt(gameConfig.baseStyleLevel, DEFAULT_GAME_CONFIG.baseStyleLevel, 0);
+  return base + Math.floor(safeCorrect / gameConfig.stepPerStyleLevel);
 }
 
 export function calculateElementLevel(totalCorrect) {
