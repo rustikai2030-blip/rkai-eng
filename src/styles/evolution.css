@@ -265,6 +265,12 @@ body[data-level="19"] .readiness-box.readiness-collecting {
   --rd-hint: #7dd3fc;
 }
 
+/* Точечный фикс только для 11-го уровня: убираем размытый тёмный ореол */
+body[data-level="11"] .readiness-label,
+body[data-level="11"] .readiness-hint {
+  text-shadow: none;
+}
+
 .readiness-progress-bar {
   position: absolute;
   inset: 0;
