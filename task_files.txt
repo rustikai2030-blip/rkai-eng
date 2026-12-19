@@ -1,5 +1,44 @@
 
-=== FILE: ./src/main.js ===
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Pareto English — Тренажер английского языка</title>
+    <meta name="description" content="Бесплатный онлайн-тренажёр английского языка по принципу Парето: доводите базовые грамматические конструкции и перевод до автоматизма." />
+
+    <!-- Управление индексацией (синхронизируется по хосту в src/utils/indexingControl.js и при сборке) -->
+    <meta id="pareto-robots-meta" name="robots" content="noindex, nofollow, noarchive, nosnippet" />
+    <link id="pareto-canonical-link" rel="canonical" href="https://eng80.com/" />
+
+    <!-- OpenGraph метатеги для корректных превью -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ru_RU" />
+    <meta property="og:site_name" content="Pareto English" />
+    <meta property="og:title" content="Pareto English — Тренажер английского языка" />
+    <meta property="og:description" content="Бесплатный онлайн-тренажёр английского языка по принципу Парето: доводите базовые грамматические конструкции и перевод до автоматизма." />
+    <meta property="og:url" content="https://eng80.com/" />
+    <meta property="og:image" content="https://eng80.com/icon-512.png" />
+
+    <!-- Подключение PWA манифеста -->
+    <link rel="manifest" href="/manifest.json" />
+
+    <!-- Настройка цвета темы для браузера -->
+    <meta name="theme-color" content="#0284c7" />
+
+    <!-- Настройки для iOS (Apple) -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Pareto English" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+  </head>
+  <body data-level="0">
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
+=== FILE: src/main.js ===
 // src/main.js
 import './styles/evolution.css';
 import { auth, googleProvider, db } from './firebase.js';
@@ -13,6 +52,7 @@ import { setupModals } from './components/modals.js';
 import { openAdminPanel } from './components/admin.js';
 import { renderCategoryFilters, getCategoryButtonsForLevel } from './components/categoryFilters.js';
 import { renderTimerStatusBar } from './components/timerStatusBar.js';
+import { confirmExitTestMode } from './components/exitTestModal.js';
 import { openSettingsModal } from './components/settingsModal.js';
 import { openPreviousTaskModal } from './components/previousTaskModal.js';
 import { promptLevelUpShare } from './components/levelUpShareModal.js';
@@ -198,6 +238,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const initialTestSettings = getTestSettingsForLevel(1, gameConfig);
   let isTestMode = false;
+  let isExitTestDialogOpen = false;
   let testQuestionsAnswered = 0;
   let testCorrectCount = 0;
   let activeTestQuestionCount = initialTestSettings.questionCount;
@@ -330,6 +371,7 @@ document.addEventListener('DOMContentLoaded', () => {
     secondsElapsed = resetState.secondsElapsed;
     lastSyncedSeconds = resetState.lastSyncedSeconds;
     isTestMode = resetState.isTestMode;
+    isExitTestDialogOpen = false;
     testQuestionsAnswered = resetState.testQuestionsAnswered;
     testCorrectCount = resetState.testCorrectCount;
     activeTestQuestionCount = guestTestSettings.questionCount;
@@ -878,8 +920,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const levelTestCfg = getActiveLevelTestConfig(currentLevel);
     isTestMode = true;
+    isExitTestDialogOpen = false;
     sessionIndex = 0;
     currentInput = "";
+    lastFeedback = "";
+    lastFeedbackColor = "";
     testQuestionsAnswered = 0;
     testCorrectCount = 0;
     activeTestQuestionCount = levelTestCfg.questionCount;
@@ -907,6 +952,61 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 1000);
   }
 
+  async function cancelTestMode() {
+    if (!isTestMode || isExitTestDialogOpen) return;
+    isExitTestDialogOpen = true;
+
+    const answeredSnap = testQuestionsAnswered;
+    const totalSnap = activeTestQuestionCount;
+    const correctSnap = testCorrectCount;
+    const remainingSecSnap = testSecondsLeft;
+
+    let confirmed = false;
+    try {
+      confirmed = await confirmExitTestMode({
+        answeredCount: answeredSnap,
+        totalCount: totalSnap,
+        correctCount: correctSnap
+      });
+    } finally {
+      isExitTestDialogOpen = false;
+    }
+
+    if (!confirmed || !isTestMode) {
+      const inputEl = document.getElementById('answer-display');
+      syncInputWithoutAutoCaret(inputEl);
+      return;
+    }
+
+    clearPendingAdvance();
+    stopErrorSpeech();
+    stopTestTimerIfRunning();
+
+    const fallbackTestCfg = getActiveLevelTestConfig(currentLevel);
+    isTestMode = false;
+    sessionIndex = 0;
+    currentInput = "";
+    testQuestionsAnswered = 0;
+    testCorrectCount = 0;
+    activeTestQuestionCount = fallbackTestCfg.questionCount;
+    testSecondsLeft = fallbackTestCfg.timeSeconds;
+    lastFeedback = "Тестирование прервано";
+    lastFeedbackColor = "#eab308";
+
+    trackAnalyticsEvent('test_abort', {
+      level: currentLevel,
+      answered_count: answeredSnap,
+      total_count: totalSnap,
+      correct_count: correctSnap,
+      seconds_left: Math.max(0, remainingSecSnap)
+    });
+
+    resetTaskPools();
+    pickNewTask();
+    renderTrainer();
+    resetViewportPosition();
+  }
+
   async function finishTest(passed) {
     clearPendingAdvance();
     stopErrorSpeech();
@@ -918,6 +1018,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const isPassed = Boolean(passed && earnedCorrect >= requiredCorrect);
 
     isTestMode = false;
+    isExitTestDialogOpen = false;
     sessionIndex = 0;
     currentInput = "";
 
@@ -1180,7 +1281,6 @@ document.addEventListener('DOMContentLoaded', () => {
     syncViewportMetrics();
     updateStyleLevel();
 
-    // Все 7 уровней элементов интерфейса объединены в единый максимальный уровень
     const elementLevel = getUnifiedElementLevel(gameConfig);
     const levelTestCfg = getActiveLevelTestConfig(currentLevel);
     const displayTestTotalQ = isTestMode ? activeTestQuestionCount : levelTestCfg.questionCount;
@@ -1250,9 +1350,14 @@ document.addEventListener('DOMContentLoaded', () => {
         <div id="category-filters-container"></div>
 
         ${isTestMode ? `
-          <div style="margin-bottom: var(--ui-gap); background: rgba(170,59,255,0.1); padding: 6px 10px; border: 1px solid var(--accent); border-radius: 8px;">
-            <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${escapeHtml(testQuestionsAnswered)}/${escapeHtml(displayTestTotalQ)})</div>
-            <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${escapeHtml(formatTime(testSecondsLeft))}</div>
+          <div style="margin-bottom: var(--ui-gap); background: rgba(170,59,255,0.1); padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <div style="text-align: left; min-width: 0;">
+              <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${escapeHtml(testQuestionsAnswered)}/${escapeHtml(displayTestTotalQ)})</div>
+              <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${escapeHtml(formatTime(testSecondsLeft))}</div>
+            </div>
+            <button type="button" id="exit-test-btn" class="exit-test-btn" style="padding: 7px 12px; font-size: 13px;">
+              Выйти из теста
+            </button>
           </div>
         ` : ''}
 
@@ -1317,6 +1422,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showSettingsButton,
       showPreviousTaskButton,
       hasPreviousTask: hasCompletedTasksHistory(),
+      isTestMode,
       readiness: readinessData,
       showReadiness,
       onToggleSound: () => {
@@ -1349,7 +1455,8 @@ document.addEventListener('DOMContentLoaded', () => {
             syncInputWithoutAutoCaret(inputEl);
           }
         });
-      }
+      },
+      onExitTest: cancelTestMode
     });
 
     renderCategoryFilters({
@@ -1516,6 +1623,11 @@ document.addEventListener('DOMContentLoaded', () => {
     setupModals({ currentLevel });
     if (!isTestMode) startTimer();
 
+    const exitTestBtn = document.getElementById('exit-test-btn');
+    if (exitTestBtn) {
+      exitTestBtn.onclick = cancelTestMode;
+    }
+
     const applySoftUpdateBtn = document.getElementById('apply-soft-update-btn');
     if (applySoftUpdateBtn) {
       applySoftUpdateBtn.onclick = async () => {
@@ -1606,392 +1718,197 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
-=== FILE: ./src/components/timerStatusBar.js ===
-// src/components/timerStatusBar.js
+=== FILE: src/components/keyboard.js ===
+// src/components/keyboard.js
+import { getKeyboardRowsForLevel } from '../levels/registry.js';
 
-function clampReadinessPercent(value) {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return 0;
-  return Math.max(0, Math.min(100, Math.round(num)));
+/**
+ * Определяет, должен ли следующий символ по умолчанию быть заглавным
+ * исходя из текста поля ввода и позиции курсора.
+ */
+function shouldAutoCapitalize(getInputState) {
+  if (typeof getInputState !== 'function') {
+    return true;
+  }
+
+  const state = getInputState();
+  if (!state) return true;
+
+  const value = String(state.value ?? '');
+  const start = typeof state.selectionStart === 'number' ? state.selectionStart : value.length;
+  const end = typeof state.selectionEnd === 'number' ? state.selectionEnd : start;
+
+  // Если выделен фрагмент — не навязываем авто-капитализацию
+  if (start !== end) {
+    return false;
+  }
+
+  // Самое начало строки
+  if (start === 0) {
+    return true;
+  }
+
+  // Начало после знака завершения предложения и пробела (на случай многословных фраз)
+  const textBeforeCursor = value.slice(0, start);
+  return /[.!?]\s+$/.test(textBeforeCursor);
 }
 
-export function renderTimerStatusBar({
-  containerId,
-  formattedTime,
-  showTimer,
-  showSoundToggle,
-  isSoundEnabled,
-  showSettingsButton,
-  showPreviousTaskButton = false,
-  hasPreviousTask = false,
-  readiness = null,
-  showReadiness = false,
-  onToggleSound,
-  onOpenSettings,
-  onOpenPreviousTask
-}) {
-  const container = document.getElementById(containerId);
-  if (!container) return;
+export function setupKeyboard({ level = 1, rows, getInputState, onInput, onBackspace, onSpace, onOk }) {
+  const rowsData = Array.isArray(rows) && rows.length > 0
+    ? rows
+    : getKeyboardRowsForLevel(level);
 
-  const isPrevInteractive = showPreviousTaskButton && hasPreviousTask;
+  const kbContainer = document.getElementById('keyboard');
+  if (!kbContainer) {
+    return { refreshShiftState: () => {} };
+  }
+  kbContainer.innerHTML = '';
 
-  const readinessPercent = readiness ? clampReadinessPercent(readiness.percent) : 0;
-  const readinessStatus = readiness ? readiness.status : 'collecting';
-  const readinessHint = readiness ? readiness.hint : '';
-  const readinessTitle = readiness
-    ? `${readiness.label} (${readiness.hint}, ср. темп: ${readiness.avgActiveSeconds}с; паузы отвлечения исключены)`
-    : 'Индикатор готовности к тесту';
-
-  container.innerHTML = `
-    <div style="display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--ui-gap); width: 100%; min-width: 0; box-sizing: border-box;">
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; min-width: 0; box-sizing: border-box;">
-        <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
-          <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;">Слова</button>
-          ${showPreviousTaskButton ? `
-            <button
-              type="button"
-              id="prev-task-btn"
-              ${isPrevInteractive ? '' : 'disabled'}
-              title="Посмотреть предыдущее задание"
-              aria-label="Посмотреть предыдущее задание"
-              style="
-                padding: clamp(6px, 1.1dvh, 9px) 8px;
-                font-size: 15px;
-                font-weight: 700;
-                line-height: 1;
-                cursor: ${isPrevInteractive ? 'pointer' : 'default'};
-                opacity: ${hasPreviousTask ? '1' : '0.45'};
-                border-radius: 6px;
-                white-space: nowrap;
-              "
-            >
-              ↩
-            </button>
-          ` : ''}
-        </div>
-
-        <div style="display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; flex: 1 1 auto;">
-          ${showSoundToggle ? `
-            <button
-              type="button"
-              id="sound-toggle-btn"
-              style="
-                background: none;
-                border: none;
-                cursor: pointer;
-                font-size: 15px;
-                padding: 2px;
-                line-height: 1;
-              "
-              title="Вкл/Выкл звук"
-              aria-label="Вкл/Выкл звук"
-            >
-              ${isSoundEnabled ? '🔊' : '🔇'}
-            </button>
-          ` : ''}
-
-          ${showTimer ? `
-            <div
-              id="timer-display"
-              style="
-                font-size: 13px;
-                font-weight: bold;
-                min-width: 36px;
-                text-align: center;
-              "
-            >
-              ${formattedTime}
-            </div>
-          ` : ''}
-
-          ${showSettingsButton ? `
-            <button
-              type="button"
-              id="settings-btn"
-              style="
-                background: none;
-                border: none;
-                cursor: pointer;
-                font-size: 15px;
-                padding: 2px;
-                line-height: 1;
-              "
-              title="Настройки"
-              aria-label="Настройки"
-            >
-              ⚙️
-            </button>
-          ` : ''}
-        </div>
-
-        <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>
-      </div>
-
-      ${showReadiness ? `
-        <div
-          id="test-readiness-indicator"
-          class="readiness-box readiness-${readinessStatus}"
-          style="--rd-progress: ${readinessPercent}%;"
-          role="progressbar"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          aria-valuenow="${readinessPercent}"
-          aria-label="Готовность к тесту"
-          title="${readinessTitle}"
-        >
-          <div class="readiness-progress-bar" aria-hidden="true">
-            <div class="readiness-progress-fill"></div>
-          </div>
-          <div class="readiness-content">
-            <span class="readiness-label">Готовность к тесту: <strong>${readinessPercent}%</strong></span>
-            <span class="readiness-hint">${readinessHint}</span>
-          </div>
-        </div>
-      ` : ''}
-    </div>
-  `;
-
-  const prevTaskBtn = container.querySelector('#prev-task-btn');
-  if (prevTaskBtn && isPrevInteractive && typeof onOpenPreviousTask === 'function') {
-    prevTaskBtn.onclick = onOpenPreviousTask;
+  const oldActionContainer = kbContainer.nextElementSibling;
+  if (oldActionContainer && (oldActionContainer.tagName === 'DIV' || oldActionContainer.style)) {
+    oldActionContainer.style.display = 'none';
   }
 
-  const soundBtn = container.querySelector('#sound-toggle-btn');
-  if (soundBtn && typeof onToggleSound === 'function') {
-    soundBtn.onclick = onToggleSound;
-  }
+  // Ручное переключение Shift пользователем; null — режим авто-определения по курсору
+  let manualShiftOverride = null;
 
-  const settingsBtn = container.querySelector('#settings-btn');
-  if (settingsBtn && typeof onOpenSettings === 'function') {
-    settingsBtn.onclick = onOpenSettings;
-  }
-}
-=== FILE: ./src/utils/testReadiness.js ===
-// src/utils/testReadiness.js
-
-const DEFAULT_MAX_ACTIVE_QUESTION_MS = 25000; // Порог паузы отвлечения по умолчанию (25 сек)
-const MIN_VALID_RESPONSE_MS = 350;            // Защита от случайного двойного клика
-const TARGET_FAST_MS = 4500;                  // Отличный темп ответа (4.5 сек)
-const DEFAULT_WINDOW_SIZE = 20;
-
-function normalizeAttemptItem(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const activeMs = Number(raw.activeMs);
-  const speedScore = Number(raw.speedScore);
-  const timestamp = Number(raw.timestamp);
-
-  if (!Number.isFinite(activeMs) || activeMs < 0) return null;
-  if (!Number.isFinite(speedScore)) return null;
-
-  return {
-    isCorrect: Boolean(raw.isCorrect),
-    activeMs: Math.round(activeMs),
-    speedScore: Math.max(0, Math.min(1, speedScore)),
-    isPauseFiltered: Boolean(raw.isPauseFiltered),
-    timestamp: Number.isFinite(timestamp) && timestamp > 0 ? timestamp : Date.now()
-  };
-}
-
-export function createReadinessTracker({
-  windowSize = DEFAULT_WINDOW_SIZE,
-  passThresholdRatio = 0.9,
-  pauseThresholdMs = DEFAULT_MAX_ACTIVE_QUESTION_MS,
-  initialAttempts = []
-} = {}) {
-  const safeWindow = Math.max(5, Number(windowSize) || DEFAULT_WINDOW_SIZE);
-  const safePassRatio = Math.min(1, Math.max(0.5, Number(passThresholdRatio) || 0.9));
-
-  let currentPauseThresholdMs = Math.max(
-    5000,
-    Number(pauseThresholdMs) || DEFAULT_MAX_ACTIVE_QUESTION_MS
-  );
-
-  let attempts = Array.isArray(initialAttempts)
-    ? initialAttempts.map(normalizeAttemptItem).filter(Boolean).slice(-safeWindow)
-    : []; // { isCorrect: boolean, activeMs: number, speedScore: number, isPauseFiltered: boolean, timestamp: number }
-  let questionStartMs = null;
-  let awayStartedMs = null;
-  let accumulatedAwayMs = 0;
-
-  function recalculateSpeedScore(activeMs, isPauseFiltered) {
-    if (isPauseFiltered || activeMs < MIN_VALID_RESPONSE_MS) {
-      return 0.65;
+  function isUpperCaseActive() {
+    if (manualShiftOverride !== null) {
+      return manualShiftOverride;
     }
-    if (activeMs <= TARGET_FAST_MS) {
-      return 1;
-    }
-    const slowMs = Math.max(TARGET_FAST_MS + 1000, currentPauseThresholdMs * 0.72);
-    if (activeMs >= slowMs) {
-      return 0.25;
-    }
-    const span = slowMs - TARGET_FAST_MS;
-    const progress = (activeMs - TARGET_FAST_MS) / span;
-    return 1 - progress * 0.75;
+    return shouldAutoCapitalize(getInputState);
   }
 
-  function setPauseThresholdMs(nextThresholdMs) {
-    const parsed = Number(nextThresholdMs);
-    if (Number.isFinite(parsed) && parsed >= 5000) {
-      const nextThreshold = Math.floor(parsed);
-      if (nextThreshold !== currentPauseThresholdMs) {
-        currentPauseThresholdMs = nextThreshold;
-        const slowFallbackMs = Math.max(TARGET_FAST_MS + 1000, currentPauseThresholdMs * 0.72);
-        attempts = attempts.map((item) => {
-          const isPauseFiltered = item.activeMs > currentPauseThresholdMs || item.isPauseFiltered;
-          const activeMs = isPauseFiltered && item.activeMs > slowFallbackMs ? slowFallbackMs : item.activeMs;
-          return {
-            ...item,
-            isPauseFiltered,
-            activeMs,
-            speedScore: recalculateSpeedScore(activeMs, isPauseFiltered)
-          };
-        });
+  function syncShiftVisual(shiftBtn) {
+    if (!shiftBtn) return;
+    const upper = isUpperCaseActive();
+    if (upper) {
+      shiftBtn.style.background = 'var(--accent, #38bdf8)';
+      shiftBtn.style.color = '#fff';
+    } else {
+      shiftBtn.style.background = '';
+      shiftBtn.style.color = '';
+    }
+  }
+
+  let shiftButtonRef = null;
+
+  function refreshShiftState() {
+    if (manualShiftOverride !== null && shouldAutoCapitalize(getInputState) && (!getInputState || getInputState().value === '')) {
+      manualShiftOverride = null;
+    }
+    syncShiftVisual(shiftButtonRef);
+    kbContainer.querySelectorAll('.kb-letter-btn').forEach((btn) => {
+      const baseChar = btn.getAttribute('data-key');
+      if (baseChar) {
+        btn.textContent = isUpperCaseActive() ? baseChar.toUpperCase() : baseChar;
       }
-    }
-  }
-
-  function beginQuestion(nowMs = Date.now()) {
-    questionStartMs = nowMs;
-    awayStartedMs = null;
-    accumulatedAwayMs = 0;
-  }
-
-  function handleAwayStart(nowMs = Date.now()) {
-    if (questionStartMs !== null && awayStartedMs === null) {
-      awayStartedMs = nowMs;
-    }
-  }
-
-  function handleAwayEnd(nowMs = Date.now()) {
-    if (awayStartedMs !== null) {
-      accumulatedAwayMs += Math.max(0, nowMs - awayStartedMs);
-      awayStartedMs = null;
-    }
-  }
-
-  function calculateSpeedScore(activeMs, isPauseFiltered) {
-    return recalculateSpeedScore(activeMs, isPauseFiltered);
-  }
-
-  function recordAttempt(isCorrect, nowMs = Date.now()) {
-    if (awayStartedMs !== null) {
-      handleAwayEnd(nowMs);
-    }
-
-    const rawElapsedMs = questionStartMs !== null
-      ? Math.max(0, nowMs - questionStartMs - accumulatedAwayMs)
-      : TARGET_FAST_MS;
-
-    const isPauseFiltered = rawElapsedMs > currentPauseThresholdMs;
-    const slowFallbackMs = Math.max(TARGET_FAST_MS + 1000, currentPauseThresholdMs * 0.72);
-    const activeMs = isPauseFiltered ? slowFallbackMs : rawElapsedMs;
-    const speedScore = calculateSpeedScore(activeMs, isPauseFiltered);
-
-    attempts.push({
-      isCorrect: Boolean(isCorrect),
-      activeMs,
-      speedScore,
-      isPauseFiltered,
-      timestamp: nowMs
     });
-
-    if (attempts.length > safeWindow) {
-      attempts = attempts.slice(attempts.length - safeWindow);
-    }
-
-    beginQuestion(nowMs);
   }
 
-  function getReadiness() {
-    const count = attempts.length;
-    if (count === 0) {
-      return {
-        percent: 0,
-        sampleSize: 0,
-        minSampleSize: 6,
-        accuracyRatio: 0,
-        avgActiveSeconds: 0,
-        status: 'collecting',
-        label: 'Готовность: мало данных',
-        hint: 'Ответьте на несколько вопросов'
-      };
-    }
+  function renderRows() {
+    kbContainer.innerHTML = '';
+    shiftButtonRef = null;
 
-    const correctCount = attempts.filter((a) => a.isCorrect).length;
-    const accuracyRatio = correctCount / count;
-    const normalizedAccuracy = Math.min(1, accuracyRatio / safePassRatio);
+    rowsData.forEach(rowKeys => {
+      if (rowKeys.length === 0) return;
 
-    const avgSpeedScore =
-      attempts.reduce((sum, item) => sum + item.speedScore, 0) / count;
+      const rowDiv = document.createElement('div');
+      rowDiv.className = 'kb-row';
 
-    const nonPaused = attempts.filter((a) => !a.isPauseFiltered);
-    const avgActiveMs = nonPaused.length > 0
-      ? nonPaused.reduce((sum, item) => sum + item.activeMs, 0) / nonPaused.length
-      : attempts.reduce((sum, item) => sum + item.activeMs, 0) / count;
+      rowKeys.forEach(key => {
+        const btn = document.createElement('button');
+        btn.className = 'kb-btn';
 
-    const sampleConfidence = Math.min(1, count / 6);
-    const rawScore = (normalizedAccuracy * 0.68 + avgSpeedScore * 0.32) * sampleConfidence;
-    const percent = Math.max(0, Math.min(100, Math.round(rawScore * 100)));
+        if (key === 'shift') {
+          btn.textContent = '⇧';
+          shiftButtonRef = btn;
+          syncShiftVisual(btn);
+          btn.onclick = () => {
+            manualShiftOverride = !isUpperCaseActive();
+            refreshShiftState();
+          };
+        } else if (key === 'backspace') {
+          btn.textContent = '⌫';
 
-    let status = 'low';
-    let label = `Готовность: ${percent}%`;
-    let hint = 'Больше практики и точности';
+          let backspaceInterval = null;
+          let backspaceTimeout = null;
 
-    if (count < 6) {
-      status = 'collecting';
-      hint = `Ещё ${6 - count} отв. для точной оценки`;
-    } else if (percent >= 80 && accuracyRatio >= safePassRatio * 0.9) {
-      status = 'ready';
-      hint = 'Можно пробовать тест';
-    } else if (percent >= 50) {
-      status = 'almost';
-      hint = accuracyRatio < safePassRatio
-        ? 'Подтяните точность ответов'
-        : 'Ускоряйте темп ответов';
-    }
+          const runBackspace = () => {
+            onBackspace();
+            manualShiftOverride = null;
+            refreshShiftState();
+          };
 
-    return {
-      percent,
-      sampleSize: count,
-      minSampleSize: 6,
-      accuracyRatio,
-      avgActiveSeconds: Number((avgActiveMs / 1000).toFixed(1)),
-      status,
-      label,
-      hint
-    };
+          const startDeleting = (e) => {
+            e.preventDefault();
+            runBackspace();
+
+            backspaceTimeout = setTimeout(() => {
+              backspaceInterval = setInterval(() => {
+                runBackspace();
+              }, 100);
+            }, 500);
+          };
+
+          const stopDeleting = () => {
+            clearTimeout(backspaceTimeout);
+            clearInterval(backspaceInterval);
+          };
+
+          btn.addEventListener('mousedown', startDeleting);
+          btn.addEventListener('mouseup', stopDeleting);
+          btn.addEventListener('mouseleave', stopDeleting);
+
+          btn.addEventListener('touchstart', startDeleting);
+          btn.addEventListener('touchend', stopDeleting);
+          btn.addEventListener('touchcancel', stopDeleting);
+        } else if (key === 'space') {
+          btn.textContent = 'пробел';
+          btn.style.flex = '2';
+          btn.onclick = () => {
+            onSpace();
+            manualShiftOverride = null;
+            refreshShiftState();
+          };
+        } else if (key === 'ok') {
+          btn.textContent = '✓';
+          btn.style.flex = '1';
+          btn.style.fontWeight = 'bold';
+          btn.onclick = () => onOk();
+        } else if (key === "'" || key === '?') {
+          btn.textContent = key;
+          btn.style.flex = '1';
+          btn.addEventListener('click', () => {
+            onInput(key);
+            manualShiftOverride = null;
+            refreshShiftState();
+          });
+        } else {
+          const char = key;
+          btn.classList.add('kb-letter-btn');
+          btn.setAttribute('data-key', char);
+          btn.textContent = isUpperCaseActive() ? char.toUpperCase() : char;
+          btn.addEventListener('click', () => {
+            const charToAdd = isUpperCaseActive() ? char.toUpperCase() : char;
+            onInput(charToAdd);
+            manualShiftOverride = null;
+            refreshShiftState();
+          });
+        }
+        rowDiv.appendChild(btn);
+      });
+      kbContainer.appendChild(rowDiv);
+    });
   }
 
-  function getAttempts() {
-    return attempts.map((item) => ({ ...item }));
-  }
-
-  function loadAttempts(nextAttempts = []) {
-    attempts = Array.isArray(nextAttempts)
-      ? nextAttempts.map(normalizeAttemptItem).filter(Boolean).slice(-safeWindow)
-      : [];
-  }
-
-  function reset() {
-    attempts = [];
-    questionStartMs = null;
-    awayStartedMs = null;
-    accumulatedAwayMs = 0;
-  }
+  renderRows();
 
   return {
-    setPauseThresholdMs,
-    beginQuestion,
-    handleAwayStart,
-    handleAwayEnd,
-    recordAttempt,
-    getReadiness,
-    getAttempts,
-    loadAttempts,
-    reset
+    refreshShiftState
   };
 }
-=== FILE: ./src/style.css ===
+=== FILE: src/style.css ===
 :root {
   --text: #6b6375;
   --text-h: #08060d;
@@ -2165,6 +2082,38 @@ code {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
+}
+
+/* Кнопка выхода из режима тестирования */
+.exit-test-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 8px;
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+}
+
+.exit-test-btn:hover {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(248, 113, 113, 0.85);
+}
+
+.exit-test-btn:active {
+  transform: scale(0.98);
+}
+
+.exit-test-btn--compact {
+  padding: clamp(5px, 0.9dvh, 7px) 8px;
+  font-size: 12px;
+  line-height: 1.1;
 }
 
 /* Индикатор готовности к тесту */
@@ -2360,793 +2309,1074 @@ code {
     border-right-color: var(--border);
   }
 }
-=== FILE: ./index.html ===
-<!DOCTYPE html>
-<html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Pareto English — Тренажер английского языка</title>
-    <meta name="description" content="Бесплатный онлайн-тренажёр английского языка по принципу Парето: доводите базовые грамматические конструкции и перевод до автоматизма." />
+=== FILE: src/styles/evolution.css ===
+/* src/styles/evolution.css */
 
-    <!-- Управление индексацией (синхронизируется по хосту в src/utils/indexingControl.js и при сборке) -->
-    <meta id="pareto-robots-meta" name="robots" content="noindex, nofollow, noarchive, nosnippet" />
-    <link id="pareto-canonical-link" rel="canonical" href="https://eng80.com/" />
+:root {
+  --app-vh: 1dvh;
+  --full-app-height: calc(var(--app-vh, 1dvh) * 100);
+}
 
-    <!-- OpenGraph метатеги для корректных превью -->
-    <meta property="og:type" content="website" />
-    <meta property="og:locale" content="ru_RU" />
-    <meta property="og:site_name" content="Pareto English" />
-    <meta property="og:title" content="Pareto English — Тренажер английского языка" />
-    <meta property="og:description" content="Бесплатный онлайн-тренажёр английского языка по принципу Парето: доводите базовые грамматические конструкции и перевод до автоматизма." />
-    <meta property="og:url" content="https://eng80.com/" />
-    <meta property="og:image" content="https://eng80.com/icon-512.png" />
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: var(--full-app-height);
+  max-height: var(--full-app-height);
+  overflow: hidden;
+  overscroll-behavior: none;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  transition: background-color 0.4s ease, color 0.4s ease;
 
-    <!-- Подключение PWA манифеста -->
-    <link rel="manifest" href="/manifest.json" />
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
 
-    <!-- Настройка цвета темы для браузера -->
-    <meta name="theme-color" content="#0284c7" />
+#app {
+  width: 100%;
+  max-width: 480px;
+  height: var(--full-app-height);
+  max-height: var(--full-app-height);
+  overflow: hidden;
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  padding-left: 16px;
+  padding-right: 16px;
+  box-sizing: border-box;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: clamp(8px, 1.5dvh, 18px);
 
-    <!-- Настройки для iOS (Apple) -->
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Pareto English" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
-  </head>
-  <body data-level="0">
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
-</html>
-=== FILE: ./src/utils/sessionReset.js ===
-// src/utils/sessionReset.js
-import { saveLocalCounters } from './statsTracker.js';
-import { resetTaskPools } from '../data/tasks.js';
-import { clearSavedCategories } from './categoryPreferences.js';
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Резиновые размеры элементов с увеличенным потолком для высоких экранов */
+:root {
+  --key-height: clamp(40px, 7.6dvh, 72px);
+  --key-font-size: clamp(18px, 2.8dvh, 25px);
+  --key-gap: clamp(5px, 1.1dvh, 12px);
+  --ui-gap: clamp(6px, 1.4dvh, 16px);
+  --task-font-size: clamp(24px, 4dvh, 34px);
+  --counter-font-size: clamp(22px, 3.6dvh, 30px);
+  --input-height: clamp(44px, 7dvh, 62px);
+  --input-font-size: clamp(20px, 3.2dvh, 26px);
+  --option-padding: clamp(10px, 1.8dvh, 18px);
+  --option-font-size: clamp(17px, 2.6dvh, 22px);
+}
+
+/* Уровень 10: Индиго-классика — стартовый уровень стиля */
+body[data-level="10"] {
+  background-color: #eef2ff; color: #1e1b4b; font-family: system-ui, sans-serif;
+  --border-radius: 7px; --box-shadow: 0 5px 12px rgba(79, 70, 229, 0.14); --btn-bg: #ffffff; --btn-border: #a5b4fc; --btn-color: #1e1b4b;
+  --accent: #4f46e5; --accent-bg: rgba(79, 70, 229, 0.14);
+}
+
+/* Уровень 11: Сумерки — переход к тёмным кнопкам и окну ввода с высоким контрастом текста */
+body[data-level="11"] {
+  background-color: #cbd5e1; color: #0f172a; font-family: system-ui, sans-serif;
+  --border-radius: 8px; --box-shadow: 0 6px 14px rgba(15, 23, 42, 0.18); --btn-bg: #1e293b; --btn-border: #64748b; --btn-color: #f8fafc;
+  --accent: #0284c7; --accent-bg: rgba(2, 132, 199, 0.16);
+}
+
+/* Уровень 12: Тёмная тема — старт ночного режима и голубой неон */
+body[data-level="12"] {
+  background-color: #1e293b; color: #f8fafc; font-family: system-ui, sans-serif;
+  --border-radius: 8px; --box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35); --btn-bg: #0f172a; --btn-border: #475569; --btn-color: #f8fafc;
+  --accent: #38bdf8; --accent-bg: rgba(56, 189, 248, 0.16);
+}
+
+/* Уровень 13: Глубокий сланец — усиление контраста и лёгкое свечение */
+body[data-level="13"] {
+  background-color: #172033; color: #f8fafc; font-family: system-ui, sans-serif;
+  --border-radius: 8px; --box-shadow: 0 0 12px rgba(56, 189, 248, 0.16); --btn-bg: #0d1424; --btn-border: #38bdf8; --btn-color: #f8fafc;
+  --accent: #38bdf8; --accent-bg: rgba(56, 189, 248, 0.18);
+}
+
+/* Уровень 14: Бирюзовая ночь — свежий неоново-мятный акцент в темноте */
+body[data-level="14"] {
+  background-color: #111c24; color: #f0fdfa; font-family: system-ui, sans-serif;
+  --border-radius: 9px; --box-shadow: 0 0 14px rgba(45, 212, 191, 0.18); --btn-bg: #091117; --btn-border: #2dd4bf; --btn-color: #f0fdfa;
+  --accent: #2dd4bf; --accent-bg: rgba(45, 212, 191, 0.18);
+}
+
+/* Уровень 15: Полночный графит — насыщенный тёмный фон и яркий голубой */
+body[data-level="15"] {
+  background-color: #0f172a; color: #ffffff; font-family: system-ui, sans-serif;
+  --border-radius: 9px; --box-shadow: 0 0 16px rgba(56, 189, 248, 0.22); --btn-bg: #1e293b; --btn-border: #60a5fa; --btn-color: #ffffff;
+  --accent: #60a5fa; --accent-bg: rgba(96, 165, 250, 0.2);
+}
+
+/* Уровень 16: Неоновый индиго — глубина и выразительный ореол */
+body[data-level="16"] {
+  background-color: #0c1326; color: #ffffff; font-family: system-ui, sans-serif;
+  --border-radius: 9px; --box-shadow: 0 0 18px rgba(129, 140, 148, 0.24); --btn-bg: #151f38; --btn-border: #818cf8; --btn-color: #ffffff;
+  --accent: #818cf8; --accent-bg: rgba(129, 140, 148, 0.22);
+}
+
+/* Уровень 17: Фиолетовый импульс — переход к сиренево-фиолетовому неону */
+body[data-level="17"] {
+  background-color: #120d24; color: #ffffff; font-family: system-ui, sans-serif;
+  --border-radius: 10px; --box-shadow: 0 0 18px rgba(192, 132, 252, 0.24); --btn-bg: #1b1436; --btn-border: #c084fc; --btn-color: #ffffff;
+  --accent: #c084fc; --accent-bg: rgba(192, 132, 252, 0.22);
+}
+
+/* Уровень 18: Кибер-пурпур — яркий акцент и плотный ночной контраст */
+body[data-level="18"] {
+  background-color: #0b0818; color: #ffffff; font-family: system-ui, sans-serif;
+  --border-radius: 10px; --box-shadow: 0 0 20px rgba(217, 70, 239, 0.25); --btn-bg: #15102b; --btn-border: #e879f9; --btn-color: #ffffff;
+  --accent: #e879f9; --accent-bg: rgba(232, 121, 249, 0.24);
+}
+
+/* Уровень 19: Максимум — глубокий тёмный стиль с умеренным неоновым свечением */
+body[data-level="19"] {
+  background-color: #050811; color: #ffffff; font-family: system-ui, sans-serif;
+  --border-radius: 10px; --box-shadow: 0 0 22px rgba(192, 132, 252, 0.32); --btn-bg: #0f172a; --btn-border: #c084fc; --btn-color: #ffffff;
+  --accent: #c084fc; --accent-bg: rgba(192, 132, 252, 0.28);
+}
+
+/* Равномерное распределение трех главных зон по вертикали */
+.app-header {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+}
+
+.app-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.app-footer {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+/* Прогресс-бар готовности к тесту под текстом с гарантией читаемости */
+.readiness-box {
+  --rd-progress: 0%;
+  --rd-fill: rgba(56, 189, 248, 0.34);
+  --rd-track: rgba(148, 163, 184, 0.16);
+  --rd-border: rgba(56, 189, 248, 0.55);
+  --rd-text: currentColor;
+  --rd-hint: currentColor;
+  --rd-halo: rgba(255, 255, 255, 0.85);
+
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  min-height: clamp(28px, 4.2dvh, 36px);
+  display: flex;
+  align-items: center;
+  border-radius: var(--border-radius, 6px);
+  background: var(--rd-track);
+  border: 1.5px solid var(--rd-border);
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.readiness-box.readiness-ready {
+  --rd-fill: rgba(34, 197, 94, 0.34);
+  --rd-border: rgba(22, 163, 74, 0.65);
+  --rd-hint: #15803d;
+}
+
+.readiness-box.readiness-almost {
+  --rd-fill: rgba(234, 179, 8, 0.36);
+  --rd-border: rgba(202, 138, 4, 0.68);
+  --rd-hint: #a16207;
+}
+
+.readiness-box.readiness-low {
+  --rd-fill: rgba(239, 68, 68, 0.34);
+  --rd-border: rgba(220, 38, 38, 0.65);
+  --rd-hint: #b91c1c;
+}
+
+.readiness-box.readiness-collecting {
+  --rd-fill: rgba(56, 189, 248, 0.34);
+  --rd-border: rgba(2, 132, 199, 0.6);
+  --rd-hint: #0369a1;
+}
+
+/* На тёмных темах эволюции (уровни 11+) усиливаем контраст подсказки и ореол текста */
+body[data-level="11"] .readiness-box,
+body[data-level="12"] .readiness-box,
+body[data-level="13"] .readiness-box,
+body[data-level="14"] .readiness-box,
+body[data-level="15"] .readiness-box,
+body[data-level="16"] .readiness-box,
+body[data-level="17"] .readiness-box,
+body[data-level="18"] .readiness-box,
+body[data-level="19"] .readiness-box {
+  --rd-track: rgba(15, 23, 42, 0.45);
+  --rd-halo: rgba(2, 6, 23, 0.92);
+}
+
+body[data-level="11"] .readiness-box.readiness-ready,
+body[data-level="12"] .readiness-box.readiness-ready,
+body[data-level="13"] .readiness-box.readiness-ready,
+body[data-level="14"] .readiness-box.readiness-ready,
+body[data-level="15"] .readiness-box.readiness-ready,
+body[data-level="16"] .readiness-box.readiness-ready,
+body[data-level="17"] .readiness-box.readiness-ready,
+body[data-level="18"] .readiness-box.readiness-ready,
+body[data-level="19"] .readiness-box.readiness-ready {
+  --rd-fill: rgba(34, 197, 94, 0.36);
+  --rd-hint: #86efac;
+}
+
+body[data-level="11"] .readiness-box.readiness-almost,
+body[data-level="12"] .readiness-box.readiness-almost,
+body[data-level="13"] .readiness-box.readiness-almost,
+body[data-level="14"] .readiness-box.readiness-almost,
+body[data-level="15"] .readiness-box.readiness-almost,
+body[data-level="16"] .readiness-box.readiness-almost,
+body[data-level="17"] .readiness-box.readiness-almost,
+body[data-level="18"] .readiness-box.readiness-almost,
+body[data-level="19"] .readiness-box.readiness-almost {
+  --rd-fill: rgba(234, 179, 8, 0.36);
+  --rd-hint: #fde047;
+}
+
+body[data-level="11"] .readiness-box.readiness-low,
+body[data-level="12"] .readiness-box.readiness-low,
+body[data-level="13"] .readiness-box.readiness-low,
+body[data-level="14"] .readiness-box.readiness-low,
+body[data-level="15"] .readiness-box.readiness-low,
+body[data-level="16"] .readiness-box.readiness-low,
+body[data-level="17"] .readiness-box.readiness-low,
+body[data-level="18"] .readiness-box.readiness-low,
+body[data-level="19"] .readiness-box.readiness-low {
+  --rd-fill: rgba(239, 68, 68, 0.36);
+  --rd-hint: #fca5a5;
+}
+
+body[data-level="11"] .readiness-box.readiness-collecting,
+body[data-level="12"] .readiness-box.readiness-collecting,
+body[data-level="13"] .readiness-box.readiness-collecting,
+body[data-level="14"] .readiness-box.readiness-collecting,
+body[data-level="15"] .readiness-box.readiness-collecting,
+body[data-level="16"] .readiness-box.readiness-collecting,
+body[data-level="17"] .readiness-box.readiness-collecting,
+body[data-level="18"] .readiness-box.readiness-collecting,
+body[data-level="19"] .readiness-box.readiness-collecting {
+  --rd-fill: rgba(56, 189, 248, 0.36);
+  --rd-hint: #7dd3fc;
+}
+
+/* Точечный фикс только для 11-го уровня: убираем размытый тёмный ореол */
+body[data-level="11"] .readiness-label,
+body[data-level="11"] .readiness-hint {
+  text-shadow: none;
+}
+
+.readiness-progress-bar {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.readiness-progress-fill {
+  width: var(--rd-progress, 0%);
+  height: 100%;
+  background: var(--rd-fill);
+  transition: width 0.28s ease-out, background-color 0.3s ease;
+}
+
+.readiness-content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 5px 9px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(11.5px, 1.85dvh, 13px);
+  line-height: 1.2;
+  box-sizing: border-box;
+}
+
+.readiness-label {
+  color: var(--rd-text);
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-shadow: 0 0 6px var(--rd-halo), 0 1px 2px var(--rd-halo);
+}
+
+.readiness-hint {
+  color: var(--rd-hint);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  text-align: right;
+  text-shadow: 0 0 6px var(--rd-halo), 0 1px 2px var(--rd-halo);
+}
+
+/* Поле ввода ответа с точным и плавным позиционированием курсора */
+#answer-display {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: var(--border-radius, 0px);
+  box-shadow: var(--box-shadow, none);
+  border: 2px solid var(--btn-border, currentColor);
+  background: var(--btn-bg, inherit);
+  color: var(--btn-color, inherit);
+  transition: border-color 0.25s ease, background-color 0.25s ease, box-shadow 0.25s ease;
+
+  font-size: var(--input-font-size);
+  text-align: left;
+  height: var(--input-height);
+  min-height: var(--input-height);
+  padding: 4px 12px;
+  outline: none;
+  caret-color: var(--accent, currentColor);
+
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Все обычные кнопки интерфейса */
+button {
+  border-radius: var(--border-radius, 0px);
+  box-shadow: var(--box-shadow, none);
+  border: 2px solid var(--btn-border, currentColor);
+  background: var(--btn-bg, inherit);
+  color: var(--btn-color, inherit);
+  transition: all 0.3s ease;
+
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Кнопки верхней панели и фильтров */
+#words-btn,
+#rules-btn {
+  padding: clamp(7px, 1.3dvh, 12px) 11px !important;
+  font-size: clamp(13px, 2dvh, 15px) !important;
+}
+
+#prev-task-btn {
+  padding: clamp(7px, 1.3dvh, 12px) 9px !important;
+  font-size: clamp(14px, 2.1dvh, 16px) !important;
+}
+
+#start-test-btn {
+  background: var(--accent) !important;
+  color: #fff !important;
+  border: 2px solid var(--accent) !important;
+  padding: clamp(9px, 1.6dvh, 15px) !important;
+  font-size: clamp(14px, 2.2dvh, 17px) !important;
+}
+
+.cat-filter-btn {
+  padding: clamp(8px, 1.5dvh, 14px) 6px !important;
+  font-size: clamp(13px, 2.1dvh, 16px) !important;
+}
+
+/* Варианты ответов (англ -> рус) */
+.option-btn {
+  padding: var(--option-padding) !important;
+  font-size: var(--option-font-size) !important;
+}
+
+/* Стили клавиатуры и кнопок */
+#keyboard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--key-gap);
+}
+
+.kb-row {
+  display: flex;
+  justify-content: center;
+  gap: var(--key-gap);
+  margin-bottom: 0;
+}
+
+.kb-btn {
+  flex: 1;
+  height: var(--key-height);
+  font-size: var(--key-font-size);
+  font-weight: bold;
+  background: var(--btn-bg, #fff);
+  color: var(--btn-color, inherit);
+  border: 2px solid var(--btn-border, #000);
+  border-radius: var(--border-radius, 4px);
+  box-shadow: var(--box-shadow, none);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.kb-btn:active {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Анимация встряски при ошибке */
+@keyframes shakeAnimation {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+.shake-effect {
+  animation: shakeAnimation 0.4s ease;
+  border-color: #ef4444 !important;
+}
+
+/* Зеленая подсветка при правильном ответе */
+.success-flash {
+  border-color: #22c55e !important;
+  background-color: rgba(34, 197, 94, 0.1) !important;
+  transition: all 0.2s ease;
+}
+=== FILE: src/utils/caretHandle.js ===
+// src/utils/caretHandle.js
+import { resolveCaretIndexFromPoint, ensureCaretVisibleInInput } from './platformCompat.js';
+
+const BLINK_INTERVAL_MS = 530;
 
 /**
- * Формирует чистое начальное состояние уровней, счётчиков и сессии
- * при выходе из аккаунта (переходе в гостевой режим).
+ * Вычисляет горизонтальную координату каретки внутри viewport по индексу символа.
  */
-export function buildGuestResetState({ defaultTestSeconds = 120, resetGuestStorage = true } = {}) {
-  if (resetGuestStorage) {
-    saveLocalCounters(null, { correct: 0, incorrect: 0 });
-    clearSavedCategories(null);
-  }
+export function resolveCaretViewportX(inputEl, caretIndex) {
+  if (!inputEl || typeof document === 'undefined') return 0;
 
-  resetTaskPools();
+  const text = String(inputEl.value ?? '');
+  const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, text.length));
+  const rect = inputEl.getBoundingClientRect();
+  const style = window.getComputedStyle(inputEl);
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  const paddingRight = parseFloat(style.paddingRight) || 0;
+  const scrollLeft = inputEl.scrollLeft || 0;
 
-  return {
-    currentUser: null,
-    isAdminUser: false,
-    currentLevel: 1,
-    sessionCorrectAnswers: 0,
-    sessionIncorrectAnswers: 0,
-    totalCorrectAnswers: 0,
-    totalIncorrectAnswers: 0,
-    sessionIndex: 0,
-    consecutiveErrors: 0,
-    currentInput: '',
-    lastFeedback: '',
-    lastFeedbackColor: '',
-    secondsElapsed: 0,
-    lastSyncedSeconds: 0,
-    isTestMode: false,
-    testQuestionsAnswered: 0,
-    testCorrectCount: 0,
-    testSecondsLeft: Math.max(10, Number(defaultTestSeconds) || 120),
-    activeCategories: ['statement']
-  };
-}
-=== FILE: ./src/utils/readinessStorage.js ===
-// src/utils/readinessStorage.js
-import { getScopeKey } from './statsTracker.js';
+  const measurer = document.createElement('span');
+  measurer.style.position = 'fixed';
+  measurer.style.visibility = 'hidden';
+  measurer.style.pointerEvents = 'none';
+  measurer.style.whiteSpace = 'pre';
+  measurer.style.font = style.font;
+  measurer.style.fontFamily = style.fontFamily;
+  measurer.style.fontSize = style.fontSize;
+  measurer.style.fontWeight = style.fontWeight;
+  measurer.style.letterSpacing = style.letterSpacing;
+  measurer.style.top = '-9999px';
+  measurer.style.left = '-9999px';
 
-const READINESS_STORAGE_PREFIX = 'rkai_test_readiness_';
-const MAX_STORED_ATTEMPTS = 50;
+  document.body.appendChild(measurer);
+  let caretOffset = 0;
+  let totalTextWidth = 0;
 
-function normalizeLevelKey(level = 1) {
-  return String(Math.max(1, Number(level) || 1));
-}
-
-function getReadinessStorageKey(user = null) {
-  return `${READINESS_STORAGE_PREFIX}${getScopeKey(user)}`;
-}
-
-function sanitizeAttempt(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-
-  const activeMs = Number(raw.activeMs);
-  const speedScore = Number(raw.speedScore);
-  const timestamp = Number(raw.timestamp);
-
-  if (!Number.isFinite(activeMs) || activeMs < 0) return null;
-  if (!Number.isFinite(speedScore)) return null;
-
-  return {
-    isCorrect: Boolean(raw.isCorrect),
-    activeMs: Math.round(activeMs),
-    speedScore: Math.max(0, Math.min(1, speedScore)),
-    isPauseFiltered: Boolean(raw.isPauseFiltered),
-    timestamp: Number.isFinite(timestamp) && timestamp > 0 ? timestamp : Date.now()
-  };
-}
-
-function readAllLevelsMap(user = null) {
   try {
-    const raw = localStorage.getItem(getReadinessStorageKey(user));
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch (err) {
-    console.warn('Ошибка чтения данных готовности к тесту из localStorage:', err);
-    return {};
-  }
-}
+    measurer.textContent = text.slice(0, safeCaret);
+    caretOffset = measurer.getBoundingClientRect().width;
 
-function writeAllLevelsMap(user = null, mapObj = {}) {
-  try {
-    localStorage.setItem(getReadinessStorageKey(user), JSON.stringify(mapObj));
-  } catch (err) {
-    console.warn('Ошибка сохранения данных готовности к тесту в localStorage:', err);
-  }
-}
-
-/**
- * Загружает сохранённые попытки индикатора готовности для конкретного scope и уровня.
- */
-export function loadReadinessAttempts(user = null, level = 1) {
-  const mapObj = readAllLevelsMap(user);
-  const levelKey = normalizeLevelKey(level);
-  const rawList = mapObj[levelKey];
-  if (!Array.isArray(rawList)) return [];
-
-  return rawList
-    .map(sanitizeAttempt)
-    .filter(Boolean)
-    .slice(-MAX_STORED_ATTEMPTS);
-}
-
-/**
- * Сохраняет попытки индикатора готовности для конкретного scope и уровня.
- */
-export function saveReadinessAttempts(user = null, level = 1, attempts = []) {
-  const mapObj = readAllLevelsMap(user);
-  const levelKey = normalizeLevelKey(level);
-  const list = Array.isArray(attempts) ? attempts : [];
-
-  const sanitized = list
-    .map(sanitizeAttempt)
-    .filter(Boolean)
-    .slice(-MAX_STORED_ATTEMPTS);
-
-  if (sanitized.length === 0) {
-    delete mapObj[levelKey];
-  } else {
-    mapObj[levelKey] = sanitized;
-  }
-
-  writeAllLevelsMap(user, mapObj);
-  return sanitized;
-}
-
-/**
- * Очищает попытки индикатора готовности для конкретного уровня внутри scope.
- */
-export function clearReadinessAttemptsForLevel(user = null, level = 1) {
-  const mapObj = readAllLevelsMap(user);
-  const levelKey = normalizeLevelKey(level);
-  if (Object.prototype.hasOwnProperty.call(mapObj, levelKey)) {
-    delete mapObj[levelKey];
-    writeAllLevelsMap(user, mapObj);
-  }
-}
-
-/**
- * Полностью очищает сохранённые данные индикатора готовности для scope (например, гостя при выходе).
- */
-export function clearReadinessStorage(user = null) {
-  try {
-    localStorage.removeItem(getReadinessStorageKey(user));
-  } catch (err) {
-    console.warn('Ошибка очистки хранилища готовности к тесту:', err);
-  }
-}
-=== FILE: ./src/components/modals.js ===
-// src/components/modals.js
-import { getDictionaryForLevel, ensureLevelLoaded } from '../levels/registry.js';
-import { helpGuideHtml, showProjectPresentation } from './onboarding.js';
-import { openSimpleHint } from './simpleHint.js';
-import { speakEnglishWord, stopErrorSpeech } from '../utils/speechFeedback.js';
-import { escapeHtml, escapeAttr } from '../utils/security.js';
-import {
-  registerOverlayOpen,
-  closeOverlayByUi,
-  isOverlayOpen
-} from '../utils/overlayStack.js';
-
-const MAIN_MODAL_OVERLAY_KEY = 'main-modal';
-let activeLessonLevel = 1;
-
-function renderDictionaryWordRow(wordItem) {
-  const safeEnAttr = escapeAttr(wordItem?.en || '');
-  const safeEnHtml = escapeHtml(wordItem?.en || '');
-  const safeRuHtml = escapeHtml(wordItem?.ru || '');
-  const safeNoteHtml = wordItem?.note
-    ? `<span style="font-size: 12px; font-weight: 500; color: #93c5fd; background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(96, 165, 250, 0.35); padding: 2px 8px; border-radius: 999px; white-space: nowrap;">${escapeHtml(wordItem.note)}</span>`
-    : '';
-
-  return `
-    <div
-      class="dict-word-row"
-      data-en="${safeEnAttr}"
-      role="button"
-      tabindex="0"
-      style="
-        background: #1e293b;
-        padding: 13px 16px;
-        border-radius: 8px;
-        border: 1px solid #334155;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 10px 12px;
-        cursor: pointer;
-        transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.1s ease;
-      "
-    >
-      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0;">
-        <span style="font-size: 16px; opacity: 0.85;">🔊</span>
-        <span style="color: #60a5fa; font-size: 20px; font-weight: 800;">${safeEnHtml}</span>
-        ${safeNoteHtml}
-      </div>
-      <span style="color: #94a3b8; font-size: 17px; font-weight: 600; text-align: right; margin-left: auto;">${safeRuHtml}</span>
-    </div>
-  `;
-}
-
-function renderDictionarySectionDivider(labelText = 'Ранее изученные слова') {
-  return `
-    <div style="margin: 8px 0 4px;">
-      <div style="border-top: 3px solid #64748b; margin-bottom: 8px;"></div>
-      <div style="font-size: 12px; font-weight: 700; color: #94a3b8; letter-spacing: 0.04em; text-transform: uppercase;">
-        ${escapeHtml(labelText)}
-      </div>
-    </div>
-  `;
-}
-
-function hideMainModalDom() {
-  stopErrorSpeech();
-  const modal = document.getElementById('modal');
-  if (modal) {
-    modal.style.display = 'none';
-  }
-}
-
-export function setupModals({ currentLevel = 1 } = {}) {
-  activeLessonLevel = Math.max(1, Number(currentLevel) || 1);
-
-  if (!document.getElementById('modal')) {
-    const modalDiv = document.createElement('div');
-    modalDiv.id = 'modal';
-    modalDiv.style.cssText = [
-      'display: none;',
-      'position: fixed;',
-      'inset: 0;',
-      'width: 100%;',
-      'height: 100dvh;',
-      'background: #0f172a;',
-      'color: #f1f5f9;',
-      'padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px calc(env(safe-area-inset-bottom, 0px) + 16px);',
-      'box-sizing: border-box;',
-      'overflow-y: auto;',
-      '-webkit-overflow-scrolling: touch;',
-      'text-align: left;',
-      'z-index: 1000;',
-      'font-family: system-ui, -apple-system, sans-serif;'
-    ].join(' ');
-
-    modalDiv.innerHTML = `
-      <div style="max-width: 680px; margin: 0 auto;">
-        <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #1e293b; gap: 12px;">
-          <h2 id="modal-title" style="margin: 0; font-size: 22px; font-weight: 800; color: #f8fafc;">Словарь</h2>
-          <button
-            id="close-modal"
-            aria-label="Закрыть"
-            style="
-              width: 34px;
-              height: 34px;
-              border-radius: 999px;
-              border: 1px solid #475569;
-              background: rgba(15, 23, 42, 0.88);
-              color: #f8fafc;
-              font-size: 16px;
-              font-weight: 700;
-              line-height: 1;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              cursor: pointer;
-              flex-shrink: 0;
-              box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
-            "
-          >✕</button>
-        </div>
-        <div id="modal-content" style="display: flex; flex-direction: column; gap: 10px; line-height: 1.4;"></div>
-      </div>
-    `;
-    document.body.appendChild(modalDiv);
-  }
-
-  const modal = document.getElementById('modal');
-  const modalTitle = document.getElementById('modal-title');
-  const modalContent = document.getElementById('modal-content');
-
-  function openModal(titleText, contentHtml) {
-    const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
-    modalTitle.textContent = String(titleText ?? '');
-    modalContent.innerHTML = contentHtml;
-    modal.style.display = 'block';
-    modal.scrollTop = 0;
-
-    if (!wasAlreadyOpen) {
-      registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+    if (style.textAlign === 'center' || style.textAlign === 'right') {
+      measurer.textContent = text;
+      totalTextWidth = measurer.getBoundingClientRect().width;
+    }
+  } finally {
+    if (measurer.parentNode) {
+      measurer.parentNode.removeChild(measurer);
     }
   }
 
-  const wordsBtn = document.getElementById('words-btn');
-  if (wordsBtn) {
-    wordsBtn.onclick = async () => {
-      const targetLevel = activeLessonLevel;
-      openModal(
-        `Словарь · Ур. ${targetLevel}`,
-        `<div style="font-size: 14px; color: #94a3b8; padding: 8px 0;">Загрузка словаря...</div>`
-      );
+  const innerWidth = Math.max(0, rect.width - paddingLeft - paddingRight);
+  let contentStartX = rect.left + paddingLeft - scrollLeft;
 
-      await ensureLevelLoaded(targetLevel, { preloadDictionaryHistory: true });
-
-      const { newWords, previousWords } = getDictionaryForLevel(targetLevel);
-
-      const previousSectionHtml = previousWords.length > 0
-        ? `${renderDictionarySectionDivider()}${previousWords.map(w => renderDictionaryWordRow(w)).join('')}`
-        : '';
-
-      const html = `
-        <div style="font-size: 13px; color: #94a3b8; margin-bottom: 2px;">
-          Нажмите на слово, чтобы прослушать произношение
-        </div>
-        ${newWords.map(w => renderDictionaryWordRow(w)).join('')}
-        ${previousSectionHtml}
-      `;
-
-      openModal(`Словарь · Ур. ${targetLevel}`, html);
-
-      const wordRows = modalContent.querySelectorAll('.dict-word-row');
-      wordRows.forEach((row) => {
-        const triggerSpeak = () => {
-          const wordToSpeak = row.getAttribute('data-en');
-
-          wordRows.forEach((r) => {
-            r.style.borderColor = '#334155';
-            r.style.backgroundColor = '#1e293b';
-          });
-
-          row.style.borderColor = '#60a5fa';
-          row.style.backgroundColor = '#263349';
-
-          speakEnglishWord(wordToSpeak, {
-            onEnd: () => {
-              row.style.borderColor = '#334155';
-              row.style.backgroundColor = '#1e293b';
-            }
-          });
-        };
-
-        row.addEventListener('click', triggerSpeak);
-        row.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            triggerSpeak();
-          }
-        });
-      });
-    };
+  if (style.textAlign === 'center' && totalTextWidth < innerWidth) {
+    contentStartX = rect.left + paddingLeft + (innerWidth - totalTextWidth) / 2 - scrollLeft;
+  } else if (style.textAlign === 'right' && totalTextWidth < innerWidth) {
+    contentStartX = rect.left + rect.width - paddingRight - totalTextWidth - scrollLeft;
   }
 
-  const rulesBtn = document.getElementById('rules-btn');
-  if (rulesBtn) {
-    rulesBtn.textContent = "Помощь";
-    rulesBtn.onclick = () => {
-      openSimpleHint(activeLessonLevel);
-    };
-  }
-
-  const closeModal = document.getElementById('close-modal');
-  if (closeModal) {
-    closeModal.onclick = () => {
-      closeOverlayByUi(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
-    };
-  }
+  return contentStartX + caretOffset;
 }
 
-export function openHelpGuideModal() {
-  setupModals({ currentLevel: activeLessonLevel });
-  const modal = document.getElementById('modal');
-  const modalTitle = document.getElementById('modal-title');
-  const modalContent = document.getElementById('modal-content');
-  const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
-
-  modalTitle.textContent = "Помощь";
-  modalContent.innerHTML = helpGuideHtml;
-  modal.style.display = 'block';
-  modal.scrollTop = 0;
-
-  if (!wasAlreadyOpen) {
-    registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+/**
+ * Создаёт и привязывает мигающий курсор, отцентрированный по высоте строки ввода,
+ * и активируемый только после касания пальцем.
+ */
+export function attachCaretDragHandle(inputEl, options = {}) {
+  if (!inputEl || typeof document === 'undefined') {
+    return {
+      getCaretIndex: () => 0,
+      setCaretIndex: () => {},
+      activateByTouch: () => {},
+      deactivate: () => {},
+      update: () => {},
+      destroy: () => {}
+    };
   }
 
-  const reopenIntroBtn = document.getElementById('reopen-intro-btn');
-  if (reopenIntroBtn) {
-    reopenIntroBtn.onclick = () => {
-      modal.style.display = 'block';
-      if (!isOverlayOpen(MAIN_MODAL_OVERLAY_KEY)) {
-        registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+  const {
+    isEnabled = () => true,
+    onCaretChange = null
+  } = options;
+
+  let manualCaretIndex = null;
+  let isTouchActivated = false;
+  let isDragging = false;
+  let activePointerId = null;
+  let blinkTimerId = null;
+  let blinkVisible = true;
+
+  const overlayEl = document.createElement('div');
+  overlayEl.className = 'caret-handle-overlay';
+  overlayEl.setAttribute('aria-hidden', 'true');
+  overlayEl.style.position = 'fixed';
+  overlayEl.style.zIndex = '9999';
+  overlayEl.style.width = '0px';
+  overlayEl.style.height = '0px';
+  overlayEl.style.pointerEvents = 'none';
+  overlayEl.style.display = 'none';
+
+  const blinkBarEl = document.createElement('div');
+  blinkBarEl.className = 'caret-blink-bar';
+  blinkBarEl.style.position = 'absolute';
+  blinkBarEl.style.left = '-1px';
+  blinkBarEl.style.top = '50%';
+  blinkBarEl.style.transform = 'translateY(-50%)';
+  blinkBarEl.style.width = '2.5px';
+  blinkBarEl.style.height = '24px';
+  blinkBarEl.style.borderRadius = '2px';
+  blinkBarEl.style.background = 'var(--accent, #0284c7)';
+  blinkBarEl.style.opacity = '1';
+  blinkBarEl.style.pointerEvents = 'none';
+
+  const handleEl = document.createElement('div');
+  handleEl.className = 'caret-drag-handle';
+  handleEl.style.position = 'absolute';
+  handleEl.style.left = '-20px';
+  handleEl.style.top = '10px';
+  handleEl.style.width = '40px';
+  handleEl.style.height = '34px';
+  handleEl.style.pointerEvents = 'auto';
+  handleEl.style.touchAction = 'none';
+  handleEl.style.userSelect = 'none';
+  handleEl.style.webkitUserSelect = 'none';
+  handleEl.style.webkitTouchCallout = 'none';
+  handleEl.style.cursor = 'grab';
+  handleEl.style.background = 'transparent';
+
+  overlayEl.appendChild(blinkBarEl);
+  overlayEl.appendChild(handleEl);
+  document.body.appendChild(overlayEl);
+
+  const stopBlinkLoop = () => {
+    if (blinkTimerId !== null) {
+      clearInterval(blinkTimerId);
+      blinkTimerId = null;
+    }
+  };
+
+  const applyBlinkOpacity = () => {
+    if (!blinkBarEl) return;
+    if (isDragging) {
+      blinkBarEl.style.opacity = '1';
+      return;
+    }
+    blinkBarEl.style.opacity = blinkVisible ? '1' : '0';
+  };
+
+  const startBlinkLoop = (resetToVisible = true) => {
+    stopBlinkLoop();
+    if (resetToVisible) {
+      blinkVisible = true;
+    }
+    applyBlinkOpacity();
+
+    blinkTimerId = setInterval(() => {
+      if (!isTouchActivated || !isEnabled() || overlayEl.style.display === 'none') {
+        stopBlinkLoop();
+        return;
       }
-      showProjectPresentation();
-    };
-  }
-}
-=== FILE: ./src/utils/overlayStack.js ===
-// src/utils/overlayStack.js
+      if (isDragging) {
+        blinkVisible = true;
+        applyBlinkOpacity();
+        return;
+      }
+      blinkVisible = !blinkVisible;
+      applyBlinkOpacity();
+    }, BLINK_INTERVAL_MS);
+  };
 
-const overlayStack = [];
-let isPopstateListening = false;
-let isHandlingPopstate = false;
-let pendingHistoryBackCount = 0;
+  const getCurrentCaretIndex = () => {
+    const len = String(inputEl.value ?? '').length;
+    if (typeof manualCaretIndex === 'number') {
+      return Math.max(0, Math.min(manualCaretIndex, len));
+    }
+    const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : len;
+    const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+    return Math.max(0, Math.min(start === end ? start : end, len));
+  };
 
-function ensurePopstateListener() {
-  if (isPopstateListening || typeof window === 'undefined') return;
-  isPopstateListening = true;
+  const syncBlinkHeight = () => {
+    const style = window.getComputedStyle(inputEl);
+    const fontSize = parseFloat(style.fontSize) || 18;
+    const barHeight = Math.max(18, Math.min(34, Math.round(fontSize * 1.15)));
+    blinkBarEl.style.height = `${barHeight}px`;
+  };
 
-  window.addEventListener('popstate', () => {
-    if (pendingHistoryBackCount > 0) {
-      pendingHistoryBackCount--;
+  const hideOverlay = () => {
+    stopBlinkLoop();
+    overlayEl.style.display = 'none';
+  };
+
+  const updatePosition = (explicitCaret = null, shouldRestartBlink = false) => {
+    if (!isTouchActivated || !isEnabled() || !inputEl.isConnected || !overlayEl.isConnected) {
+      hideOverlay();
       return;
     }
 
-    const topOverlay = overlayStack[overlayStack.length - 1];
-    if (!topOverlay) return;
+    const inputRect = inputEl.getBoundingClientRect();
+    if (!inputRect.width || !inputRect.height) {
+      hideOverlay();
+      return;
+    }
 
-    isHandlingPopstate = true;
+    syncBlinkHeight();
+
+    const caretIdx = typeof explicitCaret === 'number'
+      ? Math.max(0, Math.min(explicitCaret, String(inputEl.value ?? '').length))
+      : getCurrentCaretIndex();
+
+    const viewportCaretX = resolveCaretViewportX(inputEl, caretIdx);
+    const minViewportX = inputRect.left + 4;
+    const maxViewportX = inputRect.right - 4;
+    const clampedViewportX = Math.max(minViewportX, Math.min(viewportCaretX, maxViewportX));
+    const verticalCenterY = inputRect.top + inputRect.height / 2;
+
+    overlayEl.style.display = 'block';
+    overlayEl.style.left = `${Math.round(clampedViewportX)}px`;
+    overlayEl.style.top = `${Math.round(verticalCenterY)}px`;
+
+    if (shouldRestartBlink || blinkTimerId === null) {
+      startBlinkLoop(true);
+    } else {
+      applyBlinkOpacity();
+    }
+  };
+
+  const setCaretIndex = (nextIndex, shouldRestartBlink = true) => {
+    const len = String(inputEl.value ?? '').length;
+    const clamped = Math.max(0, Math.min(Number(nextIndex) || 0, len));
+    manualCaretIndex = clamped;
+
     try {
-      overlayStack.pop();
-      if (typeof topOverlay.onClose === 'function') {
-        topOverlay.onClose();
-      }
-    } finally {
-      isHandlingPopstate = false;
+      inputEl.setSelectionRange(clamped, clamped);
+    } catch (_) {
+      try {
+        inputEl.selectionStart = clamped;
+        inputEl.selectionEnd = clamped;
+      } catch (__) {}
     }
-  });
-}
 
-/**
- * Регистрирует открытое окно поверх стека и добавляет запись в историю браузера.
- * @param {string} id - Уникальный идентификатор окна.
- * @param {Function} onClose - Функция визуального закрытия окна без повторного вызова history.back().
- */
-export function registerOverlayOpen(id, onClose) {
-  ensurePopstateListener();
-
-  const topEntry = overlayStack[overlayStack.length - 1];
-  if (topEntry && topEntry.id === id) {
-    topEntry.onClose = onClose;
-    return;
-  }
-
-  const existingIndex = overlayStack.findIndex(item => item.id === id);
-  if (existingIndex !== -1) {
-    overlayStack.splice(existingIndex, 1);
-  }
-
-  overlayStack.push({ id, onClose });
-
-  if (typeof history !== 'undefined' && typeof history.pushState === 'function') {
-    history.pushState(
-      { overlayId: id, stackDepth: overlayStack.length, ts: Date.now() },
-      ''
-    );
-  }
-}
-
-/**
- * Закрывает окно по id (по умолчанию — верхнее).
- * Если закрытие вызвано не событием popstate, делает шаг назад в истории браузера.
- * @param {string} [id] - Идентификатор закрываемого окна. Если не передан, берётся верхнее.
- * @param {Function} [fallbackVisualClose] - Запасной колбэк, если окна нет в стеке.
- */
-export function closeOverlayByUi(id, fallbackVisualClose) {
-  if (isHandlingPopstate) return;
-
-  let targetIndex = -1;
-  if (id) {
-    for (let i = overlayStack.length - 1; i >= 0; i--) {
-      if (overlayStack[i].id === id) {
-        targetIndex = i;
-        break;
-      }
+    ensureCaretVisibleInInput(inputEl, clamped);
+    if (isTouchActivated) {
+      updatePosition(clamped, shouldRestartBlink);
     }
-  } else if (overlayStack.length > 0) {
-    targetIndex = overlayStack.length - 1;
+    if (typeof onCaretChange === 'function') {
+      onCaretChange(clamped);
+    }
+  };
+
+  const activateByTouch = (explicitCaret = null) => {
+    if (!isEnabled()) return;
+    isTouchActivated = true;
+    const targetCaret = typeof explicitCaret === 'number' ? explicitCaret : getCurrentCaretIndex();
+    setCaretIndex(targetCaret, true);
+  };
+
+  const deactivate = () => {
+    isTouchActivated = false;
+    isDragging = false;
+    activePointerId = null;
+    overlayEl.classList.remove('is-dragging');
+    hideOverlay();
+  };
+
+  const applyCaretFromClientX = (clientX) => {
+    if (!isEnabled() || typeof clientX !== 'number') return;
+    isTouchActivated = true;
+    const nextIndex = resolveCaretIndexFromPoint(inputEl, clientX);
+    setCaretIndex(nextIndex, true);
+  };
+
+  const onHandlePointerDown = (e) => {
+    if (!isEnabled() || !isTouchActivated) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    try {
+      window.getSelection()?.removeAllRanges?.();
+    } catch (_) {}
+
+    isDragging = true;
+    activePointerId = e.pointerId ?? 'touch';
+    overlayEl.classList.add('is-dragging');
+    blinkVisible = true;
+    applyBlinkOpacity();
+
+    if (typeof handleEl.setPointerCapture === 'function' && e.pointerId !== undefined) {
+      try {
+        handleEl.setPointerCapture(e.pointerId);
+      } catch (_) {}
+    }
+
+    if (typeof e.clientX === 'number') {
+      applyCaretFromClientX(e.clientX);
+    }
+  };
+
+  const onDocumentPointerMove = (e) => {
+    if (!isDragging) return;
+    if (activePointerId !== 'touch' && e.pointerId !== undefined && e.pointerId !== activePointerId) {
+      return;
+    }
+    if (typeof e.clientX === 'number') {
+      e.preventDefault();
+      applyCaretFromClientX(e.clientX);
+    }
+  };
+
+  const stopDragging = (e) => {
+    if (!isDragging) return;
+    if (activePointerId !== 'touch' && e && e.pointerId !== undefined && e.pointerId !== activePointerId) {
+      return;
+    }
+    isDragging = false;
+    activePointerId = null;
+    overlayEl.classList.remove('is-dragging');
+    updatePosition(null, true);
+  };
+
+  const onInputScrollOrResize = () => {
+    if (!isTouchActivated) return;
+    if (typeof inputEl.selectionStart === 'number') {
+      manualCaretIndex = inputEl.selectionStart;
+    }
+    updatePosition(null, false);
+  };
+
+  let resizeObserver = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => {
+      onInputScrollOrResize();
+    });
+    resizeObserver.observe(inputEl);
   }
 
-  let removedEntry = null;
-  if (targetIndex !== -1) {
-    [removedEntry] = overlayStack.splice(targetIndex, 1);
-  }
-
-  if (removedEntry && typeof removedEntry.onClose === 'function') {
-    removedEntry.onClose();
-  } else if (typeof fallbackVisualClose === 'function') {
-    fallbackVisualClose();
-  }
-
-  if (
-    removedEntry &&
-    typeof history !== 'undefined' &&
-    typeof history.back === 'function'
-  ) {
-    pendingHistoryBackCount++;
-    history.back();
-  }
-}
-
-/**
- * Проверяет, открыто ли сейчас конкретное окно (или любое окно, если id не передан).
- */
-export function isOverlayOpen(id) {
-  if (!id) return overlayStack.length > 0;
-  return overlayStack.some(item => item.id === id);
-}
-=== FILE: ./src/config/gameConfig.js ===
-// src/config/gameConfig.js
-import { doc, getDoc, setDoc } from "firebase/firestore";
-import { db } from "../firebase.js";
-
-export const DEFAULT_GAME_CONFIG = Object.freeze({
-  stepPerStyleLevel: 5,
-  baseStyleLevel: 10,
-  stepPerElementLevel: 5,
-  testQuestionCount: 30,
-  testTimeSeconds: 120,
-  testPassThreshold: 0.9,
-  readinessWindowSize: 20,
-  readinessPauseThresholdSeconds: 25,
-  maxElementLevel: 7,
-  levelTestSettings: Object.freeze({})
-});
-
-export const gameConfig = {
-  ...DEFAULT_GAME_CONFIG,
-  levelTestSettings: {}
-};
-
-function sanitizePositiveInt(value, fallback, min = 1) {
-  const num = Number(value);
-  if (!Number.isFinite(num) || num < min) {
-    return fallback;
-  }
-  return Math.floor(num);
-}
-
-function sanitizeNonNegativeInt(value, fallback, min = 0) {
-  const num = Number(value);
-  if (!Number.isFinite(num) || num < min) {
-    return fallback;
-  }
-  return Math.floor(num);
-}
-
-function normalizeLevelKey(level) {
-  const num = Number(level);
-  if (!Number.isFinite(num) || num < 1) return null;
-  return String(Math.floor(num));
-}
-
-/**
- * Нормализует карту настроек тестов по уровням:
- * { "1": { questionCount: 20, timeSeconds: 90 }, ... }
- */
-export function normalizeLevelTestSettings(rawMap = {}, fallbackConfig = DEFAULT_GAME_CONFIG) {
-  const result = {};
-  if (!rawMap || typeof rawMap !== "object") {
-    return result;
-  }
-
-  const defaultQ = sanitizePositiveInt(
-    fallbackConfig.testQuestionCount,
-    DEFAULT_GAME_CONFIG.testQuestionCount,
-    1
-  );
-  const defaultSec = sanitizePositiveInt(
-    fallbackConfig.testTimeSeconds,
-    DEFAULT_GAME_CONFIG.testTimeSeconds,
-    10
-  );
-
-  for (const [key, entry] of Object.entries(rawMap)) {
-    const lvlKey = normalizeLevelKey(key);
-    if (!lvlKey || !entry || typeof entry !== "object") continue;
-
-    result[lvlKey] = {
-      questionCount: sanitizePositiveInt(entry.questionCount, defaultQ, 1),
-      timeSeconds: sanitizePositiveInt(entry.timeSeconds, defaultSec, 10)
-    };
-  }
-
-  return result;
-}
-
-/**
- * Возвращает параметры теста { questionCount, timeSeconds } для конкретного уровня.
- * Если для уровня нет индивидуальной настройки — берёт общие значения из gameConfig.
- */
-export function getTestSettingsForLevel(level = 1, cfg = gameConfig) {
-  const safeCfg = cfg || gameConfig;
-  const fallbackQ = sanitizePositiveInt(
-    safeCfg.testQuestionCount,
-    DEFAULT_GAME_CONFIG.testQuestionCount,
-    1
-  );
-  const fallbackSec = sanitizePositiveInt(
-    safeCfg.testTimeSeconds,
-    DEFAULT_GAME_CONFIG.testTimeSeconds,
-    10
-  );
-
-  const lvlKey = normalizeLevelKey(level);
-  const levelMap = safeCfg.levelTestSettings && typeof safeCfg.levelTestSettings === "object"
-    ? safeCfg.levelTestSettings
-    : {};
-
-  if (lvlKey && levelMap[lvlKey]) {
-    return {
-      questionCount: sanitizePositiveInt(levelMap[lvlKey].questionCount, fallbackQ, 1),
-      timeSeconds: sanitizePositiveInt(levelMap[lvlKey].timeSeconds, fallbackSec, 10)
-    };
-  }
+  window.addEventListener('resize', onInputScrollOrResize, { passive: true });
+  window.addEventListener('scroll', onInputScrollOrResize, { passive: true });
+  inputEl.addEventListener('scroll', onInputScrollOrResize, { passive: true });
+  handleEl.addEventListener('pointerdown', onHandlePointerDown);
+  document.addEventListener('pointermove', onDocumentPointerMove, { passive: false });
+  document.addEventListener('pointerup', stopDragging);
+  document.addEventListener('pointercancel', stopDragging);
 
   return {
-    questionCount: fallbackQ,
-    timeSeconds: fallbackSec
-  };
-}
-
-export function applyGameSettings(rawData = {}) {
-  const safeData = rawData && typeof rawData === "object" ? rawData : {};
-
-  gameConfig.stepPerStyleLevel = sanitizePositiveInt(
-    safeData.stepPerStyleLevel,
-    DEFAULT_GAME_CONFIG.stepPerStyleLevel,
-    1
-  );
-  gameConfig.baseStyleLevel = sanitizeNonNegativeInt(
-    safeData.baseStyleLevel,
-    DEFAULT_GAME_CONFIG.baseStyleLevel,
-    0
-  );
-  gameConfig.stepPerElementLevel = sanitizePositiveInt(
-    safeData.stepPerElementLevel,
-    DEFAULT_GAME_CONFIG.stepPerElementLevel,
-    1
-  );
-  gameConfig.testQuestionCount = sanitizePositiveInt(
-    safeData.testQuestionCount,
-    DEFAULT_GAME_CONFIG.testQuestionCount,
-    1
-  );
-  gameConfig.testTimeSeconds = sanitizePositiveInt(
-    safeData.testTimeSeconds,
-    DEFAULT_GAME_CONFIG.testTimeSeconds,
-    10
-  );
-  gameConfig.readinessPauseThresholdSeconds = sanitizePositiveInt(
-    safeData.readinessPauseThresholdSeconds,
-    DEFAULT_GAME_CONFIG.readinessPauseThresholdSeconds,
-    5
-  );
-  gameConfig.levelTestSettings = normalizeLevelTestSettings(
-    safeData.levelTestSettings,
-    gameConfig
-  );
-
-  return gameConfig;
-}
-
-export async function loadGameSettings() {
-  try {
-    const settingsRef = doc(db, "settings", "game");
-    const docSnap = await getDoc(settingsRef);
-    if (docSnap.exists()) {
-      applyGameSettings(docSnap.data());
+    getCaretIndex: getCurrentCaretIndex,
+    setCaretIndex,
+    activateByTouch,
+    deactivate,
+    update: updatePosition,
+    destroy: () => {
+      deactivate();
+      window.removeEventListener('resize', onInputScrollOrResize);
+      window.removeEventListener('scroll', onInputScrollOrResize);
+      inputEl.removeEventListener('scroll', onInputScrollOrResize);
+      handleEl.removeEventListener('pointerdown', onHandlePointerDown);
+      document.removeEventListener('pointermove', onDocumentPointerMove);
+      document.removeEventListener('pointerup', stopDragging);
+      document.removeEventListener('pointercancel', stopDragging);
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+        resizeObserver = null;
+      }
+      if (overlayEl.parentNode) {
+        overlayEl.parentNode.removeChild(overlayEl);
+      }
     }
-  } catch (err) {
-    console.warn("Не удалось загрузить настройки из Firestore:", err.message);
-  }
-  return gameConfig;
-}
-
-export async function saveGameSettings(nextValues = {}) {
-  const mergedLevelTestSettings = nextValues.levelTestSettings !== undefined
-    ? normalizeLevelTestSettings(nextValues.levelTestSettings, {
-        testQuestionCount: nextValues.testQuestionCount ?? gameConfig.testQuestionCount,
-        testTimeSeconds: nextValues.testTimeSeconds ?? gameConfig.testTimeSeconds
-      })
-    : normalizeLevelTestSettings(gameConfig.levelTestSettings, gameConfig);
-
-  const normalized = {
-    stepPerStyleLevel: sanitizePositiveInt(
-      nextValues.stepPerStyleLevel,
-      gameConfig.stepPerStyleLevel,
-      1
-    ),
-    baseStyleLevel: sanitizeNonNegativeInt(
-      nextValues.baseStyleLevel,
-      gameConfig.baseStyleLevel,
-      0
-    ),
-    stepPerElementLevel: sanitizePositiveInt(
-      nextValues.stepPerElementLevel,
-      gameConfig.stepPerElementLevel,
-      1
-    ),
-    testQuestionCount: sanitizePositiveInt(
-      nextValues.testQuestionCount,
-      gameConfig.testQuestionCount,
-      1
-    ),
-    testTimeSeconds: sanitizePositiveInt(
-      nextValues.testTimeSeconds,
-      gameConfig.testTimeSeconds,
-      10
-    ),
-    readinessPauseThresholdSeconds: sanitizePositiveInt(
-      nextValues.readinessPauseThresholdSeconds,
-      gameConfig.readinessPauseThresholdSeconds,
-      5
-    ),
-    levelTestSettings: mergedLevelTestSettings
   };
-
-  const settingsRef = doc(db, "settings", "game");
-  await setDoc(settingsRef, normalized, { merge: true });
-  applyGameSettings(normalized);
-  return gameConfig;
 }
+=== FILE: src/utils/platformCompat.js ===
+// src/utils/platformCompat.js
 
-loadGameSettings();
+/**
+ * Определяет окружение браузера и платформы без поломки стандартного поведения Chrome.
+ */
+export function getPlatformInfo() {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') {
+    return {
+      isYandex: false,
+      isIos: false,
+      isAndroid: false,
+      isMobile: false,
+      isStandalone: false
+    };
+  }
 
-export function calculateStyleLevel(totalCorrect) {
-  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
-  const base = sanitizeNonNegativeInt(gameConfig.baseStyleLevel, DEFAULT_GAME_CONFIG.baseStyleLevel, 0);
-  return base + Math.floor(safeCorrect / gameConfig.stepPerStyleLevel);
+  const ua = navigator.userAgent || '';
+  const isYandex = /YaBrowser|Yandex/i.test(ua);
+  const isIos = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  const isMobile = isIos || isAndroid || /Mobile|Mobi/i.test(ua);
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)')?.matches ||
+    window.matchMedia?.('(display-mode: fullscreen)')?.matches ||
+    Boolean(navigator.standalone);
+
+  return {
+    isYandex,
+    isIos,
+    isAndroid,
+    isMobile,
+    isStandalone
+  };
 }
 
 /**
- * Все 7 уровней элементов интерфейса объединены в один максимальный уровень,
- * чтобы элементы отображались сразу независимо от числа выполненных заданий.
+ * Обновляет CSS-переменную --app-vh с учётом visualViewport,
+ * чтобы нижняя панель Яндекс Браузера и других браузеров не перекрывала интерфейс.
  */
-export function getUnifiedElementLevel(cfg = gameConfig) {
-  const safeCfg = cfg || gameConfig;
-  return sanitizePositiveInt(
-    safeCfg.maxElementLevel,
-    DEFAULT_GAME_CONFIG.maxElementLevel,
-    1
-  );
+export function syncViewportMetrics() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  const vv = window.visualViewport;
+  const activeHeight = vv && vv.height > 0 ? vv.height : window.innerHeight;
+  const vhUnitPx = Math.max(3.2, activeHeight * 0.01);
+
+  document.documentElement.style.setProperty('--app-vh', `${vhUnitPx}px`);
 }
 
-export function calculateElementLevel(_totalCorrect) {
-  return getUnifiedElementLevel(gameConfig);
+/**
+ * Запускает отслеживание размеров окна и visualViewport для кроссплатформенной адаптации.
+ * Возвращает функцию очистки слушателей.
+ */
+export function initViewportAdaptation() {
+  if (typeof window === 'undefined') return () => {};
+
+  syncViewportMetrics();
+
+  const onResize = () => syncViewportMetrics();
+  window.addEventListener('resize', onResize, { passive: true });
+  window.addEventListener('orientationchange', onResize, { passive: true });
+
+  const vv = window.visualViewport;
+  if (vv) {
+    vv.addEventListener('resize', onResize, { passive: true });
+    vv.addEventListener('scroll', onResize, { passive: true });
+  }
+
+  return () => {
+    window.removeEventListener('resize', onResize);
+    window.removeEventListener('orientationchange', onResize);
+    if (vv) {
+      vv.removeEventListener('resize', onResize);
+      vv.removeEventListener('scroll', onResize);
+    }
+  };
+}
+
+/**
+ * Блокирует появление системной клавиатуры при работе со встроенной клавиатурой тренажёра,
+ * сохраняя работу курсора (selectionStart / selectionEnd) и выделения.
+ */
+export function applyCustomKeyboardInputGuards(inputEl) {
+  if (!inputEl) return;
+
+  const { isYandex, isMobile } = getPlatformInfo();
+
+  inputEl.setAttribute('inputmode', 'none');
+  inputEl.setAttribute('autocomplete', 'off');
+  inputEl.setAttribute('autocorrect', 'off');
+  inputEl.setAttribute('autocapitalize', 'off');
+  inputEl.setAttribute('spellcheck', 'false');
+
+  // Для мобильных устройств и Яндекс Браузера readOnly подавляет системную клавиатуру,
+  // а позицию курсора при касании/клике мы задаём программно.
+  if (isYandex || isMobile) {
+    inputEl.readOnly = true;
+  } else {
+    inputEl.readOnly = false;
+  }
+}
+
+/**
+ * Вычисляет индекс символа в однострочном input по горизонтальной координате clientX.
+ * Позволяет плавно ставить курсор между буквами даже на мобильных экранах с readOnly.
+ */
+export function resolveCaretIndexFromPoint(inputEl, clientX) {
+  if (!inputEl || typeof document === 'undefined') {
+    return String(inputEl?.value ?? '').length;
+  }
+
+  const text = String(inputEl.value ?? '');
+  if (!text.length) return 0;
+
+  const rect = inputEl.getBoundingClientRect();
+  const style = window.getComputedStyle(inputEl);
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  const paddingRight = parseFloat(style.paddingRight) || 0;
+  const scrollLeft = inputEl.scrollLeft || 0;
+
+  const measurer = document.createElement('span');
+  measurer.style.position = 'fixed';
+  measurer.style.visibility = 'hidden';
+  measurer.style.pointerEvents = 'none';
+  measurer.style.whiteSpace = 'pre';
+  measurer.style.font = style.font;
+  measurer.style.fontFamily = style.fontFamily;
+  measurer.style.fontSize = style.fontSize;
+  measurer.style.fontWeight = style.fontWeight;
+  measurer.style.letterSpacing = style.letterSpacing;
+  measurer.style.top = '-9999px';
+  measurer.style.left = '-9999px';
+
+  document.body.appendChild(measurer);
+
+  let bestIndex = 0;
+  try {
+    let totalTextWidth = 0;
+    for (let i = 0; i < text.length; i++) {
+      measurer.textContent = text.slice(0, i + 1);
+      totalTextWidth = measurer.getBoundingClientRect().width;
+    }
+
+    const innerWidth = Math.max(0, rect.width - paddingLeft - paddingRight);
+    const textAlign = style.textAlign;
+    let contentStartX = rect.left + paddingLeft - scrollLeft;
+
+    if (textAlign === 'center' && totalTextWidth < innerWidth) {
+      contentStartX = rect.left + paddingLeft + (innerWidth - totalTextWidth) / 2 - scrollLeft;
+    } else if (textAlign === 'right' && totalTextWidth < innerWidth) {
+      contentStartX = rect.left + rect.width - paddingRight - totalTextWidth - scrollLeft;
+    }
+
+    const relativeX = clientX - contentStartX;
+    if (relativeX <= 0) {
+      bestIndex = 0;
+    } else if (relativeX >= totalTextWidth) {
+      bestIndex = text.length;
+    } else {
+      let prevWidth = 0;
+      bestIndex = text.length;
+      for (let i = 1; i <= text.length; i++) {
+        measurer.textContent = text.slice(0, i);
+        const currWidth = measurer.getBoundingClientRect().width;
+        const midpoint = (prevWidth + currWidth) / 2;
+        if (relativeX < midpoint) {
+          bestIndex = i - 1;
+          break;
+        }
+        prevWidth = currWidth;
+      }
+    }
+  } finally {
+    if (measurer.parentNode) {
+      measurer.parentNode.removeChild(measurer);
+    }
+  }
+
+  return Math.max(0, Math.min(bestIndex, text.length));
+}
+
+/**
+ * Прокручивает поле ввода так, чтобы каретка оставалась видимой при длинных фразах.
+ */
+export function ensureCaretVisibleInInput(inputEl, caretIndex) {
+  if (!inputEl || typeof document === 'undefined') return;
+
+  const text = String(inputEl.value ?? '');
+  const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, text.length));
+  const rect = inputEl.getBoundingClientRect();
+  if (!rect.width) return;
+
+  const style = window.getComputedStyle(inputEl);
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  const paddingRight = parseFloat(style.paddingRight) || 0;
+  const visibleWidth = Math.max(24, rect.width - paddingLeft - paddingRight);
+
+  const measurer = document.createElement('span');
+  measurer.style.position = 'fixed';
+  measurer.style.visibility = 'hidden';
+  measurer.style.pointerEvents = 'none';
+  measurer.style.whiteSpace = 'pre';
+  measurer.style.font = style.font;
+  measurer.style.fontFamily = style.fontFamily;
+  measurer.style.fontSize = style.fontSize;
+  measurer.style.fontWeight = style.fontWeight;
+  measurer.style.letterSpacing = style.letterSpacing;
+  measurer.style.top = '-9999px';
+  measurer.style.left = '-9999px';
+
+  document.body.appendChild(measurer);
+  try {
+    measurer.textContent = text.slice(0, safeCaret);
+    const caretOffset = measurer.getBoundingClientRect().width;
+
+    const currentScroll = inputEl.scrollLeft || 0;
+    const margin = 14;
+
+    if (caretOffset < currentScroll + margin) {
+      inputEl.scrollLeft = Math.max(0, caretOffset - margin);
+    } else if (caretOffset > currentScroll + visibleWidth - margin) {
+      inputEl.scrollLeft = Math.max(0, caretOffset - visibleWidth + margin);
+    }
+  } finally {
+    if (measurer.parentNode) {
+      measurer.parentNode.removeChild(measurer);
+    }
+  }
+}
+
+/**
+ * Безопасно задаёт значение и позицию курсора в поле ввода для кастомной клавиатуры.
+ */
+export function setCustomInputValueWithCaret(inputEl, nextValue, caretIndex) {
+  if (!inputEl) return;
+
+  const safeValue = String(nextValue ?? '');
+  const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, safeValue.length));
+
+  inputEl.value = safeValue;
+  try {
+    inputEl.setSelectionRange(safeCaret, safeCaret);
+  } catch (_) {
+    try {
+      inputEl.selectionStart = safeCaret;
+      inputEl.selectionEnd = safeCaret;
+    } catch (__) {}
+  }
+
+  ensureCaretVisibleInInput(inputEl, safeCaret);
 }

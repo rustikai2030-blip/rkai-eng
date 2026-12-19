@@ -55,6 +55,7 @@ html, body {
   --counter-font-size: clamp(22px, 3.6dvh, 30px);
   --input-height: clamp(44px, 7dvh, 62px);
   --input-font-size: clamp(20px, 3.2dvh, 26px);
+  --input-placeholder-size: clamp(14px, 2.1dvh, 18px);
   --option-padding: clamp(10px, 1.8dvh, 18px);
   --option-font-size: clamp(17px, 2.6dvh, 22px);
 }
@@ -339,6 +340,20 @@ body[data-level="11"] .readiness-hint {
   -webkit-touch-callout: default;
   -webkit-user-select: text;
   user-select: text;
+}
+
+/* Стандартный placeholder: не спорит с введённым текстом, читается на светлых и тёмных темах */
+#answer-display::placeholder {
+  color: var(--btn-color, currentColor);
+  opacity: 0.45;
+  font-size: var(--input-placeholder-size);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+}
+
+#answer-display:focus::placeholder {
+  opacity: 0.35;
 }
 
 /* Все обычные кнопки интерфейса */

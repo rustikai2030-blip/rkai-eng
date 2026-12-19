@@ -91,6 +91,10 @@ import {
   openAuthPromptModal,
   resetAuthPromptSessionState
 } from './utils/authPrompt.js';
+import {
+  getAnswerInputPlaceholder,
+  getAnswerInputAriaLabel
+} from './utils/inputHint.js';
 
 const REGISTERED_FLAG_STORAGE_KEY = 'rkai_has_registered_google';
 const AUTH_PROMPT_AFTER_CORRECT_TRANSLATIONS = 3;
@@ -1065,7 +1069,7 @@ document.addEventListener('DOMContentLoaded', () => {
         testCorrectCount++;
         sessionCorrectAnswers++;
         saveAcceptedTaskToSessionHistory(
-          acceptedAnswerText || (isEnglishToRussian ? currentTask?.correct : currentTask?.en) || ""
+          acceptedAnswerText || (isEnglishToRussian ? currentTask?.correct : currentTask?.ru) || ""
         );
         const updatedCounters = await recordAnswerAttempt({
           user: currentUser,
@@ -1114,7 +1118,7 @@ document.addEventListener('DOMContentLoaded', () => {
       stopErrorSpeech();
       sessionCorrectAnswers++;
       saveAcceptedTaskToSessionHistory(
-        acceptedAnswerText || (isEnglishToRussian ? currentTask?.correct : currentTask?.en) || ""
+        acceptedAnswerText || (isEnglishToRussian ? currentTask?.correct : currentTask?.ru) || ""
       );
     } else {
       sessionIncorrectAnswers++;
@@ -1264,6 +1268,16 @@ document.addEventListener('DOMContentLoaded', () => {
       ? lastFeedbackColor
       : 'inherit';
 
+    const answerPlaceholder = getAnswerInputPlaceholder({
+      isEnglishToRussian,
+      isTestMode,
+      correctAnswersCount: Math.max(totalCorrectAnswers, sessionCorrectAnswers)
+    });
+    const answerAriaLabel = getAnswerInputAriaLabel({
+      sourcePhrase: isEnglishToRussian ? currentTask?.en : currentTask?.ru,
+      isEnglishToRussian
+    });
+
     app.innerHTML = `
       <div class="app-header">
         ${showSoftUpdateBanner ? `
@@ -1342,7 +1356,7 @@ document.addEventListener('DOMContentLoaded', () => {
               ${showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
             </div>
 
-            <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${escapeAttr(currentInput)}" />
+            <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${escapeAttr(answerPlaceholder)}" aria-label="${escapeAttr(answerAriaLabel)}" value="${escapeAttr(currentInput)}" />
             ${showFeedback || lastFeedback ? `
               <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${safeFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px);">${escapeHtml(lastFeedback)}</div>
             ` : ''}
