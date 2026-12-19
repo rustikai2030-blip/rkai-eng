@@ -221,8 +221,19 @@ export function calculateStyleLevel(totalCorrect) {
   return base + Math.floor(safeCorrect / gameConfig.stepPerStyleLevel);
 }
 
-export function calculateElementLevel(totalCorrect) {
-  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
-  const level = Math.floor(safeCorrect / gameConfig.stepPerElementLevel);
-  return Math.min(level, gameConfig.maxElementLevel);
+/**
+ * Все 7 уровней элементов интерфейса объединены в один максимальный уровень,
+ * чтобы элементы отображались сразу независимо от числа выполненных заданий.
+ */
+export function getUnifiedElementLevel(cfg = gameConfig) {
+  const safeCfg = cfg || gameConfig;
+  return sanitizePositiveInt(
+    safeCfg.maxElementLevel,
+    DEFAULT_GAME_CONFIG.maxElementLevel,
+    1
+  );
+}
+
+export function calculateElementLevel(_totalCorrect) {
+  return getUnifiedElementLevel(gameConfig);
 }

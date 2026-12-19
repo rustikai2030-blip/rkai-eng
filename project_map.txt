@@ -110,7 +110,7 @@
 154: function getTabButtonStyle(tabName) {
 170: function renderAdminMainView() {
 224: function renderPhrasesTab() {
-594: function filterAndRenderUsers(searchTerm) {
+605: function filterAndRenderUsers(searchTerm) {
 --- ./src/components/keyboard.js ---
 8: function shouldAutoCapitalize(getInputState) {
 --- ./src/components/howToLearnModal.js ---
@@ -155,8 +155,9 @@
 180: function hidePreviousTaskModalDom() {
 200: function renderTaskCardHtml(item, isLatest) {
 --- ./src/config/gameConfig.js ---
-22: function sanitizePositiveInt(value, fallback, min = 1) {
-30: function normalizeLevelKey(level) {
+23: function sanitizePositiveInt(value, fallback, min = 1) {
+31: function sanitizeNonNegativeInt(value, fallback, min = 0) {
+39: function normalizeLevelKey(level) {
 --- ./src/main.js ---
 97: function readHasRegisteredBefore() {
 105: function markHasRegisteredBefore() {
@@ -186,7 +187,9 @@
 --- ./src/utils/overlayStack.js ---
 8: function ensurePopstateListener() {
 --- ./src/utils/styleTheme.js ---
-6: function normalizeHue(hue) {
+8: function normalizeHue(hue) {
+12: function getBaseStyleLevel() {
+20: function getGeneratedStyleThreshold() {
 --- ./src/utils/indexingControl.js ---
 9: function ensureRobotsMetaElement() {
 22: function ensureCanonicalLinkElement() {

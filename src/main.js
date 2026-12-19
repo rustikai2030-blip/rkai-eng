@@ -41,7 +41,7 @@ import {
 } from './utils/speechFeedback.js';
 import {
   calculateStyleLevel,
-  calculateElementLevel,
+  getUnifiedElementLevel,
   gameConfig,
   getTestSettingsForLevel
 } from './config/gameConfig.js';
@@ -862,7 +862,7 @@ document.addEventListener('DOMContentLoaded', () => {
     timerInterval = setInterval(() => {
       secondsElapsed++;
       const timerEl = document.getElementById('timer-display');
-      const elementLevel = calculateElementLevel(totalCorrectAnswers);
+      const elementLevel = getUnifiedElementLevel(gameConfig);
       if (timerEl && elementLevel >= 3 && !isTestMode) {
         timerEl.textContent = `${formatTime(secondsElapsed)}`;
       }
@@ -993,7 +993,7 @@ document.addEventListener('DOMContentLoaded', () => {
       persistCurrentReadiness();
     }
 
-    const elementLevel = calculateElementLevel(totalCorrectAnswers);
+    const elementLevel = getUnifiedElementLevel(gameConfig);
     unsyncedAnswersCount++;
 
     if (isTestMode) {
@@ -1177,7 +1177,9 @@ document.addEventListener('DOMContentLoaded', () => {
     syncReadinessThresholdFromConfig();
     syncViewportMetrics();
     updateStyleLevel();
-    const elementLevel = calculateElementLevel(totalCorrectAnswers);
+
+    // Все 7 уровней элементов интерфейса объединены в единый максимальный уровень
+    const elementLevel = getUnifiedElementLevel(gameConfig);
     const levelTestCfg = getActiveLevelTestConfig(currentLevel);
     const displayTestTotalQ = isTestMode ? activeTestQuestionCount : levelTestCfg.questionCount;
 
