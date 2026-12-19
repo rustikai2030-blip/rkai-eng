@@ -11,7 +11,6 @@ import { setupModals } from './components/modals.js';
 import { openAdminPanel } from './components/admin.js';
 import { renderCategoryFilters, getCategoryButtonsForLevel } from './components/categoryFilters.js';
 import { renderTimerStatusBar } from './components/timerStatusBar.js';
-import { isIntroHidden, showProjectPresentation } from './components/onboarding.js';
 import { openSettingsModal } from './components/settingsModal.js';
 import { openPreviousTaskModal } from './components/previousTaskModal.js';
 import { promptLevelUpShare } from './components/levelUpShareModal.js';
@@ -94,7 +93,6 @@ import {
 
 const REGISTERED_FLAG_STORAGE_KEY = 'rkai_has_registered_google';
 const AUTH_PROMPT_AFTER_CORRECT_TRANSLATIONS = 3;
-const PRESENTATION_MILESTONE_CORRECT_COUNT = 2;
 
 function readHasRegisteredBefore() {
   try {
@@ -192,8 +190,6 @@ document.addEventListener('DOMContentLoaded', () => {
   let isAdminUser = false;
   let userUnsubscribe = null;
   let deferredPrompt = null;
-
-  let hasShownPresentationAfterSecondPhrase = false;
 
   let availableUpdateVersion = null;
   let isOnline = isNetworkOnline();
@@ -318,7 +314,6 @@ document.addEventListener('DOMContentLoaded', () => {
     sessionIncorrectAnswers = resetState.sessionIncorrectAnswers;
     guestCorrectTranslationsCount = 0;
     correctlyTranslatedPhrasesCount = 0;
-    hasShownPresentationAfterSecondPhrase = false;
 
     totalCorrectAnswers = resetState.totalCorrectAnswers;
     totalIncorrectAnswers = resetState.totalIncorrectAnswers;
@@ -408,28 +403,6 @@ document.addEventListener('DOMContentLoaded', () => {
         syncInputWithoutAutoCaret(inputEl);
       }
     });
-  }
-
-  function openCoursePresentationModal() {
-    if (isIntroHidden()) return;
-    showProjectPresentation({
-      onClose: () => {
-        const inputEl = document.getElementById('answer-display');
-        syncInputWithoutAutoCaret(inputEl);
-      }
-    });
-  }
-
-  function evaluatePostTranslationModals() {
-    if (isTestMode) return;
-
-    if (
-      correctlyTranslatedPhrasesCount >= PRESENTATION_MILESTONE_CORRECT_COUNT &&
-      !hasShownPresentationAfterSecondPhrase
-    ) {
-      hasShownPresentationAfterSecondPhrase = true;
-      openCoursePresentationModal();
-    }
   }
 
   function handleToggleCategory(cat) {
@@ -1001,7 +974,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!currentUser && !isTestMode) {
       guestCorrectTranslationsCount++;
     }
-    evaluatePostTranslationModals();
     maybePromptRegistrationAfterCorrectTranslations();
   }
 
