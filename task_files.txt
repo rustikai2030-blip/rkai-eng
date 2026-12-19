@@ -43,7 +43,7 @@ import {
 } from './utils/speechFeedback.js';
 import {
   calculateStyleLevel,
-  calculateElementLevel,
+  getUnifiedElementLevel,
   gameConfig,
   getTestSettingsForLevel
 } from './config/gameConfig.js';
@@ -864,7 +864,7 @@ document.addEventListener('DOMContentLoaded', () => {
     timerInterval = setInterval(() => {
       secondsElapsed++;
       const timerEl = document.getElementById('timer-display');
-      const elementLevel = calculateElementLevel(totalCorrectAnswers);
+      const elementLevel = getUnifiedElementLevel(gameConfig);
       if (timerEl && elementLevel >= 3 && !isTestMode) {
         timerEl.textContent = `${formatTime(secondsElapsed)}`;
       }
@@ -995,7 +995,7 @@ document.addEventListener('DOMContentLoaded', () => {
       persistCurrentReadiness();
     }
 
-    const elementLevel = calculateElementLevel(totalCorrectAnswers);
+    const elementLevel = getUnifiedElementLevel(gameConfig);
     unsyncedAnswersCount++;
 
     if (isTestMode) {
@@ -1179,7 +1179,9 @@ document.addEventListener('DOMContentLoaded', () => {
     syncReadinessThresholdFromConfig();
     syncViewportMetrics();
     updateStyleLevel();
-    const elementLevel = calculateElementLevel(totalCorrectAnswers);
+
+    // Все 7 уровней элементов интерфейса объединены в единый максимальный уровень
+    const elementLevel = getUnifiedElementLevel(gameConfig);
     const levelTestCfg = getActiveLevelTestConfig(currentLevel);
     const displayTestTotalQ = isTestMode ? activeTestQuestionCount : levelTestCfg.questionCount;
 
@@ -1604,342 +1606,390 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
-=== FILE: ./src/config/gameConfig.js ===
-// src/config/gameConfig.js
-import { doc, getDoc, setDoc } from "firebase/firestore";
-import { db } from "../firebase.js";
+=== FILE: ./src/components/timerStatusBar.js ===
+// src/components/timerStatusBar.js
 
-export const DEFAULT_GAME_CONFIG = Object.freeze({
-  stepPerStyleLevel: 5,
-  baseStyleLevel: 10,
-  stepPerElementLevel: 5,
-  testQuestionCount: 30,
-  testTimeSeconds: 120,
-  testPassThreshold: 0.9,
-  readinessWindowSize: 20,
-  readinessPauseThresholdSeconds: 25,
-  maxElementLevel: 7,
-  levelTestSettings: Object.freeze({})
-});
-
-export const gameConfig = {
-  ...DEFAULT_GAME_CONFIG,
-  levelTestSettings: {}
-};
-
-function sanitizePositiveInt(value, fallback, min = 1) {
+function clampReadinessPercent(value) {
   const num = Number(value);
-  if (!Number.isFinite(num) || num < min) {
-    return fallback;
-  }
-  return Math.floor(num);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(0, Math.min(100, Math.round(num)));
 }
 
-function sanitizeNonNegativeInt(value, fallback, min = 0) {
-  const num = Number(value);
-  if (!Number.isFinite(num) || num < min) {
-    return fallback;
+export function renderTimerStatusBar({
+  containerId,
+  formattedTime,
+  showTimer,
+  showSoundToggle,
+  isSoundEnabled,
+  showSettingsButton,
+  showPreviousTaskButton = false,
+  hasPreviousTask = false,
+  readiness = null,
+  showReadiness = false,
+  onToggleSound,
+  onOpenSettings,
+  onOpenPreviousTask
+}) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  const isPrevInteractive = showPreviousTaskButton && hasPreviousTask;
+
+  const readinessPercent = readiness ? clampReadinessPercent(readiness.percent) : 0;
+  const readinessStatus = readiness ? readiness.status : 'collecting';
+  const readinessHint = readiness ? readiness.hint : '';
+  const readinessTitle = readiness
+    ? `${readiness.label} (${readiness.hint}, ср. темп: ${readiness.avgActiveSeconds}с; паузы отвлечения исключены)`
+    : 'Индикатор готовности к тесту';
+
+  container.innerHTML = `
+    <div style="display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--ui-gap); width: 100%; min-width: 0; box-sizing: border-box;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; min-width: 0; box-sizing: border-box;">
+        <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+          <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;">Слова</button>
+          ${showPreviousTaskButton ? `
+            <button
+              type="button"
+              id="prev-task-btn"
+              ${isPrevInteractive ? '' : 'disabled'}
+              title="Посмотреть предыдущее задание"
+              aria-label="Посмотреть предыдущее задание"
+              style="
+                padding: clamp(6px, 1.1dvh, 9px) 8px;
+                font-size: 15px;
+                font-weight: 700;
+                line-height: 1;
+                cursor: ${isPrevInteractive ? 'pointer' : 'default'};
+                opacity: ${hasPreviousTask ? '1' : '0.45'};
+                border-radius: 6px;
+                white-space: nowrap;
+              "
+            >
+              ↩
+            </button>
+          ` : ''}
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; flex: 1 1 auto;">
+          ${showSoundToggle ? `
+            <button
+              type="button"
+              id="sound-toggle-btn"
+              style="
+                background: none;
+                border: none;
+                cursor: pointer;
+                font-size: 15px;
+                padding: 2px;
+                line-height: 1;
+              "
+              title="Вкл/Выкл звук"
+              aria-label="Вкл/Выкл звук"
+            >
+              ${isSoundEnabled ? '🔊' : '🔇'}
+            </button>
+          ` : ''}
+
+          ${showTimer ? `
+            <div
+              id="timer-display"
+              style="
+                font-size: 13px;
+                font-weight: bold;
+                min-width: 36px;
+                text-align: center;
+              "
+            >
+              ${formattedTime}
+            </div>
+          ` : ''}
+
+          ${showSettingsButton ? `
+            <button
+              type="button"
+              id="settings-btn"
+              style="
+                background: none;
+                border: none;
+                cursor: pointer;
+                font-size: 15px;
+                padding: 2px;
+                line-height: 1;
+              "
+              title="Настройки"
+              aria-label="Настройки"
+            >
+              ⚙️
+            </button>
+          ` : ''}
+        </div>
+
+        <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>
+      </div>
+
+      ${showReadiness ? `
+        <div
+          id="test-readiness-indicator"
+          class="readiness-box readiness-${readinessStatus}"
+          style="--rd-progress: ${readinessPercent}%;"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="${readinessPercent}"
+          aria-label="Готовность к тесту"
+          title="${readinessTitle}"
+        >
+          <div class="readiness-progress-bar" aria-hidden="true">
+            <div class="readiness-progress-fill"></div>
+          </div>
+          <div class="readiness-content">
+            <span class="readiness-label">Готовность к тесту: <strong>${readinessPercent}%</strong></span>
+            <span class="readiness-hint">${readinessHint}</span>
+          </div>
+        </div>
+      ` : ''}
+    </div>
+  `;
+
+  const prevTaskBtn = container.querySelector('#prev-task-btn');
+  if (prevTaskBtn && isPrevInteractive && typeof onOpenPreviousTask === 'function') {
+    prevTaskBtn.onclick = onOpenPreviousTask;
   }
-  return Math.floor(num);
+
+  const soundBtn = container.querySelector('#sound-toggle-btn');
+  if (soundBtn && typeof onToggleSound === 'function') {
+    soundBtn.onclick = onToggleSound;
+  }
+
+  const settingsBtn = container.querySelector('#settings-btn');
+  if (settingsBtn && typeof onOpenSettings === 'function') {
+    settingsBtn.onclick = onOpenSettings;
+  }
 }
+=== FILE: ./src/utils/testReadiness.js ===
+// src/utils/testReadiness.js
 
-function normalizeLevelKey(level) {
-  const num = Number(level);
-  if (!Number.isFinite(num) || num < 1) return null;
-  return String(Math.floor(num));
-}
+const DEFAULT_MAX_ACTIVE_QUESTION_MS = 25000; // Порог паузы отвлечения по умолчанию (25 сек)
+const MIN_VALID_RESPONSE_MS = 350;            // Защита от случайного двойного клика
+const TARGET_FAST_MS = 4500;                  // Отличный темп ответа (4.5 сек)
+const DEFAULT_WINDOW_SIZE = 20;
 
-/**
- * Нормализует карту настроек тестов по уровням:
- * { "1": { questionCount: 20, timeSeconds: 90 }, ... }
- */
-export function normalizeLevelTestSettings(rawMap = {}, fallbackConfig = DEFAULT_GAME_CONFIG) {
-  const result = {};
-  if (!rawMap || typeof rawMap !== "object") {
-    return result;
-  }
+function normalizeAttemptItem(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const activeMs = Number(raw.activeMs);
+  const speedScore = Number(raw.speedScore);
+  const timestamp = Number(raw.timestamp);
 
-  const defaultQ = sanitizePositiveInt(
-    fallbackConfig.testQuestionCount,
-    DEFAULT_GAME_CONFIG.testQuestionCount,
-    1
-  );
-  const defaultSec = sanitizePositiveInt(
-    fallbackConfig.testTimeSeconds,
-    DEFAULT_GAME_CONFIG.testTimeSeconds,
-    10
-  );
-
-  for (const [key, entry] of Object.entries(rawMap)) {
-    const lvlKey = normalizeLevelKey(key);
-    if (!lvlKey || !entry || typeof entry !== "object") continue;
-
-    result[lvlKey] = {
-      questionCount: sanitizePositiveInt(entry.questionCount, defaultQ, 1),
-      timeSeconds: sanitizePositiveInt(entry.timeSeconds, defaultSec, 10)
-    };
-  }
-
-  return result;
-}
-
-/**
- * Возвращает параметры теста { questionCount, timeSeconds } для конкретного уровня.
- * Если для уровня нет индивидуальной настройки — берёт общие значения из gameConfig.
- */
-export function getTestSettingsForLevel(level = 1, cfg = gameConfig) {
-  const safeCfg = cfg || gameConfig;
-  const fallbackQ = sanitizePositiveInt(
-    safeCfg.testQuestionCount,
-    DEFAULT_GAME_CONFIG.testQuestionCount,
-    1
-  );
-  const fallbackSec = sanitizePositiveInt(
-    safeCfg.testTimeSeconds,
-    DEFAULT_GAME_CONFIG.testTimeSeconds,
-    10
-  );
-
-  const lvlKey = normalizeLevelKey(level);
-  const levelMap = safeCfg.levelTestSettings && typeof safeCfg.levelTestSettings === "object"
-    ? safeCfg.levelTestSettings
-    : {};
-
-  if (lvlKey && levelMap[lvlKey]) {
-    return {
-      questionCount: sanitizePositiveInt(levelMap[lvlKey].questionCount, fallbackQ, 1),
-      timeSeconds: sanitizePositiveInt(levelMap[lvlKey].timeSeconds, fallbackSec, 10)
-    };
-  }
+  if (!Number.isFinite(activeMs) || activeMs < 0) return null;
+  if (!Number.isFinite(speedScore)) return null;
 
   return {
-    questionCount: fallbackQ,
-    timeSeconds: fallbackSec
+    isCorrect: Boolean(raw.isCorrect),
+    activeMs: Math.round(activeMs),
+    speedScore: Math.max(0, Math.min(1, speedScore)),
+    isPauseFiltered: Boolean(raw.isPauseFiltered),
+    timestamp: Number.isFinite(timestamp) && timestamp > 0 ? timestamp : Date.now()
   };
 }
 
-export function applyGameSettings(rawData = {}) {
-  const safeData = rawData && typeof rawData === "object" ? rawData : {};
+export function createReadinessTracker({
+  windowSize = DEFAULT_WINDOW_SIZE,
+  passThresholdRatio = 0.9,
+  pauseThresholdMs = DEFAULT_MAX_ACTIVE_QUESTION_MS,
+  initialAttempts = []
+} = {}) {
+  const safeWindow = Math.max(5, Number(windowSize) || DEFAULT_WINDOW_SIZE);
+  const safePassRatio = Math.min(1, Math.max(0.5, Number(passThresholdRatio) || 0.9));
 
-  gameConfig.stepPerStyleLevel = sanitizePositiveInt(
-    safeData.stepPerStyleLevel,
-    DEFAULT_GAME_CONFIG.stepPerStyleLevel,
-    1
-  );
-  gameConfig.baseStyleLevel = sanitizeNonNegativeInt(
-    safeData.baseStyleLevel,
-    DEFAULT_GAME_CONFIG.baseStyleLevel,
-    0
-  );
-  gameConfig.stepPerElementLevel = sanitizePositiveInt(
-    safeData.stepPerElementLevel,
-    DEFAULT_GAME_CONFIG.stepPerElementLevel,
-    1
-  );
-  gameConfig.testQuestionCount = sanitizePositiveInt(
-    safeData.testQuestionCount,
-    DEFAULT_GAME_CONFIG.testQuestionCount,
-    1
-  );
-  gameConfig.testTimeSeconds = sanitizePositiveInt(
-    safeData.testTimeSeconds,
-    DEFAULT_GAME_CONFIG.testTimeSeconds,
-    10
-  );
-  gameConfig.readinessPauseThresholdSeconds = sanitizePositiveInt(
-    safeData.readinessPauseThresholdSeconds,
-    DEFAULT_GAME_CONFIG.readinessPauseThresholdSeconds,
-    5
-  );
-  gameConfig.levelTestSettings = normalizeLevelTestSettings(
-    safeData.levelTestSettings,
-    gameConfig
+  let currentPauseThresholdMs = Math.max(
+    5000,
+    Number(pauseThresholdMs) || DEFAULT_MAX_ACTIVE_QUESTION_MS
   );
 
-  return gameConfig;
-}
+  let attempts = Array.isArray(initialAttempts)
+    ? initialAttempts.map(normalizeAttemptItem).filter(Boolean).slice(-safeWindow)
+    : []; // { isCorrect: boolean, activeMs: number, speedScore: number, isPauseFiltered: boolean, timestamp: number }
+  let questionStartMs = null;
+  let awayStartedMs = null;
+  let accumulatedAwayMs = 0;
 
-export async function loadGameSettings() {
-  try {
-    const settingsRef = doc(db, "settings", "game");
-    const docSnap = await getDoc(settingsRef);
-    if (docSnap.exists()) {
-      applyGameSettings(docSnap.data());
+  function recalculateSpeedScore(activeMs, isPauseFiltered) {
+    if (isPauseFiltered || activeMs < MIN_VALID_RESPONSE_MS) {
+      return 0.65;
     }
-  } catch (err) {
-    console.warn("Не удалось загрузить настройки из Firestore:", err.message);
+    if (activeMs <= TARGET_FAST_MS) {
+      return 1;
+    }
+    const slowMs = Math.max(TARGET_FAST_MS + 1000, currentPauseThresholdMs * 0.72);
+    if (activeMs >= slowMs) {
+      return 0.25;
+    }
+    const span = slowMs - TARGET_FAST_MS;
+    const progress = (activeMs - TARGET_FAST_MS) / span;
+    return 1 - progress * 0.75;
   }
-  return gameConfig;
-}
 
-export async function saveGameSettings(nextValues = {}) {
-  const mergedLevelTestSettings = nextValues.levelTestSettings !== undefined
-    ? normalizeLevelTestSettings(nextValues.levelTestSettings, {
-        testQuestionCount: nextValues.testQuestionCount ?? gameConfig.testQuestionCount,
-        testTimeSeconds: nextValues.testTimeSeconds ?? gameConfig.testTimeSeconds
-      })
-    : normalizeLevelTestSettings(gameConfig.levelTestSettings, gameConfig);
-
-  const normalized = {
-    stepPerStyleLevel: sanitizePositiveInt(
-      nextValues.stepPerStyleLevel,
-      gameConfig.stepPerStyleLevel,
-      1
-    ),
-    baseStyleLevel: sanitizeNonNegativeInt(
-      nextValues.baseStyleLevel,
-      gameConfig.baseStyleLevel,
-      0
-    ),
-    stepPerElementLevel: sanitizePositiveInt(
-      nextValues.stepPerElementLevel,
-      gameConfig.stepPerElementLevel,
-      1
-    ),
-    testQuestionCount: sanitizePositiveInt(
-      nextValues.testQuestionCount,
-      gameConfig.testQuestionCount,
-      1
-    ),
-    testTimeSeconds: sanitizePositiveInt(
-      nextValues.testTimeSeconds,
-      gameConfig.testTimeSeconds,
-      10
-    ),
-    readinessPauseThresholdSeconds: sanitizePositiveInt(
-      nextValues.readinessPauseThresholdSeconds,
-      gameConfig.readinessPauseThresholdSeconds,
-      5
-    ),
-    levelTestSettings: mergedLevelTestSettings
-  };
-
-  const settingsRef = doc(db, "settings", "game");
-  await setDoc(settingsRef, normalized, { merge: true });
-  applyGameSettings(normalized);
-  return gameConfig;
-}
-
-loadGameSettings();
-
-export function calculateStyleLevel(totalCorrect) {
-  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
-  const base = sanitizeNonNegativeInt(gameConfig.baseStyleLevel, DEFAULT_GAME_CONFIG.baseStyleLevel, 0);
-  return base + Math.floor(safeCorrect / gameConfig.stepPerStyleLevel);
-}
-
-export function calculateElementLevel(totalCorrect) {
-  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
-  const level = Math.floor(safeCorrect / gameConfig.stepPerElementLevel);
-  return Math.min(level, gameConfig.maxElementLevel);
-}
-=== FILE: ./src/utils/styleTheme.js ===
-// src/utils/styleTheme.js
-import { DEFAULT_GAME_CONFIG, gameConfig } from '../config/gameConfig.js';
-
-const GOLDEN_ANGLE = 137.508;
-const BASE_HUE = 205; // Стартовый оттенок после витрины evolution.css
-const EVOLUTION_SLOTS_COUNT = 10; // Уровни 10..19 в evolution.css
-
-function normalizeHue(hue) {
-  return ((hue % 360) + 360) % 360;
-}
-
-function getBaseStyleLevel() {
-  const raw = Number(gameConfig?.baseStyleLevel);
-  if (!Number.isFinite(raw) || raw < 0) {
-    return DEFAULT_GAME_CONFIG.baseStyleLevel;
+  function setPauseThresholdMs(nextThresholdMs) {
+    const parsed = Number(nextThresholdMs);
+    if (Number.isFinite(parsed) && parsed >= 5000) {
+      const nextThreshold = Math.floor(parsed);
+      if (nextThreshold !== currentPauseThresholdMs) {
+        currentPauseThresholdMs = nextThreshold;
+        const slowFallbackMs = Math.max(TARGET_FAST_MS + 1000, currentPauseThresholdMs * 0.72);
+        attempts = attempts.map((item) => {
+          const isPauseFiltered = item.activeMs > currentPauseThresholdMs || item.isPauseFiltered;
+          const activeMs = isPauseFiltered && item.activeMs > slowFallbackMs ? slowFallbackMs : item.activeMs;
+          return {
+            ...item,
+            isPauseFiltered,
+            activeMs,
+            speedScore: recalculateSpeedScore(activeMs, isPauseFiltered)
+          };
+        });
+      }
+    }
   }
-  return Math.floor(raw);
-}
 
-function getGeneratedStyleThreshold() {
-  return getBaseStyleLevel() + EVOLUTION_SLOTS_COUNT;
-}
+  function beginQuestion(nowMs = Date.now()) {
+    questionStartMs = nowMs;
+    awayStartedMs = null;
+    accumulatedAwayMs = 0;
+  }
 
-/**
- * Генерирует мягкую светлую пастельную тему с высоким контрастом текста
- * для уровней стиля начиная с порога генерации (по умолчанию с 20-го и выше).
- */
-export function getPastelThemeForLevel(styleLevel) {
-  const numericLevel = Number(styleLevel);
-  const safeLevel = Number.isFinite(numericLevel) ? numericLevel : getBaseStyleLevel();
-  const threshold = getGeneratedStyleThreshold();
-  const stepIndex = Math.max(0, safeLevel - threshold);
-  const hue = Math.round(normalizeHue(BASE_HUE + stepIndex * GOLDEN_ANGLE));
+  function handleAwayStart(nowMs = Date.now()) {
+    if (questionStartMs !== null && awayStartedMs === null) {
+      awayStartedMs = nowMs;
+    }
+  }
 
-  // Приглушённая насыщенность и высокая светлота — пастель без режущих глаз цветов
-  const saturation = 28;
-  const bgLightness = 94;
-  const btnLightness = 88;
-  const borderLightness = 72;
-  const accentLightness = 38;
-  const accentSat = 46;
+  function handleAwayEnd(nowMs = Date.now()) {
+    if (awayStartedMs !== null) {
+      accumulatedAwayMs += Math.max(0, nowMs - awayStartedMs);
+      awayStartedMs = null;
+    }
+  }
 
-  const radiusPx = Math.min(10, 8 + Math.floor(stepIndex / 3));
+  function calculateSpeedScore(activeMs, isPauseFiltered) {
+    return recalculateSpeedScore(activeMs, isPauseFiltered);
+  }
+
+  function recordAttempt(isCorrect, nowMs = Date.now()) {
+    if (awayStartedMs !== null) {
+      handleAwayEnd(nowMs);
+    }
+
+    const rawElapsedMs = questionStartMs !== null
+      ? Math.max(0, nowMs - questionStartMs - accumulatedAwayMs)
+      : TARGET_FAST_MS;
+
+    const isPauseFiltered = rawElapsedMs > currentPauseThresholdMs;
+    const slowFallbackMs = Math.max(TARGET_FAST_MS + 1000, currentPauseThresholdMs * 0.72);
+    const activeMs = isPauseFiltered ? slowFallbackMs : rawElapsedMs;
+    const speedScore = calculateSpeedScore(activeMs, isPauseFiltered);
+
+    attempts.push({
+      isCorrect: Boolean(isCorrect),
+      activeMs,
+      speedScore,
+      isPauseFiltered,
+      timestamp: nowMs
+    });
+
+    if (attempts.length > safeWindow) {
+      attempts = attempts.slice(attempts.length - safeWindow);
+    }
+
+    beginQuestion(nowMs);
+  }
+
+  function getReadiness() {
+    const count = attempts.length;
+    if (count === 0) {
+      return {
+        percent: 0,
+        sampleSize: 0,
+        minSampleSize: 6,
+        accuracyRatio: 0,
+        avgActiveSeconds: 0,
+        status: 'collecting',
+        label: 'Готовность: мало данных',
+        hint: 'Ответьте на несколько вопросов'
+      };
+    }
+
+    const correctCount = attempts.filter((a) => a.isCorrect).length;
+    const accuracyRatio = correctCount / count;
+    const normalizedAccuracy = Math.min(1, accuracyRatio / safePassRatio);
+
+    const avgSpeedScore =
+      attempts.reduce((sum, item) => sum + item.speedScore, 0) / count;
+
+    const nonPaused = attempts.filter((a) => !a.isPauseFiltered);
+    const avgActiveMs = nonPaused.length > 0
+      ? nonPaused.reduce((sum, item) => sum + item.activeMs, 0) / nonPaused.length
+      : attempts.reduce((sum, item) => sum + item.activeMs, 0) / count;
+
+    const sampleConfidence = Math.min(1, count / 6);
+    const rawScore = (normalizedAccuracy * 0.68 + avgSpeedScore * 0.32) * sampleConfidence;
+    const percent = Math.max(0, Math.min(100, Math.round(rawScore * 100)));
+
+    let status = 'low';
+    let label = `Готовность: ${percent}%`;
+    let hint = 'Больше практики и точности';
+
+    if (count < 6) {
+      status = 'collecting';
+      hint = `Ещё ${6 - count} отв. для точной оценки`;
+    } else if (percent >= 80 && accuracyRatio >= safePassRatio * 0.9) {
+      status = 'ready';
+      hint = 'Можно пробовать тест';
+    } else if (percent >= 50) {
+      status = 'almost';
+      hint = accuracyRatio < safePassRatio
+        ? 'Подтяните точность ответов'
+        : 'Ускоряйте темп ответов';
+    }
+
+    return {
+      percent,
+      sampleSize: count,
+      minSampleSize: 6,
+      accuracyRatio,
+      avgActiveSeconds: Number((avgActiveMs / 1000).toFixed(1)),
+      status,
+      label,
+      hint
+    };
+  }
+
+  function getAttempts() {
+    return attempts.map((item) => ({ ...item }));
+  }
+
+  function loadAttempts(nextAttempts = []) {
+    attempts = Array.isArray(nextAttempts)
+      ? nextAttempts.map(normalizeAttemptItem).filter(Boolean).slice(-safeWindow)
+      : [];
+  }
+
+  function reset() {
+    attempts = [];
+    questionStartMs = null;
+    awayStartedMs = null;
+    accumulatedAwayMs = 0;
+  }
 
   return {
-    hue,
-    backgroundColor: `hsl(${hue}, ${saturation}%, ${bgLightness}%)`,
-    color: '#0f172a',
-    btnBg: `hsl(${hue}, ${saturation}%, ${btnLightness}%)`,
-    btnBorder: `hsl(${hue}, ${Math.min(42, saturation + 10)}%, ${borderLightness}%)`,
-    btnColor: '#0f172a',
-    accent: `hsl(${hue}, ${accentSat}%, ${accentLightness}%)`,
-    accentBg: `hsla(${hue}, ${accentSat}%, ${accentLightness}%, 0.14)`,
-    boxShadow: `0 3px 8px hsla(${hue}, 35%, 25%, 0.08)`,
-    borderRadius: `${radiusPx}px`
+    setPauseThresholdMs,
+    beginQuestion,
+    handleAwayStart,
+    handleAwayEnd,
+    recordAttempt,
+    getReadiness,
+    getAttempts,
+    loadAttempts,
+    reset
   };
-}
-
-/**
- * Применяет уровень стиля к document.body:
- * - нормализует уровень так, чтобы он не опускался ниже baseStyleLevel (по умолчанию 10)
- * - [base..base+9] (по умолчанию 10..19) — стили из evolution.css
- * - >= base+10 (по умолчанию 20+) — бесконечная светлая пастельная палитра по золотому углу
- */
-export function applyStyleLevelToBody(styleLevel) {
-  const body = document.body;
-  if (!body) return;
-
-  const baseLevel = getBaseStyleLevel();
-  const numericLevel = Number(styleLevel);
-  const effectiveLevel = Number.isFinite(numericLevel)
-    ? Math.max(baseLevel, Math.floor(numericLevel))
-    : baseLevel;
-
-  body.setAttribute('data-level', String(effectiveLevel));
-  body.setAttribute('data-theme-mode', effectiveLevel >= baseLevel + 1 ? 'dark-or-evolved' : 'light');
-
-  const pastelVars = [
-    'background-color',
-    'color',
-    '--border-radius',
-    '--box-shadow',
-    '--btn-bg',
-    '--btn-border',
-    '--btn-color',
-    '--accent',
-    '--accent-bg'
-  ];
-
-  const threshold = getGeneratedStyleThreshold();
-
-  if (effectiveLevel < threshold) {
-    pastelVars.forEach((prop) => body.style.removeProperty(prop));
-    return;
-  }
-
-  const theme = getPastelThemeForLevel(effectiveLevel);
-  body.style.setProperty('background-color', theme.backgroundColor);
-  body.style.setProperty('color', theme.color);
-  body.style.setProperty('--border-radius', theme.borderRadius);
-  body.style.setProperty('--box-shadow', theme.boxShadow);
-  body.style.setProperty('--btn-bg', theme.btnBg);
-  body.style.setProperty('--btn-border', theme.btnBorder);
-  body.style.setProperty('--btn-color', theme.btnColor);
-  body.style.setProperty('--accent', theme.accent);
-  body.style.setProperty('--accent-bg', theme.accentBg);
 }
 === FILE: ./src/style.css ===
 :root {
@@ -2310,1557 +2360,6 @@ code {
     border-right-color: var(--border);
   }
 }
-=== FILE: ./src/styles/evolution.css ===
-/* src/styles/evolution.css */
-
-:root {
-  --app-vh: 1dvh;
-  --full-app-height: calc(var(--app-vh, 1dvh) * 100);
-}
-
-html, body {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: var(--full-app-height);
-  max-height: var(--full-app-height);
-  overflow: hidden;
-  overscroll-behavior: none;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  transition: background-color 0.4s ease, color 0.4s ease;
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-#app {
-  width: 100%;
-  max-width: 480px;
-  height: var(--full-app-height);
-  max-height: var(--full-app-height);
-  overflow: hidden;
-  padding-top: max(12px, env(safe-area-inset-top));
-  padding-bottom: max(14px, env(safe-area-inset-bottom));
-  padding-left: 16px;
-  padding-right: 16px;
-  box-sizing: border-box;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: clamp(8px, 1.5dvh, 18px);
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-/* Резиновые размеры элементов с увеличенным потолком для высоких экранов */
-:root {
-  --key-height: clamp(40px, 7.6dvh, 72px);
-  --key-font-size: clamp(18px, 2.8dvh, 25px);
-  --key-gap: clamp(5px, 1.1dvh, 12px);
-  --ui-gap: clamp(6px, 1.4dvh, 16px);
-  --task-font-size: clamp(24px, 4dvh, 34px);
-  --counter-font-size: clamp(22px, 3.6dvh, 30px);
-  --input-height: clamp(44px, 7dvh, 62px);
-  --input-font-size: clamp(20px, 3.2dvh, 26px);
-  --option-padding: clamp(10px, 1.8dvh, 18px);
-  --option-font-size: clamp(17px, 2.6dvh, 22px);
-}
-
-/* Уровень 10: Индиго-классика — стартовый уровень стиля */
-body[data-level="10"] {
-  background-color: #eef2ff; color: #1e1b4b; font-family: system-ui, sans-serif;
-  --border-radius: 7px; --box-shadow: 0 5px 12px rgba(79, 70, 229, 0.14); --btn-bg: #ffffff; --btn-border: #a5b4fc; --btn-color: #1e1b4b;
-  --accent: #4f46e5; --accent-bg: rgba(79, 70, 229, 0.14);
-}
-
-/* Уровень 11: Сумерки — переход к тёмным кнопкам и окну ввода с высоким контрастом текста */
-body[data-level="11"] {
-  background-color: #cbd5e1; color: #0f172a; font-family: system-ui, sans-serif;
-  --border-radius: 8px; --box-shadow: 0 6px 14px rgba(15, 23, 42, 0.18); --btn-bg: #1e293b; --btn-border: #64748b; --btn-color: #f8fafc;
-  --accent: #0284c7; --accent-bg: rgba(2, 132, 199, 0.16);
-}
-
-/* Уровень 12: Тёмная тема — старт ночного режима и голубой неон */
-body[data-level="12"] {
-  background-color: #1e293b; color: #f8fafc; font-family: system-ui, sans-serif;
-  --border-radius: 8px; --box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35); --btn-bg: #0f172a; --btn-border: #475569; --btn-color: #f8fafc;
-  --accent: #38bdf8; --accent-bg: rgba(56, 189, 248, 0.16);
-}
-
-/* Уровень 13: Глубокий сланец — усиление контраста и лёгкое свечение */
-body[data-level="13"] {
-  background-color: #172033; color: #f8fafc; font-family: system-ui, sans-serif;
-  --border-radius: 8px; --box-shadow: 0 0 12px rgba(56, 189, 248, 0.16); --btn-bg: #0d1424; --btn-border: #38bdf8; --btn-color: #f8fafc;
-  --accent: #38bdf8; --accent-bg: rgba(56, 189, 248, 0.18);
-}
-
-/* Уровень 14: Бирюзовая ночь — свежий неоново-мятный акцент в темноте */
-body[data-level="14"] {
-  background-color: #111c24; color: #f0fdfa; font-family: system-ui, sans-serif;
-  --border-radius: 9px; --box-shadow: 0 0 14px rgba(45, 212, 191, 0.18); --btn-bg: #091117; --btn-border: #2dd4bf; --btn-color: #f0fdfa;
-  --accent: #2dd4bf; --accent-bg: rgba(45, 212, 191, 0.18);
-}
-
-/* Уровень 15: Полночный графит — насыщенный тёмный фон и яркий голубой */
-body[data-level="15"] {
-  background-color: #0f172a; color: #ffffff; font-family: system-ui, sans-serif;
-  --border-radius: 9px; --box-shadow: 0 0 16px rgba(56, 189, 248, 0.22); --btn-bg: #1e293b; --btn-border: #60a5fa; --btn-color: #ffffff;
-  --accent: #60a5fa; --accent-bg: rgba(96, 165, 250, 0.2);
-}
-
-/* Уровень 16: Неоновый индиго — глубина и выразительный ореол */
-body[data-level="16"] {
-  background-color: #0c1326; color: #ffffff; font-family: system-ui, sans-serif;
-  --border-radius: 9px; --box-shadow: 0 0 18px rgba(129, 140, 148, 0.24); --btn-bg: #151f38; --btn-border: #818cf8; --btn-color: #ffffff;
-  --accent: #818cf8; --accent-bg: rgba(129, 140, 148, 0.22);
-}
-
-/* Уровень 17: Фиолетовый импульс — переход к сиренево-фиолетовому неону */
-body[data-level="17"] {
-  background-color: #120d24; color: #ffffff; font-family: system-ui, sans-serif;
-  --border-radius: 10px; --box-shadow: 0 0 18px rgba(192, 132, 252, 0.24); --btn-bg: #1b1436; --btn-border: #c084fc; --btn-color: #ffffff;
-  --accent: #c084fc; --accent-bg: rgba(192, 132, 252, 0.22);
-}
-
-/* Уровень 18: Кибер-пурпур — яркий акцент и плотный ночной контраст */
-body[data-level="18"] {
-  background-color: #0b0818; color: #ffffff; font-family: system-ui, sans-serif;
-  --border-radius: 10px; --box-shadow: 0 0 20px rgba(217, 70, 239, 0.25); --btn-bg: #15102b; --btn-border: #e879f9; --btn-color: #ffffff;
-  --accent: #e879f9; --accent-bg: rgba(232, 121, 249, 0.24);
-}
-
-/* Уровень 19: Максимум — глубокий тёмный стиль с умеренным неоновым свечением */
-body[data-level="19"] {
-  background-color: #050811; color: #ffffff; font-family: system-ui, sans-serif;
-  --border-radius: 10px; --box-shadow: 0 0 22px rgba(192, 132, 252, 0.32); --btn-bg: #0f172a; --btn-border: #c084fc; --btn-color: #ffffff;
-  --accent: #c084fc; --accent-bg: rgba(192, 132, 252, 0.28);
-}
-
-/* Равномерное распределение трех главных зон по вертикали */
-.app-header {
-  flex: 0 1 auto;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-evenly;
-}
-
-.app-main {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.app-footer {
-  flex: 0 1 auto;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-}
-
-/* Прогресс-бар готовности к тесту под текстом с гарантией читаемости */
-.readiness-box {
-  --rd-progress: 0%;
-  --rd-fill: rgba(56, 189, 248, 0.34);
-  --rd-track: rgba(148, 163, 184, 0.16);
-  --rd-border: rgba(56, 189, 248, 0.55);
-  --rd-text: currentColor;
-  --rd-hint: currentColor;
-  --rd-halo: rgba(255, 255, 255, 0.85);
-
-  position: relative;
-  overflow: hidden;
-  width: 100%;
-  min-height: clamp(28px, 4.2dvh, 36px);
-  display: flex;
-  align-items: center;
-  border-radius: var(--border-radius, 6px);
-  background: var(--rd-track);
-  border: 1.5px solid var(--rd-border);
-  box-sizing: border-box;
-  text-align: left;
-}
-
-.readiness-box.readiness-ready {
-  --rd-fill: rgba(34, 197, 94, 0.34);
-  --rd-border: rgba(22, 163, 74, 0.65);
-  --rd-hint: #15803d;
-}
-
-.readiness-box.readiness-almost {
-  --rd-fill: rgba(234, 179, 8, 0.36);
-  --rd-border: rgba(202, 138, 4, 0.68);
-  --rd-hint: #a16207;
-}
-
-.readiness-box.readiness-low {
-  --rd-fill: rgba(239, 68, 68, 0.34);
-  --rd-border: rgba(220, 38, 38, 0.65);
-  --rd-hint: #b91c1c;
-}
-
-.readiness-box.readiness-collecting {
-  --rd-fill: rgba(56, 189, 248, 0.34);
-  --rd-border: rgba(2, 132, 199, 0.6);
-  --rd-hint: #0369a1;
-}
-
-/* На тёмных темах эволюции (уровни 11+) усиливаем контраст подсказки и ореол текста */
-body[data-level="11"] .readiness-box,
-body[data-level="12"] .readiness-box,
-body[data-level="13"] .readiness-box,
-body[data-level="14"] .readiness-box,
-body[data-level="15"] .readiness-box,
-body[data-level="16"] .readiness-box,
-body[data-level="17"] .readiness-box,
-body[data-level="18"] .readiness-box,
-body[data-level="19"] .readiness-box {
-  --rd-track: rgba(15, 23, 42, 0.45);
-  --rd-halo: rgba(2, 6, 23, 0.92);
-}
-
-body[data-level="11"] .readiness-box.readiness-ready,
-body[data-level="12"] .readiness-box.readiness-ready,
-body[data-level="13"] .readiness-box.readiness-ready,
-body[data-level="14"] .readiness-box.readiness-ready,
-body[data-level="15"] .readiness-box.readiness-ready,
-body[data-level="16"] .readiness-box.readiness-ready,
-body[data-level="17"] .readiness-box.readiness-ready,
-body[data-level="18"] .readiness-box.readiness-ready,
-body[data-level="19"] .readiness-box.readiness-ready {
-  --rd-fill: rgba(34, 197, 94, 0.36);
-  --rd-hint: #86efac;
-}
-
-body[data-level="11"] .readiness-box.readiness-almost,
-body[data-level="12"] .readiness-box.readiness-almost,
-body[data-level="13"] .readiness-box.readiness-almost,
-body[data-level="14"] .readiness-box.readiness-almost,
-body[data-level="15"] .readiness-box.readiness-almost,
-body[data-level="16"] .readiness-box.readiness-almost,
-body[data-level="17"] .readiness-box.readiness-almost,
-body[data-level="18"] .readiness-box.readiness-almost,
-body[data-level="19"] .readiness-box.readiness-almost {
-  --rd-fill: rgba(234, 179, 8, 0.36);
-  --rd-hint: #fde047;
-}
-
-body[data-level="11"] .readiness-box.readiness-low,
-body[data-level="12"] .readiness-box.readiness-low,
-body[data-level="13"] .readiness-box.readiness-low,
-body[data-level="14"] .readiness-box.readiness-low,
-body[data-level="15"] .readiness-box.readiness-low,
-body[data-level="16"] .readiness-box.readiness-low,
-body[data-level="17"] .readiness-box.readiness-low,
-body[data-level="18"] .readiness-box.readiness-low,
-body[data-level="19"] .readiness-box.readiness-low {
-  --rd-fill: rgba(239, 68, 68, 0.36);
-  --rd-hint: #fca5a5;
-}
-
-body[data-level="11"] .readiness-box.readiness-collecting,
-body[data-level="12"] .readiness-box.readiness-collecting,
-body[data-level="13"] .readiness-box.readiness-collecting,
-body[data-level="14"] .readiness-box.readiness-collecting,
-body[data-level="15"] .readiness-box.readiness-collecting,
-body[data-level="16"] .readiness-box.readiness-collecting,
-body[data-level="17"] .readiness-box.readiness-collecting,
-body[data-level="18"] .readiness-box.readiness-collecting,
-body[data-level="19"] .readiness-box.readiness-collecting {
-  --rd-fill: rgba(56, 189, 248, 0.36);
-  --rd-hint: #7dd3fc;
-}
-
-.readiness-progress-bar {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.readiness-progress-fill {
-  width: var(--rd-progress, 0%);
-  height: 100%;
-  background: var(--rd-fill);
-  transition: width 0.28s ease-out, background-color 0.3s ease;
-}
-
-.readiness-content {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  padding: 5px 9px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: clamp(11.5px, 1.85dvh, 13px);
-  line-height: 1.2;
-  box-sizing: border-box;
-}
-
-.readiness-label {
-  color: var(--rd-text);
-  white-space: nowrap;
-  flex-shrink: 0;
-  text-shadow: 0 0 6px var(--rd-halo), 0 1px 2px var(--rd-halo);
-}
-
-.readiness-hint {
-  color: var(--rd-hint);
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  text-align: right;
-  text-shadow: 0 0 6px var(--rd-halo), 0 1px 2px var(--rd-halo);
-}
-
-/* Поле ввода ответа с точным и плавным позиционированием курсора */
-#answer-display {
-  width: 100%;
-  box-sizing: border-box;
-  border-radius: var(--border-radius, 0px);
-  box-shadow: var(--box-shadow, none);
-  border: 2px solid var(--btn-border, currentColor);
-  background: var(--btn-bg, inherit);
-  color: var(--btn-color, inherit);
-  transition: border-color 0.25s ease, background-color 0.25s ease, box-shadow 0.25s ease;
-
-  font-size: var(--input-font-size);
-  text-align: left;
-  height: var(--input-height);
-  min-height: var(--input-height);
-  padding: 4px 12px;
-  outline: none;
-  caret-color: var(--accent, currentColor);
-
-  -webkit-touch-callout: default;
-  -webkit-user-select: text;
-  user-select: text;
-}
-
-/* Все обычные кнопки интерфейса */
-button {
-  border-radius: var(--border-radius, 0px);
-  box-shadow: var(--box-shadow, none);
-  border: 2px solid var(--btn-border, currentColor);
-  background: var(--btn-bg, inherit);
-  color: var(--btn-color, inherit);
-  transition: all 0.3s ease;
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-/* Кнопки верхней панели и фильтров */
-#words-btn,
-#rules-btn {
-  padding: clamp(7px, 1.3dvh, 12px) 11px !important;
-  font-size: clamp(13px, 2dvh, 15px) !important;
-}
-
-#prev-task-btn {
-  padding: clamp(7px, 1.3dvh, 12px) 9px !important;
-  font-size: clamp(14px, 2.1dvh, 16px) !important;
-}
-
-#start-test-btn {
-  background: var(--accent) !important;
-  color: #fff !important;
-  border: 2px solid var(--accent) !important;
-  padding: clamp(9px, 1.6dvh, 15px) !important;
-  font-size: clamp(14px, 2.2dvh, 17px) !important;
-}
-
-.cat-filter-btn {
-  padding: clamp(8px, 1.5dvh, 14px) 6px !important;
-  font-size: clamp(13px, 2.1dvh, 16px) !important;
-}
-
-/* Варианты ответов (англ -> рус) */
-.option-btn {
-  padding: var(--option-padding) !important;
-  font-size: var(--option-font-size) !important;
-}
-
-/* Стили клавиатуры и кнопок */
-#keyboard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--key-gap);
-}
-
-.kb-row {
-  display: flex;
-  justify-content: center;
-  gap: var(--key-gap);
-  margin-bottom: 0;
-}
-
-.kb-btn {
-  flex: 1;
-  height: var(--key-height);
-  font-size: var(--key-font-size);
-  font-weight: bold;
-  background: var(--btn-bg, #fff);
-  color: var(--btn-color, inherit);
-  border: 2px solid var(--btn-border, #000);
-  border-radius: var(--border-radius, 4px);
-  box-shadow: var(--box-shadow, none);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  cursor: pointer;
-  padding: 0;
-  transition: background 0.15s ease, color 0.15s ease;
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-.kb-btn:active {
-  background: var(--accent);
-  color: #fff;
-}
-
-/* Анимация встряски при ошибке */
-@keyframes shakeAnimation {
-  0%, 100% { transform: translateX(0); }
-  20%, 60% { transform: translateX(-6px); }
-  40%, 80% { transform: translateX(6px); }
-}
-
-.shake-effect {
-  animation: shakeAnimation 0.4s ease;
-  border-color: #ef4444 !important;
-}
-
-/* Зеленая подсветка при правильном ответе */
-.success-flash {
-  border-color: #22c55e !important;
-  background-color: rgba(34, 197, 94, 0.1) !important;
-  transition: all 0.2s ease;
-}
-=== FILE: ./src/components/settingsModal.js ===
-// src/components/settingsModal.js
-import { loadFullUserStats, formatStatsDuration, getLocalDateKey } from '../utils/statsTracker.js';
-import { showProjectPresentation } from './onboarding.js';
-import { openHowToLearnModal, HOW_TO_LEARN_SECTION_TITLE } from './howToLearnModal.js';
-import { openTeachersModal, TEACHERS_SECTION_TITLE } from './teachersModal.js';
-import { openFeedbackModal, FEEDBACK_SECTION_TITLE } from './feedbackModal.js';
-import {
-  isEnglishPhraseSpeechEnabled,
-  setEnglishPhraseSpeechEnabled
-} from '../utils/speechFeedback.js';
-import {
-  registerOverlayOpen,
-  closeOverlayByUi,
-  isOverlayOpen
-} from '../utils/overlayStack.js';
-
-const SETTINGS_MODAL_ID = 'settings-modal';
-const SETTINGS_STYLE_ID = 'settings-modal-styles';
-const SETTINGS_OVERLAY_KEY = 'settings-modal';
-const STATS_OVERLAY_KEY = 'settings-stats';
-
-const MONTH_NAMES = [
-  'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
-  'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
-];
-
-const WEEKDAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-
-let currentStatsPeriod = 'days'; // 'days' | 'months' | 'years'
-let selectedYear = new Date().getFullYear();
-let selectedMonth = new Date().getMonth(); // 0..11
-let cachedStatsMap = {};
-let currentStatsUser = null;
-let currentModalCallbacks = {};
-
-function getGoogleAccountName(user) {
-  if (!user) return 'Гость';
-  if (typeof user.displayName === 'string' && user.displayName.trim()) {
-    return user.displayName.trim();
-  }
-  if (typeof user.email === 'string' && user.email.trim()) {
-    return user.email.trim();
-  }
-  return 'Пользователь Google';
-}
-
-function escapeHtml(text) {
-  return String(text || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function ensureSettingsStyles() {
-  if (document.getElementById(SETTINGS_STYLE_ID)) return;
-
-  const style = document.createElement('style');
-  style.id = SETTINGS_STYLE_ID;
-  style.textContent = `
-    #${SETTINGS_MODAL_ID} {
-      display: none;
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100dvh;
-      background: #f8fafc;
-      color: #0f172a;
-      z-index: 2200;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      padding: max(16px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom)) 16px;
-      box-sizing: border-box;
-      font-family: system-ui, -apple-system, sans-serif;
-      text-align: left;
-    }
-
-    #${SETTINGS_MODAL_ID}.open {
-      display: block;
-    }
-
-    .st-wrapper {
-      max-width: 520px;
-      margin: 0 auto;
-    }
-
-    .st-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding-bottom: 14px;
-      margin-bottom: 16px;
-      border-bottom: 1px solid #cbd5e1;
-      gap: 10px;
-    }
-
-    .st-title {
-      margin: 0;
-      font-size: 22px;
-      font-weight: 700;
-      color: #0f172a;
-    }
-
-    .st-btn-icon {
-      padding: 8px 14px;
-      background: #ffffff;
-      color: #0f172a;
-      border: 1px solid #cbd5e1;
-      border-radius: 10px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
-    }
-
-    .st-menu-item {
-      width: 100%;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 16px 18px;
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 14px;
-      color: #0f172a;
-      font-size: 17px;
-      font-weight: 600;
-      cursor: pointer;
-      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
-      transition: border-color 0.2s ease, background 0.2s ease;
-    }
-
-    .st-menu-item:active {
-      background: #f1f5f9;
-      border-color: #0284c7;
-    }
-
-    .st-toggle-card {
-      width: 100%;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 14px;
-      padding: 16px 18px;
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 14px;
-      color: #0f172a;
-      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
-      box-sizing: border-box;
-    }
-
-    .st-toggle-title {
-      font-size: 17px;
-      font-weight: 600;
-      color: #0f172a;
-      line-height: 1.25;
-    }
-
-    .st-toggle-desc {
-      font-size: 13px;
-      color: #64748b;
-      margin-top: 4px;
-      line-height: 1.35;
-    }
-
-    .st-switch {
-      position: relative;
-      display: inline-block;
-      width: 50px;
-      height: 28px;
-      flex-shrink: 0;
-    }
-
-    .st-switch input {
-      opacity: 0;
-      width: 0;
-      height: 0;
-    }
-
-    .st-slider {
-      position: absolute;
-      cursor: pointer;
-      inset: 0;
-      background-color: #cbd5e1;
-      transition: 0.2s ease;
-      border-radius: 999px;
-    }
-
-    .st-slider:before {
-      position: absolute;
-      content: "";
-      height: 22px;
-      width: 22px;
-      left: 3px;
-      bottom: 3px;
-      background-color: #ffffff;
-      transition: 0.2s ease;
-      border-radius: 50%;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
-    }
-
-    .st-switch input:checked + .st-slider {
-      background-color: #0284c7;
-    }
-
-    .st-switch input:checked + .st-slider:before {
-      transform: translateX(22px);
-    }
-
-    /* Поле с именем аккаунта Google */
-    .st-google-user-box {
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 12px;
-      padding: 10px 14px;
-      margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
-    }
-
-    .st-google-user-label {
-      font-size: 13px;
-      font-weight: 600;
-      color: #64748b;
-      white-space: nowrap;
-    }
-
-    .st-google-user-name {
-      font-size: 15px;
-      font-weight: 700;
-      color: #0f172a;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .st-tabs {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 6px;
-      background: #e2e8f0;
-      padding: 5px;
-      border-radius: 12px;
-      border: 1px solid #cbd5e1;
-      margin-bottom: 14px;
-    }
-
-    .st-tab-btn {
-      padding: 9px 6px;
-      border: none;
-      border-radius: 9px;
-      background: transparent;
-      color: #475569;
-      font-size: 14px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
-
-    .st-tab-btn.active {
-      background: #0284c7;
-      color: #ffffff;
-    }
-
-    .st-nav-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 12px;
-      padding: 8px 12px;
-      margin-bottom: 12px;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
-    }
-
-    .st-nav-arrow {
-      background: #f1f5f9;
-      border: 1px solid #cbd5e1;
-      color: #0f172a;
-      width: 34px;
-      height: 34px;
-      border-radius: 8px;
-      font-size: 16px;
-      font-weight: 700;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .st-nav-label {
-      font-size: 16px;
-      font-weight: 700;
-      color: #0f172a;
-    }
-
-    .st-summary-card {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      margin-bottom: 14px;
-    }
-
-    .st-summary-box {
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 12px;
-      padding: 12px;
-      text-align: center;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
-    }
-
-    .st-summary-val {
-      font-size: 22px;
-      font-weight: 800;
-      color: #0284c7;
-      line-height: 1.2;
-    }
-
-    .st-summary-lbl {
-      font-size: 12px;
-      color: #475569;
-      margin-top: 4px;
-    }
-
-    .st-weekdays {
-      display: grid;
-      grid-template-columns: repeat(7, 1fr);
-      gap: 4px;
-      margin-bottom: 6px;
-      text-align: center;
-      font-size: 12px;
-      font-weight: 700;
-      color: #475569;
-    }
-
-    .st-days-grid {
-      display: grid;
-      grid-template-columns: repeat(7, 1fr);
-      gap: 5px;
-    }
-
-    .st-day-cell {
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 10px;
-      padding: 5px 2px;
-      min-height: 62px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: space-between;
-      box-sizing: border-box;
-    }
-
-    .st-day-cell.empty {
-      background: transparent;
-      border-color: transparent;
-    }
-
-    .st-day-cell.has-activity {
-      border-color: #38bdf8;
-      background: #f0f9ff;
-    }
-
-    .st-day-cell.today {
-      border: 2px solid #16a34a;
-    }
-
-    .st-day-num {
-      font-size: 10px;
-      color: #64748b;
-      align-self: flex-end;
-      padding-right: 4px;
-      line-height: 1;
-    }
-
-    .st-day-tasks {
-      font-size: 17px;
-      font-weight: 800;
-      color: #0f172a;
-      line-height: 1.1;
-    }
-
-    .st-day-cell.no-activity .st-day-tasks {
-      color: #94a3b8;
-      font-weight: 600;
-    }
-
-    .st-day-time {
-      font-size: 10px;
-      color: #0284c7;
-      line-height: 1.1;
-      text-align: center;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 100%;
-    }
-
-    .st-day-cell.no-activity .st-day-time {
-      color: #94a3b8;
-    }
-
-    .st-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .st-list-card {
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 12px;
-      padding: 12px 16px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      cursor: pointer;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-    }
-
-    .st-list-card.has-activity {
-      border-color: #38bdf8;
-      background: #f0f9ff;
-    }
-
-    .st-list-title {
-      font-size: 16px;
-      font-weight: 700;
-      color: #0f172a;
-    }
-
-    .st-list-metrics {
-      text-align: right;
-    }
-
-    .st-list-tasks {
-      font-size: 20px;
-      font-weight: 800;
-      color: #0f172a;
-      line-height: 1.15;
-    }
-
-    .st-list-time {
-      font-size: 12px;
-      color: #0284c7;
-      margin-top: 2px;
-    }
-  `;
-  document.head.appendChild(style);
-}
-
-function getSettingsModalElement() {
-  ensureSettingsStyles();
-  let modal = document.getElementById(SETTINGS_MODAL_ID);
-  if (!modal) {
-    modal = document.createElement('div');
-    modal.id = SETTINGS_MODAL_ID;
-    document.body.appendChild(modal);
-  }
-  return modal;
-}
-
-function hideSettingsModalDom() {
-  const modal = document.getElementById(SETTINGS_MODAL_ID);
-  if (modal) {
-    modal.classList.remove('open');
-  }
-}
-
-function returnFromStatsToMenuDom() {
-  const modal = document.getElementById(SETTINGS_MODAL_ID);
-  if (modal && modal.classList.contains('open')) {
-    renderSettingsMenu(currentStatsUser);
-  }
-}
-
-function backFromStatsToMenu() {
-  if (isOverlayOpen(STATS_OVERLAY_KEY)) {
-    closeOverlayByUi(STATS_OVERLAY_KEY, returnFromStatsToMenuDom);
-  } else {
-    returnFromStatsToMenuDom();
-  }
-}
-
-export function isSettingsModalOpen() {
-  const modal = document.getElementById(SETTINGS_MODAL_ID);
-  return Boolean(modal && modal.classList.contains('open')) || isOverlayOpen(SETTINGS_OVERLAY_KEY);
-}
-
-export function closeSettingsModal() {
-  if (isOverlayOpen(STATS_OVERLAY_KEY)) {
-    closeOverlayByUi(STATS_OVERLAY_KEY, null);
-  }
-  closeOverlayByUi(SETTINGS_OVERLAY_KEY, hideSettingsModalDom);
-}
-
-function openSubmenuFromSettings(openSubmenuFn) {
-  const modal = getSettingsModalElement();
-  modal.classList.add('open');
-  if (!isOverlayOpen(SETTINGS_OVERLAY_KEY)) {
-    registerOverlayOpen(SETTINGS_OVERLAY_KEY, hideSettingsModalDom);
-  }
-  openSubmenuFn();
-}
-
-export function openSettingsModal({ user, onBeforeOpen, onToggleEnglishSpeech } = {}) {
-  currentStatsUser = user;
-  currentModalCallbacks = { onToggleEnglishSpeech };
-
-  if (typeof onBeforeOpen === 'function') {
-    onBeforeOpen();
-  }
-
-  const wasAlreadyOpen = isSettingsModalOpen();
-  const modal = getSettingsModalElement();
-  modal.classList.add('open');
-  modal.scrollTop = 0;
-
-  if (!wasAlreadyOpen) {
-    registerOverlayOpen(SETTINGS_OVERLAY_KEY, hideSettingsModalDom);
-  }
-
-  renderSettingsMenu(user);
-}
-
-function renderSettingsMenu(user) {
-  currentStatsUser = user;
-  const modal = getSettingsModalElement();
-  const enSpeechEnabled = isEnglishPhraseSpeechEnabled();
-
-  modal.innerHTML = `
-    <div class="st-wrapper">
-      <div class="st-header">
-        <h2 class="st-title">⚙️ Настройки</h2>
-        <button type="button" id="st-close-btn" class="st-btn-icon">✕ Закрыть</button>
-      </div>
-
-      <div style="display: flex; flex-direction: column; gap: 12px;">
-        <div class="st-toggle-card">
-          <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
-            <span style="font-size: 20px; flex-shrink: 0;">🗣️</span>
-            <div>
-              <div class="st-toggle-title">Озвучка английских фраз</div>
-              <div class="st-toggle-desc">По умолчанию выключена для быстрого переключения заданий</div>
-            </div>
-          </div>
-          <label class="st-switch" aria-label="Озвучка английских фраз">
-            <input type="checkbox" id="st-en-speech-toggle" ${enSpeechEnabled ? 'checked' : ''} />
-            <span class="st-slider"></span>
-          </label>
-        </div>
-
-        <button type="button" id="st-open-how-to-learn-btn" class="st-menu-item">
-          <span style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 20px;">📘</span>
-            <span>${escapeHtml(HOW_TO_LEARN_SECTION_TITLE)}</span>
-          </span>
-          <span style="color: #64748b; font-size: 18px;">→</span>
-        </button>
-
-        <button type="button" id="st-open-teachers-btn" class="st-menu-item">
-          <span style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 20px;">🎓</span>
-            <span>${TEACHERS_SECTION_TITLE}</span>
-          </span>
-          <span style="color: #64748b; font-size: 18px;">→</span>
-        </button>
-
-        <button type="button" id="st-open-about-btn" class="st-menu-item">
-          <span style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 20px;">ℹ️</span>
-            <span>О проекте</span>
-          </span>
-          <span style="color: #64748b; font-size: 18px;">→</span>
-        </button>
-
-        <button type="button" id="st-open-stats-btn" class="st-menu-item">
-          <span style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 20px;">📊</span>
-            <span>Статистика</span>
-          </span>
-          <span style="color: #64748b; font-size: 18px;">→</span>
-        </button>
-
-        <button type="button" id="st-open-feedback-btn" class="st-menu-item">
-          <span style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 20px;">✉️</span>
-            <span>${escapeHtml(FEEDBACK_SECTION_TITLE)}</span>
-          </span>
-          <span style="color: #64748b; font-size: 18px;">→</span>
-        </button>
-      </div>
-    </div>
-  `;
-
-  modal.querySelector('#st-close-btn').onclick = () => closeSettingsModal();
-
-  const speechToggle = modal.querySelector('#st-en-speech-toggle');
-  if (speechToggle) {
-    speechToggle.onchange = (e) => {
-      const nextEnabled = setEnglishPhraseSpeechEnabled(e.target.checked);
-      if (typeof currentModalCallbacks.onToggleEnglishSpeech === 'function') {
-        currentModalCallbacks.onToggleEnglishSpeech(nextEnabled);
-      }
-    };
-  }
-
-  modal.querySelector('#st-open-how-to-learn-btn').onclick = () => {
-    openSubmenuFromSettings(() => openHowToLearnModal());
-  };
-
-  modal.querySelector('#st-open-teachers-btn').onclick = () => {
-    openSubmenuFromSettings(() => openTeachersModal());
-  };
-
-  modal.querySelector('#st-open-about-btn').onclick = () => {
-    openSubmenuFromSettings(() => showProjectPresentation());
-  };
-
-  modal.querySelector('#st-open-feedback-btn').onclick = () => {
-    openSubmenuFromSettings(() => openFeedbackModal({ user }));
-  };
-
-  modal.querySelector('#st-open-stats-btn').onclick = async () => {
-    currentStatsUser = user;
-    const now = new Date();
-    selectedYear = now.getFullYear();
-    selectedMonth = now.getMonth();
-    currentStatsPeriod = 'days';
-
-    if (!isOverlayOpen(SETTINGS_OVERLAY_KEY)) {
-      registerOverlayOpen(SETTINGS_OVERLAY_KEY, hideSettingsModalDom);
-    }
-    const wasStatsOpen = isOverlayOpen(STATS_OVERLAY_KEY);
-    if (!wasStatsOpen) {
-      registerOverlayOpen(STATS_OVERLAY_KEY, returnFromStatsToMenuDom);
-    }
-
-    modal.innerHTML = `
-      <div class="st-wrapper">
-        <div class="st-header">
-          <button type="button" id="st-back-menu-btn" class="st-btn-icon">← Назад</button>
-          <h2 class="st-title">Статистика</h2>
-          <button type="button" id="st-close-btn" class="st-btn-icon">✕</button>
-        </div>
-        <p style="text-align: center; color: #475569; margin-top: 30px;">Загрузка статистики...</p>
-      </div>
-    `;
-    modal.querySelector('#st-back-menu-btn').onclick = () => backFromStatsToMenu();
-    modal.querySelector('#st-close-btn').onclick = () => closeSettingsModal();
-
-    cachedStatsMap = await loadFullUserStats(user);
-    if (modal.classList.contains('open')) {
-      renderStatsView(user);
-    }
-  };
-}
-
-function buildGoogleUserFieldHtml(user) {
-  const accountName = escapeHtml(getGoogleAccountName(user));
-  return `
-    <div class="st-google-user-box">
-      <span class="st-google-user-label">Google:</span>
-      <span class="st-google-user-name">${accountName}</span>
-    </div>
-  `;
-}
-
-function renderStatsView(user) {
-  currentStatsUser = user;
-  const modal = getSettingsModalElement();
-
-  let bodyHtml = '';
-  if (currentStatsPeriod === 'days') {
-    bodyHtml = buildDaysViewHtml();
-  } else if (currentStatsPeriod === 'months') {
-    bodyHtml = buildMonthsViewHtml();
-  } else {
-    bodyHtml = buildYearsViewHtml();
-  }
-
-  modal.innerHTML = `
-    <div class="st-wrapper">
-      <div class="st-header">
-        <button type="button" id="st-back-menu-btn" class="st-btn-icon">← Настройки</button>
-        <h2 class="st-title">Статистика</h2>
-        <button type="button" id="st-close-btn" class="st-btn-icon">✕</button>
-      </div>
-
-      ${buildGoogleUserFieldHtml(user)}
-
-      <div class="st-tabs">
-        <button type="button" class="st-tab-btn ${currentStatsPeriod === 'days' ? 'active' : ''}" data-period="days">Дни</button>
-        <button type="button" class="st-tab-btn ${currentStatsPeriod === 'months' ? 'active' : ''}" data-period="months">Месяцы</button>
-        <button type="button" class="st-tab-btn ${currentStatsPeriod === 'years' ? 'active' : ''}" data-period="years">Годы</button>
-      </div>
-
-      ${bodyHtml}
-    </div>
-  `;
-
-  modal.querySelector('#st-back-menu-btn').onclick = () => backFromStatsToMenu();
-  modal.querySelector('#st-close-btn').onclick = () => closeSettingsModal();
-
-  modal.querySelectorAll('.st-tab-btn').forEach((btn) => {
-    btn.onclick = () => {
-      currentStatsPeriod = btn.getAttribute('data-period');
-      renderStatsView(user);
-    };
-  });
-
-  // Навигация по месяцам/годам
-  const prevBtn = modal.querySelector('#st-prev-period');
-  const nextBtn = modal.querySelector('#st-next-period');
-
-  if (prevBtn) {
-    prevBtn.onclick = () => {
-      if (currentStatsPeriod === 'days') {
-        if (selectedMonth === 0) {
-          selectedMonth = 11;
-          selectedYear--;
-        } else {
-          selectedMonth--;
-        }
-      } else if (currentStatsPeriod === 'months') {
-        selectedYear--;
-      }
-      renderStatsView(user);
-    };
-  }
-
-  if (nextBtn) {
-    nextBtn.onclick = () => {
-      if (currentStatsPeriod === 'days') {
-        if (selectedMonth === 11) {
-          selectedMonth = 0;
-          selectedYear++;
-        } else {
-          selectedMonth++;
-        }
-      } else if (currentStatsPeriod === 'months') {
-        selectedYear++;
-      }
-      renderStatsView(user);
-    };
-  }
-
-  // Переход из карточки месяца в календарь дней этого месяца
-  modal.querySelectorAll('.st-month-row').forEach((row) => {
-    row.onclick = () => {
-      selectedMonth = Number(row.getAttribute('data-month'));
-      currentStatsPeriod = 'days';
-      renderStatsView(user);
-    };
-  });
-
-  // Переход из карточки года в список месяцев этого года
-  modal.querySelectorAll('.st-year-row').forEach((row) => {
-    row.onclick = () => {
-      selectedYear = Number(row.getAttribute('data-year'));
-      currentStatsPeriod = 'months';
-      renderStatsView(user);
-    };
-  });
-}
-
-function buildDaysViewHtml() {
-  const daysInMonth = new Date(selectedYear, selectedMonth + 1, 0).getDate();
-  const firstDayJs = new Date(selectedYear, selectedMonth, 1).getDay(); // 0 (Вс) .. 6 (Сб)
-  const startOffset = (firstDayJs + 6) % 7; // Сдвиг под понедельник (0 = Пн .. 6 = Вс)
-  const todayKey = getLocalDateKey();
-
-  let monthTasks = 0;
-  let monthSeconds = 0;
-
-  const monthPrefix = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-`;
-  for (let d = 1; d <= daysInMonth; d++) {
-    const key = `${monthPrefix}${String(d).padStart(2, '0')}`;
-    const item = cachedStatsMap[key];
-    if (item) {
-      monthTasks += item.tasks || 0;
-      monthSeconds += item.seconds || 0;
-    }
-  }
-
-  let cellsHtml = '';
-  for (let i = 0; i < startOffset; i++) {
-    cellsHtml += `<div class="st-day-cell empty"></div>`;
-  }
-
-  for (let d = 1; d <= daysInMonth; d++) {
-    const key = `${monthPrefix}${String(d).padStart(2, '0')}`;
-    const item = cachedStatsMap[key] || { tasks: 0, seconds: 0 };
-    const hasActivity = item.tasks > 0 || item.seconds > 0;
-    const isToday = key === todayKey;
-
-    cellsHtml += `
-      <div class="st-day-cell ${hasActivity ? 'has-activity' : 'no-activity'} ${isToday ? 'today' : ''}">
-        <span class="st-day-num">${d}</span>
-        <span class="st-day-tasks">${item.tasks}</span>
-        <span class="st-day-time">${formatStatsDuration(item.seconds)}</span>
-      </div>
-    `;
-  }
-
-  return `
-    <div class="st-nav-bar">
-      <button type="button" id="st-prev-period" class="st-nav-arrow">‹</button>
-      <span class="st-nav-label">${MONTH_NAMES[selectedMonth]} ${selectedYear}</span>
-      <button type="button" id="st-next-period" class="st-nav-arrow">›</button>
-    </div>
-
-    <div class="st-summary-card">
-      <div class="st-summary-box">
-        <div class="st-summary-val">${monthTasks}</div>
-        <div class="st-summary-lbl">Заданий за месяц</div>
-      </div>
-      <div class="st-summary-box">
-        <div class="st-summary-val">${formatStatsDuration(monthSeconds)}</div>
-        <div class="st-summary-lbl">Время за месяц</div>
-      </div>
-    </div>
-
-    <div class="st-weekdays">
-      ${WEEKDAYS_SHORT.map(w => `<div>${w}</div>`).join('')}
-    </div>
-    <div class="st-days-grid">
-      ${cellsHtml}
-    </div>
-  `;
-}
-
-function buildMonthsViewHtml() {
-  let yearTasks = 0;
-  let yearSeconds = 0;
-  const monthRows = [];
-
-  for (let m = 0; m < 12; m++) {
-    const prefix = `${selectedYear}-${String(m + 1).padStart(2, '0')}-`;
-    let mTasks = 0;
-    let mSeconds = 0;
-
-    Object.entries(cachedStatsMap).forEach(([dateKey, val]) => {
-      if (dateKey.startsWith(prefix)) {
-        mTasks += val.tasks || 0;
-        mSeconds += val.seconds || 0;
-      }
-    });
-
-    yearTasks += mTasks;
-    yearSeconds += mSeconds;
-    monthRows.push({ monthIndex: m, tasks: mTasks, seconds: mSeconds });
-  }
-
-  return `
-    <div class="st-nav-bar">
-      <button type="button" id="st-prev-period" class="st-nav-arrow">‹</button>
-      <span class="st-nav-label">${selectedYear} год</span>
-      <button type="button" id="st-next-period" class="st-nav-arrow">›</button>
-    </div>
-
-    <div class="st-summary-card">
-      <div class="st-summary-box">
-        <div class="st-summary-val">${yearTasks}</div>
-        <div class="st-summary-lbl">Заданий за год</div>
-      </div>
-      <div class="st-summary-box">
-        <div class="st-summary-val">${formatStatsDuration(yearSeconds)}</div>
-        <div class="st-summary-lbl">Время за год</div>
-      </div>
-    </div>
-
-    <div class="st-list">
-      ${monthRows.map(row => {
-        const hasActivity = row.tasks > 0 || row.seconds > 0;
-        return `
-          <div class="st-list-card st-month-row ${hasActivity ? 'has-activity' : ''}" data-month="${row.monthIndex}">
-            <span class="st-list-title">${MONTH_NAMES[row.monthIndex]}</span>
-            <div class="st-list-metrics">
-              <div class="st-list-tasks">${row.tasks}</div>
-              <div class="st-list-time">${formatStatsDuration(row.seconds)}</div>
-            </div>
-          </div>
-        `;
-      }).join('')}
-    </div>
-  `;
-}
-
-function buildYearsViewHtml() {
-  const yearAgg = {};
-  const currentYear = new Date().getFullYear();
-  yearAgg[currentYear] = { tasks: 0, seconds: 0 };
-
-  let totalTasks = 0;
-  let totalSeconds = 0;
-
-  Object.entries(cachedStatsMap).forEach(([dateKey, val]) => {
-    const year = parseInt(dateKey.slice(0, 4), 10);
-    if (!isNaN(year)) {
-      if (!yearAgg[year]) yearAgg[year] = { tasks: 0, seconds: 0 };
-      yearAgg[year].tasks += val.tasks || 0;
-      yearAgg[year].seconds += val.seconds || 0;
-      totalTasks += val.tasks || 0;
-      totalSeconds += val.seconds || 0;
-    }
-  });
-
-  const sortedYears = Object.keys(yearAgg)
-    .map(Number)
-    .sort((a, b) => b - a);
-
-  return `
-    <div class="st-summary-card">
-      <div class="st-summary-box">
-        <div class="st-summary-val">${totalTasks}</div>
-        <div class="st-summary-lbl">Всего заданий</div>
-      </div>
-      <div class="st-summary-box">
-        <div class="st-summary-val">${formatStatsDuration(totalSeconds)}</div>
-        <div class="st-summary-lbl">Общее время</div>
-      </div>
-    </div>
-
-    <div class="st-list">
-      ${sortedYears.map(yr => {
-        const info = yearAgg[yr];
-        const hasActivity = info.tasks > 0 || info.seconds > 0;
-        return `
-          <div class="st-list-card st-year-row ${hasActivity ? 'has-activity' : ''}" data-year="${yr}">
-            <span class="st-list-title">${yr} год</span>
-            <div class="st-list-metrics">
-              <div class="st-list-tasks">${info.tasks}</div>
-              <div class="st-list-time">${formatStatsDuration(info.seconds)}</div>
-            </div>
-          </div>
-        `;
-      }).join('')}
-    </div>
-  `;
-}
-=== FILE: ./src/components/timerStatusBar.js ===
-// src/components/timerStatusBar.js
-
-function clampReadinessPercent(value) {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return 0;
-  return Math.max(0, Math.min(100, Math.round(num)));
-}
-
-export function renderTimerStatusBar({
-  containerId,
-  formattedTime,
-  showTimer,
-  showSoundToggle,
-  isSoundEnabled,
-  showSettingsButton,
-  showPreviousTaskButton = false,
-  hasPreviousTask = false,
-  readiness = null,
-  showReadiness = false,
-  onToggleSound,
-  onOpenSettings,
-  onOpenPreviousTask
-}) {
-  const container = document.getElementById(containerId);
-  if (!container) return;
-
-  const isPrevInteractive = showPreviousTaskButton && hasPreviousTask;
-
-  const readinessPercent = readiness ? clampReadinessPercent(readiness.percent) : 0;
-  const readinessStatus = readiness ? readiness.status : 'collecting';
-  const readinessHint = readiness ? readiness.hint : '';
-  const readinessTitle = readiness
-    ? `${readiness.label} (${readiness.hint}, ср. темп: ${readiness.avgActiveSeconds}с; паузы отвлечения исключены)`
-    : 'Индикатор готовности к тесту';
-
-  container.innerHTML = `
-    <div style="display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--ui-gap); width: 100%; min-width: 0; box-sizing: border-box;">
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; min-width: 0; box-sizing: border-box;">
-        <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
-          <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;">Слова</button>
-          ${showPreviousTaskButton ? `
-            <button
-              type="button"
-              id="prev-task-btn"
-              ${isPrevInteractive ? '' : 'disabled'}
-              title="Посмотреть предыдущее задание"
-              aria-label="Посмотреть предыдущее задание"
-              style="
-                padding: clamp(6px, 1.1dvh, 9px) 8px;
-                font-size: 15px;
-                font-weight: 700;
-                line-height: 1;
-                cursor: ${isPrevInteractive ? 'pointer' : 'default'};
-                opacity: ${hasPreviousTask ? '1' : '0.45'};
-                border-radius: 6px;
-                white-space: nowrap;
-              "
-            >
-              ↩
-            </button>
-          ` : ''}
-        </div>
-
-        <div style="display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; flex: 1 1 auto;">
-          ${showSoundToggle ? `
-            <button
-              type="button"
-              id="sound-toggle-btn"
-              style="
-                background: none;
-                border: none;
-                cursor: pointer;
-                font-size: 15px;
-                padding: 2px;
-                line-height: 1;
-              "
-              title="Вкл/Выкл звук"
-              aria-label="Вкл/Выкл звук"
-            >
-              ${isSoundEnabled ? '🔊' : '🔇'}
-            </button>
-          ` : ''}
-
-          ${showTimer ? `
-            <div
-              id="timer-display"
-              style="
-                font-size: 13px;
-                font-weight: bold;
-                min-width: 36px;
-                text-align: center;
-              "
-            >
-              ${formattedTime}
-            </div>
-          ` : ''}
-
-          ${showSettingsButton ? `
-            <button
-              type="button"
-              id="settings-btn"
-              style="
-                background: none;
-                border: none;
-                cursor: pointer;
-                font-size: 15px;
-                padding: 2px;
-                line-height: 1;
-              "
-              title="Настройки"
-              aria-label="Настройки"
-            >
-              ⚙️
-            </button>
-          ` : ''}
-        </div>
-
-        <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>
-      </div>
-
-      ${showReadiness ? `
-        <div
-          id="test-readiness-indicator"
-          class="readiness-box readiness-${readinessStatus}"
-          style="--rd-progress: ${readinessPercent}%;"
-          role="progressbar"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          aria-valuenow="${readinessPercent}"
-          aria-label="Готовность к тесту"
-          title="${readinessTitle}"
-        >
-          <div class="readiness-progress-bar" aria-hidden="true">
-            <div class="readiness-progress-fill"></div>
-          </div>
-          <div class="readiness-content">
-            <span class="readiness-label">Готовность к тесту: <strong>${readinessPercent}%</strong></span>
-            <span class="readiness-hint">${readinessHint}</span>
-          </div>
-        </div>
-      ` : ''}
-    </div>
-  `;
-
-  const prevTaskBtn = container.querySelector('#prev-task-btn');
-  if (prevTaskBtn && isPrevInteractive && typeof onOpenPreviousTask === 'function') {
-    prevTaskBtn.onclick = onOpenPreviousTask;
-  }
-
-  const soundBtn = container.querySelector('#sound-toggle-btn');
-  if (soundBtn && typeof onToggleSound === 'function') {
-    soundBtn.onclick = onToggleSound;
-  }
-
-  const settingsBtn = container.querySelector('#settings-btn');
-  if (settingsBtn && typeof onOpenSettings === 'function') {
-    settingsBtn.onclick = onOpenSettings;
-  }
-}
 === FILE: ./index.html ===
 <!DOCTYPE html>
 <html lang="ru">
@@ -3900,210 +2399,754 @@ export function renderTimerStatusBar({
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
-=== FILE: ./src/levels/registry.js ===
-// src/levels/registry.js
-import {
-  level1KeyboardRows,
-  level1Words,
-  level1RuEn,
-  level1EnRu
-} from '../data/levels/level1.js';
+=== FILE: ./src/utils/sessionReset.js ===
+// src/utils/sessionReset.js
+import { saveLocalCounters } from './statsTracker.js';
+import { resetTaskPools } from '../data/tasks.js';
+import { clearSavedCategories } from './categoryPreferences.js';
 
-const levelModules = import.meta.glob('../data/levels/level*.js');
-
-function extractLevelNumber(filePath) {
-  const match = filePath.match(/level(\d+)\.js$/i);
-  return match ? Number(match[1]) : null;
-}
-
-const LEVEL_LOADERS = {};
-for (const [filePath, loader] of Object.entries(levelModules)) {
-  const lvlNum = extractLevelNumber(filePath);
-  if (lvlNum && lvlNum >= 1) {
-    LEVEL_LOADERS[lvlNum] = loader;
+/**
+ * Формирует чистое начальное состояние уровней, счётчиков и сессии
+ * при выходе из аккаунта (переходе в гостевой режим).
+ */
+export function buildGuestResetState({ defaultTestSeconds = 120, resetGuestStorage = true } = {}) {
+  if (resetGuestStorage) {
+    saveLocalCounters(null, { correct: 0, incorrect: 0 });
+    clearSavedCategories(null);
   }
-}
 
-function normalizeLevelData(lvlNum, mod) {
-  const keyboardRows =
-    mod[`level${lvlNum}KeyboardRows`] ||
-    mod.keyboardRows ||
-    level1KeyboardRows;
-
-  const words =
-    mod[`level${lvlNum}Words`] ||
-    mod.words ||
-    [];
-
-  const ruEn =
-    mod[`level${lvlNum}RuEn`] ||
-    mod.ruEn ||
-    [];
-
-  const enRu =
-    mod[`level${lvlNum}EnRu`] ||
-    mod.enRu ||
-    [];
+  resetTaskPools();
 
   return {
-    level: lvlNum,
-    title: mod.levelTitle || `Уровень ${lvlNum}`,
-    keyboardRows,
-    words,
-    tasks: { ruEn, enRu }
+    currentUser: null,
+    isAdminUser: false,
+    currentLevel: 1,
+    sessionCorrectAnswers: 0,
+    sessionIncorrectAnswers: 0,
+    totalCorrectAnswers: 0,
+    totalIncorrectAnswers: 0,
+    sessionIndex: 0,
+    consecutiveErrors: 0,
+    currentInput: '',
+    lastFeedback: '',
+    lastFeedbackColor: '',
+    secondsElapsed: 0,
+    lastSyncedSeconds: 0,
+    isTestMode: false,
+    testQuestionsAnswered: 0,
+    testCorrectCount: 0,
+    testSecondsLeft: Math.max(10, Number(defaultTestSeconds) || 120),
+    activeCategories: ['statement']
+  };
+}
+=== FILE: ./src/utils/readinessStorage.js ===
+// src/utils/readinessStorage.js
+import { getScopeKey } from './statsTracker.js';
+
+const READINESS_STORAGE_PREFIX = 'rkai_test_readiness_';
+const MAX_STORED_ATTEMPTS = 50;
+
+function normalizeLevelKey(level = 1) {
+  return String(Math.max(1, Number(level) || 1));
+}
+
+function getReadinessStorageKey(user = null) {
+  return `${READINESS_STORAGE_PREFIX}${getScopeKey(user)}`;
+}
+
+function sanitizeAttempt(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+
+  const activeMs = Number(raw.activeMs);
+  const speedScore = Number(raw.speedScore);
+  const timestamp = Number(raw.timestamp);
+
+  if (!Number.isFinite(activeMs) || activeMs < 0) return null;
+  if (!Number.isFinite(speedScore)) return null;
+
+  return {
+    isCorrect: Boolean(raw.isCorrect),
+    activeMs: Math.round(activeMs),
+    speedScore: Math.max(0, Math.min(1, speedScore)),
+    isPauseFiltered: Boolean(raw.isPauseFiltered),
+    timestamp: Number.isFinite(timestamp) && timestamp > 0 ? timestamp : Date.now()
   };
 }
 
-export const LEVELS_REGISTRY = {
-  1: {
-    level: 1,
-    title: 'Уровень 1',
-    keyboardRows: level1KeyboardRows,
-    words: level1Words,
-    tasks: { ruEn: level1RuEn, enRu: level1EnRu }
+function readAllLevelsMap(user = null) {
+  try {
+    const raw = localStorage.getItem(getReadinessStorageKey(user));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (err) {
+    console.warn('Ошибка чтения данных готовности к тесту из localStorage:', err);
+    return {};
   }
+}
+
+function writeAllLevelsMap(user = null, mapObj = {}) {
+  try {
+    localStorage.setItem(getReadinessStorageKey(user), JSON.stringify(mapObj));
+  } catch (err) {
+    console.warn('Ошибка сохранения данных готовности к тесту в localStorage:', err);
+  }
+}
+
+/**
+ * Загружает сохранённые попытки индикатора готовности для конкретного scope и уровня.
+ */
+export function loadReadinessAttempts(user = null, level = 1) {
+  const mapObj = readAllLevelsMap(user);
+  const levelKey = normalizeLevelKey(level);
+  const rawList = mapObj[levelKey];
+  if (!Array.isArray(rawList)) return [];
+
+  return rawList
+    .map(sanitizeAttempt)
+    .filter(Boolean)
+    .slice(-MAX_STORED_ATTEMPTS);
+}
+
+/**
+ * Сохраняет попытки индикатора готовности для конкретного scope и уровня.
+ */
+export function saveReadinessAttempts(user = null, level = 1, attempts = []) {
+  const mapObj = readAllLevelsMap(user);
+  const levelKey = normalizeLevelKey(level);
+  const list = Array.isArray(attempts) ? attempts : [];
+
+  const sanitized = list
+    .map(sanitizeAttempt)
+    .filter(Boolean)
+    .slice(-MAX_STORED_ATTEMPTS);
+
+  if (sanitized.length === 0) {
+    delete mapObj[levelKey];
+  } else {
+    mapObj[levelKey] = sanitized;
+  }
+
+  writeAllLevelsMap(user, mapObj);
+  return sanitized;
+}
+
+/**
+ * Очищает попытки индикатора готовности для конкретного уровня внутри scope.
+ */
+export function clearReadinessAttemptsForLevel(user = null, level = 1) {
+  const mapObj = readAllLevelsMap(user);
+  const levelKey = normalizeLevelKey(level);
+  if (Object.prototype.hasOwnProperty.call(mapObj, levelKey)) {
+    delete mapObj[levelKey];
+    writeAllLevelsMap(user, mapObj);
+  }
+}
+
+/**
+ * Полностью очищает сохранённые данные индикатора готовности для scope (например, гостя при выходе).
+ */
+export function clearReadinessStorage(user = null) {
+  try {
+    localStorage.removeItem(getReadinessStorageKey(user));
+  } catch (err) {
+    console.warn('Ошибка очистки хранилища готовности к тесту:', err);
+  }
+}
+=== FILE: ./src/components/modals.js ===
+// src/components/modals.js
+import { getDictionaryForLevel, ensureLevelLoaded } from '../levels/registry.js';
+import { helpGuideHtml, showProjectPresentation } from './onboarding.js';
+import { openSimpleHint } from './simpleHint.js';
+import { speakEnglishWord, stopErrorSpeech } from '../utils/speechFeedback.js';
+import { escapeHtml, escapeAttr } from '../utils/security.js';
+import {
+  registerOverlayOpen,
+  closeOverlayByUi,
+  isOverlayOpen
+} from '../utils/overlayStack.js';
+
+const MAIN_MODAL_OVERLAY_KEY = 'main-modal';
+let activeLessonLevel = 1;
+
+function renderDictionaryWordRow(wordItem) {
+  const safeEnAttr = escapeAttr(wordItem?.en || '');
+  const safeEnHtml = escapeHtml(wordItem?.en || '');
+  const safeRuHtml = escapeHtml(wordItem?.ru || '');
+  const safeNoteHtml = wordItem?.note
+    ? `<span style="font-size: 12px; font-weight: 500; color: #93c5fd; background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(96, 165, 250, 0.35); padding: 2px 8px; border-radius: 999px; white-space: nowrap;">${escapeHtml(wordItem.note)}</span>`
+    : '';
+
+  return `
+    <div
+      class="dict-word-row"
+      data-en="${safeEnAttr}"
+      role="button"
+      tabindex="0"
+      style="
+        background: #1e293b;
+        padding: 13px 16px;
+        border-radius: 8px;
+        border: 1px solid #334155;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px 12px;
+        cursor: pointer;
+        transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.1s ease;
+      "
+    >
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0;">
+        <span style="font-size: 16px; opacity: 0.85;">🔊</span>
+        <span style="color: #60a5fa; font-size: 20px; font-weight: 800;">${safeEnHtml}</span>
+        ${safeNoteHtml}
+      </div>
+      <span style="color: #94a3b8; font-size: 17px; font-weight: 600; text-align: right; margin-left: auto;">${safeRuHtml}</span>
+    </div>
+  `;
+}
+
+function renderDictionarySectionDivider(labelText = 'Ранее изученные слова') {
+  return `
+    <div style="margin: 8px 0 4px;">
+      <div style="border-top: 3px solid #64748b; margin-bottom: 8px;"></div>
+      <div style="font-size: 12px; font-weight: 700; color: #94a3b8; letter-spacing: 0.04em; text-transform: uppercase;">
+        ${escapeHtml(labelText)}
+      </div>
+    </div>
+  `;
+}
+
+function hideMainModalDom() {
+  stopErrorSpeech();
+  const modal = document.getElementById('modal');
+  if (modal) {
+    modal.style.display = 'none';
+  }
+}
+
+export function setupModals({ currentLevel = 1 } = {}) {
+  activeLessonLevel = Math.max(1, Number(currentLevel) || 1);
+
+  if (!document.getElementById('modal')) {
+    const modalDiv = document.createElement('div');
+    modalDiv.id = 'modal';
+    modalDiv.style.cssText = [
+      'display: none;',
+      'position: fixed;',
+      'inset: 0;',
+      'width: 100%;',
+      'height: 100dvh;',
+      'background: #0f172a;',
+      'color: #f1f5f9;',
+      'padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px calc(env(safe-area-inset-bottom, 0px) + 16px);',
+      'box-sizing: border-box;',
+      'overflow-y: auto;',
+      '-webkit-overflow-scrolling: touch;',
+      'text-align: left;',
+      'z-index: 1000;',
+      'font-family: system-ui, -apple-system, sans-serif;'
+    ].join(' ');
+
+    modalDiv.innerHTML = `
+      <div style="max-width: 680px; margin: 0 auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #1e293b; gap: 12px;">
+          <h2 id="modal-title" style="margin: 0; font-size: 22px; font-weight: 800; color: #f8fafc;">Словарь</h2>
+          <button
+            id="close-modal"
+            aria-label="Закрыть"
+            style="
+              width: 34px;
+              height: 34px;
+              border-radius: 999px;
+              border: 1px solid #475569;
+              background: rgba(15, 23, 42, 0.88);
+              color: #f8fafc;
+              font-size: 16px;
+              font-weight: 700;
+              line-height: 1;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              cursor: pointer;
+              flex-shrink: 0;
+              box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+            "
+          >✕</button>
+        </div>
+        <div id="modal-content" style="display: flex; flex-direction: column; gap: 10px; line-height: 1.4;"></div>
+      </div>
+    `;
+    document.body.appendChild(modalDiv);
+  }
+
+  const modal = document.getElementById('modal');
+  const modalTitle = document.getElementById('modal-title');
+  const modalContent = document.getElementById('modal-content');
+
+  function openModal(titleText, contentHtml) {
+    const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
+    modalTitle.textContent = String(titleText ?? '');
+    modalContent.innerHTML = contentHtml;
+    modal.style.display = 'block';
+    modal.scrollTop = 0;
+
+    if (!wasAlreadyOpen) {
+      registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+    }
+  }
+
+  const wordsBtn = document.getElementById('words-btn');
+  if (wordsBtn) {
+    wordsBtn.onclick = async () => {
+      const targetLevel = activeLessonLevel;
+      openModal(
+        `Словарь · Ур. ${targetLevel}`,
+        `<div style="font-size: 14px; color: #94a3b8; padding: 8px 0;">Загрузка словаря...</div>`
+      );
+
+      await ensureLevelLoaded(targetLevel, { preloadDictionaryHistory: true });
+
+      const { newWords, previousWords } = getDictionaryForLevel(targetLevel);
+
+      const previousSectionHtml = previousWords.length > 0
+        ? `${renderDictionarySectionDivider()}${previousWords.map(w => renderDictionaryWordRow(w)).join('')}`
+        : '';
+
+      const html = `
+        <div style="font-size: 13px; color: #94a3b8; margin-bottom: 2px;">
+          Нажмите на слово, чтобы прослушать произношение
+        </div>
+        ${newWords.map(w => renderDictionaryWordRow(w)).join('')}
+        ${previousSectionHtml}
+      `;
+
+      openModal(`Словарь · Ур. ${targetLevel}`, html);
+
+      const wordRows = modalContent.querySelectorAll('.dict-word-row');
+      wordRows.forEach((row) => {
+        const triggerSpeak = () => {
+          const wordToSpeak = row.getAttribute('data-en');
+
+          wordRows.forEach((r) => {
+            r.style.borderColor = '#334155';
+            r.style.backgroundColor = '#1e293b';
+          });
+
+          row.style.borderColor = '#60a5fa';
+          row.style.backgroundColor = '#263349';
+
+          speakEnglishWord(wordToSpeak, {
+            onEnd: () => {
+              row.style.borderColor = '#334155';
+              row.style.backgroundColor = '#1e293b';
+            }
+          });
+        };
+
+        row.addEventListener('click', triggerSpeak);
+        row.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            triggerSpeak();
+          }
+        });
+      });
+    };
+  }
+
+  const rulesBtn = document.getElementById('rules-btn');
+  if (rulesBtn) {
+    rulesBtn.textContent = "Помощь";
+    rulesBtn.onclick = () => {
+      openSimpleHint(activeLessonLevel);
+    };
+  }
+
+  const closeModal = document.getElementById('close-modal');
+  if (closeModal) {
+    closeModal.onclick = () => {
+      closeOverlayByUi(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+    };
+  }
+}
+
+export function openHelpGuideModal() {
+  setupModals({ currentLevel: activeLessonLevel });
+  const modal = document.getElementById('modal');
+  const modalTitle = document.getElementById('modal-title');
+  const modalContent = document.getElementById('modal-content');
+  const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
+
+  modalTitle.textContent = "Помощь";
+  modalContent.innerHTML = helpGuideHtml;
+  modal.style.display = 'block';
+  modal.scrollTop = 0;
+
+  if (!wasAlreadyOpen) {
+    registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+  }
+
+  const reopenIntroBtn = document.getElementById('reopen-intro-btn');
+  if (reopenIntroBtn) {
+    reopenIntroBtn.onclick = () => {
+      modal.style.display = 'block';
+      if (!isOverlayOpen(MAIN_MODAL_OVERLAY_KEY)) {
+        registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+      }
+      showProjectPresentation();
+    };
+  }
+}
+=== FILE: ./src/utils/overlayStack.js ===
+// src/utils/overlayStack.js
+
+const overlayStack = [];
+let isPopstateListening = false;
+let isHandlingPopstate = false;
+let pendingHistoryBackCount = 0;
+
+function ensurePopstateListener() {
+  if (isPopstateListening || typeof window === 'undefined') return;
+  isPopstateListening = true;
+
+  window.addEventListener('popstate', () => {
+    if (pendingHistoryBackCount > 0) {
+      pendingHistoryBackCount--;
+      return;
+    }
+
+    const topOverlay = overlayStack[overlayStack.length - 1];
+    if (!topOverlay) return;
+
+    isHandlingPopstate = true;
+    try {
+      overlayStack.pop();
+      if (typeof topOverlay.onClose === 'function') {
+        topOverlay.onClose();
+      }
+    } finally {
+      isHandlingPopstate = false;
+    }
+  });
+}
+
+/**
+ * Регистрирует открытое окно поверх стека и добавляет запись в историю браузера.
+ * @param {string} id - Уникальный идентификатор окна.
+ * @param {Function} onClose - Функция визуального закрытия окна без повторного вызова history.back().
+ */
+export function registerOverlayOpen(id, onClose) {
+  ensurePopstateListener();
+
+  const topEntry = overlayStack[overlayStack.length - 1];
+  if (topEntry && topEntry.id === id) {
+    topEntry.onClose = onClose;
+    return;
+  }
+
+  const existingIndex = overlayStack.findIndex(item => item.id === id);
+  if (existingIndex !== -1) {
+    overlayStack.splice(existingIndex, 1);
+  }
+
+  overlayStack.push({ id, onClose });
+
+  if (typeof history !== 'undefined' && typeof history.pushState === 'function') {
+    history.pushState(
+      { overlayId: id, stackDepth: overlayStack.length, ts: Date.now() },
+      ''
+    );
+  }
+}
+
+/**
+ * Закрывает окно по id (по умолчанию — верхнее).
+ * Если закрытие вызвано не событием popstate, делает шаг назад в истории браузера.
+ * @param {string} [id] - Идентификатор закрываемого окна. Если не передан, берётся верхнее.
+ * @param {Function} [fallbackVisualClose] - Запасной колбэк, если окна нет в стеке.
+ */
+export function closeOverlayByUi(id, fallbackVisualClose) {
+  if (isHandlingPopstate) return;
+
+  let targetIndex = -1;
+  if (id) {
+    for (let i = overlayStack.length - 1; i >= 0; i--) {
+      if (overlayStack[i].id === id) {
+        targetIndex = i;
+        break;
+      }
+    }
+  } else if (overlayStack.length > 0) {
+    targetIndex = overlayStack.length - 1;
+  }
+
+  let removedEntry = null;
+  if (targetIndex !== -1) {
+    [removedEntry] = overlayStack.splice(targetIndex, 1);
+  }
+
+  if (removedEntry && typeof removedEntry.onClose === 'function') {
+    removedEntry.onClose();
+  } else if (typeof fallbackVisualClose === 'function') {
+    fallbackVisualClose();
+  }
+
+  if (
+    removedEntry &&
+    typeof history !== 'undefined' &&
+    typeof history.back === 'function'
+  ) {
+    pendingHistoryBackCount++;
+    history.back();
+  }
+}
+
+/**
+ * Проверяет, открыто ли сейчас конкретное окно (или любое окно, если id не передан).
+ */
+export function isOverlayOpen(id) {
+  if (!id) return overlayStack.length > 0;
+  return overlayStack.some(item => item.id === id);
+}
+=== FILE: ./src/config/gameConfig.js ===
+// src/config/gameConfig.js
+import { doc, getDoc, setDoc } from "firebase/firestore";
+import { db } from "../firebase.js";
+
+export const DEFAULT_GAME_CONFIG = Object.freeze({
+  stepPerStyleLevel: 5,
+  baseStyleLevel: 10,
+  stepPerElementLevel: 5,
+  testQuestionCount: 30,
+  testTimeSeconds: 120,
+  testPassThreshold: 0.9,
+  readinessWindowSize: 20,
+  readinessPauseThresholdSeconds: 25,
+  maxElementLevel: 7,
+  levelTestSettings: Object.freeze({})
+});
+
+export const gameConfig = {
+  ...DEFAULT_GAME_CONFIG,
+  levelTestSettings: {}
 };
 
-const detectedLevelNumbers = Object.keys(LEVEL_LOADERS).map(Number);
-export const MAX_REGISTERED_LEVEL =
-  detectedLevelNumbers.length > 0 ? Math.max(...detectedLevelNumbers, 1) : 1;
-
-/**
- * Возвращает отсортированный список номеров всех доступных в проекте уровней.
- */
-export function getRegisteredLevelNumbers() {
-  const numbersSet = new Set([1, ...detectedLevelNumbers]);
-  return Array.from(numbersSet)
-    .filter((n) => Number.isFinite(n) && n >= 1)
-    .sort((a, b) => a - b);
+function sanitizePositiveInt(value, fallback, min = 1) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < min) {
+    return fallback;
+  }
+  return Math.floor(num);
 }
 
-const inFlightLevelLoads = new Map();
+function sanitizeNonNegativeInt(value, fallback, min = 0) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < min) {
+    return fallback;
+  }
+  return Math.floor(num);
+}
+
+function normalizeLevelKey(level) {
+  const num = Number(level);
+  if (!Number.isFinite(num) || num < 1) return null;
+  return String(Math.floor(num));
+}
 
 /**
- * Асинхронно загружает модуль уровня N (и при необходимости предыдущие для словаря)
- * и сохраняет его в LEVELS_REGISTRY.
+ * Нормализует карту настроек тестов по уровням:
+ * { "1": { questionCount: 20, timeSeconds: 90 }, ... }
  */
-export async function ensureLevelLoaded(level = 1, { preloadDictionaryHistory = false } = {}) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-
-  const levelsToLoad = [];
-  if (preloadDictionaryHistory) {
-    for (let l = 1; l <= clampedLevel; l++) {
-      levelsToLoad.push(l);
-    }
-  } else {
-    levelsToLoad.push(clampedLevel);
+export function normalizeLevelTestSettings(rawMap = {}, fallbackConfig = DEFAULT_GAME_CONFIG) {
+  const result = {};
+  if (!rawMap || typeof rawMap !== "object") {
+    return result;
   }
 
-  await Promise.all(
-    levelsToLoad.map(async (lvl) => {
-      if (LEVELS_REGISTRY[lvl]) return LEVELS_REGISTRY[lvl];
-      const loader = LEVEL_LOADERS[lvl];
-      if (!loader) return null;
-
-      if (inFlightLevelLoads.has(lvl)) {
-        return inFlightLevelLoads.get(lvl);
-      }
-
-      const promise = loader()
-        .then((mod) => {
-          const normalized = normalizeLevelData(lvl, mod);
-          LEVELS_REGISTRY[lvl] = normalized;
-          return normalized;
-        })
-        .catch((err) => {
-          console.error(`Ошибка загрузки уровня ${lvl}:`, err);
-          return null;
-        })
-        .finally(() => {
-          inFlightLevelLoads.delete(lvl);
-        });
-
-      inFlightLevelLoads.set(lvl, promise);
-      return promise;
-    })
+  const defaultQ = sanitizePositiveInt(
+    fallbackConfig.testQuestionCount,
+    DEFAULT_GAME_CONFIG.testQuestionCount,
+    1
+  );
+  const defaultSec = sanitizePositiveInt(
+    fallbackConfig.testTimeSeconds,
+    DEFAULT_GAME_CONFIG.testTimeSeconds,
+    10
   );
 
-  return getLevelConfig(clampedLevel);
+  for (const [key, entry] of Object.entries(rawMap)) {
+    const lvlKey = normalizeLevelKey(key);
+    if (!lvlKey || !entry || typeof entry !== "object") continue;
+
+    result[lvlKey] = {
+      questionCount: sanitizePositiveInt(entry.questionCount, defaultQ, 1),
+      timeSeconds: sanitizePositiveInt(entry.timeSeconds, defaultSec, 10)
+    };
+  }
+
+  return result;
 }
 
 /**
- * Предзагружает все зарегистрированные уровни в фоне (например, для полного словаря).
+ * Возвращает параметры теста { questionCount, timeSeconds } для конкретного уровня.
+ * Если для уровня нет индивидуальной настройки — берёт общие значения из gameConfig.
  */
-export async function ensureAllLevelsLoaded() {
-  return ensureLevelLoaded(MAX_REGISTERED_LEVEL, { preloadDictionaryHistory: true });
-}
+export function getTestSettingsForLevel(level = 1, cfg = gameConfig) {
+  const safeCfg = cfg || gameConfig;
+  const fallbackQ = sanitizePositiveInt(
+    safeCfg.testQuestionCount,
+    DEFAULT_GAME_CONFIG.testQuestionCount,
+    1
+  );
+  const fallbackSec = sanitizePositiveInt(
+    safeCfg.testTimeSeconds,
+    DEFAULT_GAME_CONFIG.testTimeSeconds,
+    10
+  );
 
-export function getLevelConfig(level = 1) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
+  const lvlKey = normalizeLevelKey(level);
+  const levelMap = safeCfg.levelTestSettings && typeof safeCfg.levelTestSettings === "object"
+    ? safeCfg.levelTestSettings
+    : {};
 
-  if (LEVELS_REGISTRY[clampedLevel]) {
-    return LEVELS_REGISTRY[clampedLevel];
-  }
-
-  // Если запрошенный уровень ещё догружается по сети — возвращаем ближайший доступный
-  for (let fallback = clampedLevel - 1; fallback >= 1; fallback--) {
-    if (LEVELS_REGISTRY[fallback]) {
-      return LEVELS_REGISTRY[fallback];
-    }
-  }
-
-  return LEVELS_REGISTRY[1];
-}
-
-export function getTasksForLevel(level = 1) {
-  return getLevelConfig(level).tasks;
-}
-
-export function getKeyboardRowsForLevel(level = 1) {
-  return getLevelConfig(level).keyboardRows;
-}
-
-function getWordKey(wordItem) {
-  const en = String(wordItem?.en || '').trim().toLowerCase();
-  const ru = String(wordItem?.ru || '').trim().toLowerCase();
-  return `${en}::${ru}`;
-}
-
-/**
- * Возвращает словарь для указанного уровня:
- * - newWords: собственный словарь текущего уровня
- * - previousWords: уникальные слова из предыдущих уровней, отсутствующие в текущем словаре
- */
-export function getDictionaryForLevel(level = 1) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-
-  const rawNewWords = getLevelConfig(clampedLevel)?.words || [];
-  const seenKeys = new Set();
-  const newWords = [];
-
-  for (const item of rawNewWords) {
-    const key = getWordKey(item);
-    if (!seenKeys.has(key)) {
-      seenKeys.add(key);
-      newWords.push(item);
-    }
-  }
-
-  const previousWords = [];
-  for (let lvl = clampedLevel - 1; lvl >= 1; lvl--) {
-    const prevList = LEVELS_REGISTRY[lvl]?.words || [];
-    for (const item of prevList) {
-      const key = getWordKey(item);
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        previousWords.push(item);
-      }
-    }
+  if (lvlKey && levelMap[lvlKey]) {
+    return {
+      questionCount: sanitizePositiveInt(levelMap[lvlKey].questionCount, fallbackQ, 1),
+      timeSeconds: sanitizePositiveInt(levelMap[lvlKey].timeSeconds, fallbackSec, 10)
+    };
   }
 
   return {
-    level: clampedLevel,
-    newWords,
-    previousWords
+    questionCount: fallbackQ,
+    timeSeconds: fallbackSec
   };
+}
+
+export function applyGameSettings(rawData = {}) {
+  const safeData = rawData && typeof rawData === "object" ? rawData : {};
+
+  gameConfig.stepPerStyleLevel = sanitizePositiveInt(
+    safeData.stepPerStyleLevel,
+    DEFAULT_GAME_CONFIG.stepPerStyleLevel,
+    1
+  );
+  gameConfig.baseStyleLevel = sanitizeNonNegativeInt(
+    safeData.baseStyleLevel,
+    DEFAULT_GAME_CONFIG.baseStyleLevel,
+    0
+  );
+  gameConfig.stepPerElementLevel = sanitizePositiveInt(
+    safeData.stepPerElementLevel,
+    DEFAULT_GAME_CONFIG.stepPerElementLevel,
+    1
+  );
+  gameConfig.testQuestionCount = sanitizePositiveInt(
+    safeData.testQuestionCount,
+    DEFAULT_GAME_CONFIG.testQuestionCount,
+    1
+  );
+  gameConfig.testTimeSeconds = sanitizePositiveInt(
+    safeData.testTimeSeconds,
+    DEFAULT_GAME_CONFIG.testTimeSeconds,
+    10
+  );
+  gameConfig.readinessPauseThresholdSeconds = sanitizePositiveInt(
+    safeData.readinessPauseThresholdSeconds,
+    DEFAULT_GAME_CONFIG.readinessPauseThresholdSeconds,
+    5
+  );
+  gameConfig.levelTestSettings = normalizeLevelTestSettings(
+    safeData.levelTestSettings,
+    gameConfig
+  );
+
+  return gameConfig;
+}
+
+export async function loadGameSettings() {
+  try {
+    const settingsRef = doc(db, "settings", "game");
+    const docSnap = await getDoc(settingsRef);
+    if (docSnap.exists()) {
+      applyGameSettings(docSnap.data());
+    }
+  } catch (err) {
+    console.warn("Не удалось загрузить настройки из Firestore:", err.message);
+  }
+  return gameConfig;
+}
+
+export async function saveGameSettings(nextValues = {}) {
+  const mergedLevelTestSettings = nextValues.levelTestSettings !== undefined
+    ? normalizeLevelTestSettings(nextValues.levelTestSettings, {
+        testQuestionCount: nextValues.testQuestionCount ?? gameConfig.testQuestionCount,
+        testTimeSeconds: nextValues.testTimeSeconds ?? gameConfig.testTimeSeconds
+      })
+    : normalizeLevelTestSettings(gameConfig.levelTestSettings, gameConfig);
+
+  const normalized = {
+    stepPerStyleLevel: sanitizePositiveInt(
+      nextValues.stepPerStyleLevel,
+      gameConfig.stepPerStyleLevel,
+      1
+    ),
+    baseStyleLevel: sanitizeNonNegativeInt(
+      nextValues.baseStyleLevel,
+      gameConfig.baseStyleLevel,
+      0
+    ),
+    stepPerElementLevel: sanitizePositiveInt(
+      nextValues.stepPerElementLevel,
+      gameConfig.stepPerElementLevel,
+      1
+    ),
+    testQuestionCount: sanitizePositiveInt(
+      nextValues.testQuestionCount,
+      gameConfig.testQuestionCount,
+      1
+    ),
+    testTimeSeconds: sanitizePositiveInt(
+      nextValues.testTimeSeconds,
+      gameConfig.testTimeSeconds,
+      10
+    ),
+    readinessPauseThresholdSeconds: sanitizePositiveInt(
+      nextValues.readinessPauseThresholdSeconds,
+      gameConfig.readinessPauseThresholdSeconds,
+      5
+    ),
+    levelTestSettings: mergedLevelTestSettings
+  };
+
+  const settingsRef = doc(db, "settings", "game");
+  await setDoc(settingsRef, normalized, { merge: true });
+  applyGameSettings(normalized);
+  return gameConfig;
+}
+
+loadGameSettings();
+
+export function calculateStyleLevel(totalCorrect) {
+  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
+  const base = sanitizeNonNegativeInt(gameConfig.baseStyleLevel, DEFAULT_GAME_CONFIG.baseStyleLevel, 0);
+  return base + Math.floor(safeCorrect / gameConfig.stepPerStyleLevel);
+}
+
+/**
+ * Все 7 уровней элементов интерфейса объединены в один максимальный уровень,
+ * чтобы элементы отображались сразу независимо от числа выполненных заданий.
+ */
+export function getUnifiedElementLevel(cfg = gameConfig) {
+  const safeCfg = cfg || gameConfig;
+  return sanitizePositiveInt(
+    safeCfg.maxElementLevel,
+    DEFAULT_GAME_CONFIG.maxElementLevel,
+    1
+  );
+}
+
+export function calculateElementLevel(_totalCorrect) {
+  return getUnifiedElementLevel(gameConfig);
 }

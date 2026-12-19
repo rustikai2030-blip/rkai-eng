@@ -11,6 +11,7 @@ import { setupModals } from './components/modals.js';
 import { openAdminPanel } from './components/admin.js';
 import { renderCategoryFilters, getCategoryButtonsForLevel } from './components/categoryFilters.js';
 import { renderTimerStatusBar } from './components/timerStatusBar.js';
+import { confirmExitTestMode } from './components/exitTestModal.js';
 import { openSettingsModal } from './components/settingsModal.js';
 import { openPreviousTaskModal } from './components/previousTaskModal.js';
 import { promptLevelUpShare } from './components/levelUpShareModal.js';
@@ -196,6 +197,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const initialTestSettings = getTestSettingsForLevel(1, gameConfig);
   let isTestMode = false;
+  let isExitTestDialogOpen = false;
   let testQuestionsAnswered = 0;
   let testCorrectCount = 0;
   let activeTestQuestionCount = initialTestSettings.questionCount;
@@ -328,6 +330,7 @@ document.addEventListener('DOMContentLoaded', () => {
     secondsElapsed = resetState.secondsElapsed;
     lastSyncedSeconds = resetState.lastSyncedSeconds;
     isTestMode = resetState.isTestMode;
+    isExitTestDialogOpen = false;
     testQuestionsAnswered = resetState.testQuestionsAnswered;
     testCorrectCount = resetState.testCorrectCount;
     activeTestQuestionCount = guestTestSettings.questionCount;
@@ -876,8 +879,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const levelTestCfg = getActiveLevelTestConfig(currentLevel);
     isTestMode = true;
+    isExitTestDialogOpen = false;
     sessionIndex = 0;
     currentInput = "";
+    lastFeedback = "";
+    lastFeedbackColor = "";
     testQuestionsAnswered = 0;
     testCorrectCount = 0;
     activeTestQuestionCount = levelTestCfg.questionCount;
@@ -905,6 +911,61 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 1000);
   }
 
+  async function cancelTestMode() {
+    if (!isTestMode || isExitTestDialogOpen) return;
+    isExitTestDialogOpen = true;
+
+    const answeredSnap = testQuestionsAnswered;
+    const totalSnap = activeTestQuestionCount;
+    const correctSnap = testCorrectCount;
+    const remainingSecSnap = testSecondsLeft;
+
+    let confirmed = false;
+    try {
+      confirmed = await confirmExitTestMode({
+        answeredCount: answeredSnap,
+        totalCount: totalSnap,
+        correctCount: correctSnap
+      });
+    } finally {
+      isExitTestDialogOpen = false;
+    }
+
+    if (!confirmed || !isTestMode) {
+      const inputEl = document.getElementById('answer-display');
+      syncInputWithoutAutoCaret(inputEl);
+      return;
+    }
+
+    clearPendingAdvance();
+    stopErrorSpeech();
+    stopTestTimerIfRunning();
+
+    const fallbackTestCfg = getActiveLevelTestConfig(currentLevel);
+    isTestMode = false;
+    sessionIndex = 0;
+    currentInput = "";
+    testQuestionsAnswered = 0;
+    testCorrectCount = 0;
+    activeTestQuestionCount = fallbackTestCfg.questionCount;
+    testSecondsLeft = fallbackTestCfg.timeSeconds;
+    lastFeedback = "Тестирование прервано";
+    lastFeedbackColor = "#eab308";
+
+    trackAnalyticsEvent('test_abort', {
+      level: currentLevel,
+      answered_count: answeredSnap,
+      total_count: totalSnap,
+      correct_count: correctSnap,
+      seconds_left: Math.max(0, remainingSecSnap)
+    });
+
+    resetTaskPools();
+    pickNewTask();
+    renderTrainer();
+    resetViewportPosition();
+  }
+
   async function finishTest(passed) {
     clearPendingAdvance();
     stopErrorSpeech();
@@ -916,6 +977,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const isPassed = Boolean(passed && earnedCorrect >= requiredCorrect);
 
     isTestMode = false;
+    isExitTestDialogOpen = false;
     sessionIndex = 0;
     currentInput = "";
 
@@ -1178,7 +1240,6 @@ document.addEventListener('DOMContentLoaded', () => {
     syncViewportMetrics();
     updateStyleLevel();
 
-    // Все 7 уровней элементов интерфейса объединены в единый максимальный уровень
     const elementLevel = getUnifiedElementLevel(gameConfig);
     const levelTestCfg = getActiveLevelTestConfig(currentLevel);
     const displayTestTotalQ = isTestMode ? activeTestQuestionCount : levelTestCfg.questionCount;
@@ -1248,9 +1309,14 @@ document.addEventListener('DOMContentLoaded', () => {
         <div id="category-filters-container"></div>
 
         ${isTestMode ? `
-          <div style="margin-bottom: var(--ui-gap); background: rgba(170,59,255,0.1); padding: 6px 10px; border: 1px solid var(--accent); border-radius: 8px;">
-            <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${escapeHtml(testQuestionsAnswered)}/${escapeHtml(displayTestTotalQ)})</div>
-            <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${escapeHtml(formatTime(testSecondsLeft))}</div>
+          <div style="margin-bottom: var(--ui-gap); background: rgba(170,59,255,0.1); padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <div style="text-align: left; min-width: 0;">
+              <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${escapeHtml(testQuestionsAnswered)}/${escapeHtml(displayTestTotalQ)})</div>
+              <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${escapeHtml(formatTime(testSecondsLeft))}</div>
+            </div>
+            <button type="button" id="exit-test-btn" class="exit-test-btn" style="padding: 7px 12px; font-size: 13px;">
+              Выйти из теста
+            </button>
           </div>
         ` : ''}
 
@@ -1315,6 +1381,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showSettingsButton,
       showPreviousTaskButton,
       hasPreviousTask: hasCompletedTasksHistory(),
+      isTestMode,
       readiness: readinessData,
       showReadiness,
       onToggleSound: () => {
@@ -1347,7 +1414,8 @@ document.addEventListener('DOMContentLoaded', () => {
             syncInputWithoutAutoCaret(inputEl);
           }
         });
-      }
+      },
+      onExitTest: cancelTestMode
     });
 
     renderCategoryFilters({
@@ -1513,6 +1581,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     setupModals({ currentLevel });
     if (!isTestMode) startTimer();
+
+    const exitTestBtn = document.getElementById('exit-test-btn');
+    if (exitTestBtn) {
+      exitTestBtn.onclick = cancelTestMode;
+    }
 
     const applySoftUpdateBtn = document.getElementById('apply-soft-update-btn');
     if (applySoftUpdateBtn) {

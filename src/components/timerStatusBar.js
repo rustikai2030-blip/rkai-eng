@@ -15,11 +15,13 @@ export function renderTimerStatusBar({
   showSettingsButton,
   showPreviousTaskButton = false,
   hasPreviousTask = false,
+  isTestMode = false,
   readiness = null,
   showReadiness = false,
   onToggleSound,
   onOpenSettings,
-  onOpenPreviousTask
+  onOpenPreviousTask,
+  onExitTest
 }) {
   const container = document.getElementById(containerId);
   if (!container) return;
@@ -115,7 +117,20 @@ export function renderTimerStatusBar({
           ` : ''}
         </div>
 
-        <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>
+        <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+          ${isTestMode ? `
+            <button
+              type="button"
+              id="exit-test-topbar-btn"
+              class="exit-test-btn exit-test-btn--compact"
+              title="Выйти из режима тестирования"
+              aria-label="Выйти из теста"
+            >
+              Выйти
+            </button>
+          ` : ''}
+          <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>
+        </div>
       </div>
 
       ${showReadiness ? `
@@ -155,5 +170,10 @@ export function renderTimerStatusBar({
   const settingsBtn = container.querySelector('#settings-btn');
   if (settingsBtn && typeof onOpenSettings === 'function') {
     settingsBtn.onclick = onOpenSettings;
+  }
+
+  const exitTestBtn = container.querySelector('#exit-test-topbar-btn');
+  if (exitTestBtn && typeof onExitTest === 'function') {
+    exitTestBtn.onclick = onExitTest;
   }
 }
