@@ -16,6 +16,7 @@ import { confirmExitTestMode } from './components/exitTestModal.js';
 import { openSettingsModal } from './components/settingsModal.js';
 import { openPreviousTaskModal } from './components/previousTaskModal.js';
 import { promptLevelUpShare } from './components/levelUpShareModal.js';
+import { computeFirstEntryVisibility } from './utils/hicksDisclosure.js';
 import { createReadinessTracker } from './utils/testReadiness.js';
 import {
   loadReadinessAttempts,
@@ -1248,18 +1249,21 @@ document.addEventListener('DOMContentLoaded', () => {
     const elementLevel = getUnifiedElementLevel(gameConfig);
     const levelTestCfg = getActiveLevelTestConfig(currentLevel);
     const displayTestTotalQ = isTestMode ? activeTestQuestionCount : levelTestCfg.questionCount;
+    const availableCategoryCount = getAvailableCategoriesForLevel(currentLevel).length;
+    const sessionAnsweredCount = sessionCorrectAnswers + sessionIncorrectAnswers;
 
-    const showFeedback = elementLevel >= 1;
-    const showCounters = elementLevel >= 2 && !isTestMode;
-    const showShareButton = !isTestMode && showCounters;
-    const showTimer = elementLevel >= 3 && !isTestMode;
-    const showTestButton = elementLevel >= 4;
-    const showReadiness = showTestButton && !isTestMode;
-    const readinessData = showReadiness ? readinessTracker.getReadiness() : null;
-    const showSoundToggle = elementLevel >= 5;
-    const showSettingsButton = elementLevel >= 7;
-    const showPreviousTaskButton = elementLevel >= gameConfig.maxElementLevel;
-    const showSoftUpdateBanner = Boolean(availableUpdateVersion) && !isTestMode;
+    const visibility = computeFirstEntryVisibility({
+      elementLevel,
+      maxElementLevel: gameConfig.maxElementLevel,
+      isTestMode,
+      currentLevel,
+      availableCategoryCount,
+      sessionAnsweredCount,
+      totalCorrectAnswers,
+      hasUpdateBanner: Boolean(availableUpdateVersion)
+    });
+
+    const readinessData = visibility.showReadiness ? readinessTracker.getReadiness() : null;
 
     const userLabelHtml = currentUser
       ? escapeHtml(currentUser.displayName || currentUser.email || 'Пользователь')
@@ -1281,7 +1285,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     app.innerHTML = `
       <div class="app-header">
-        ${showSoftUpdateBanner ? `
+        ${visibility.showSoftUpdateBanner ? `
           <div id="soft-update-banner" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: var(--ui-gap); border-radius: 8px; background: var(--accent-bg); border: 1px solid var(--accent); font-size: 12px;">
             <span style="font-weight: 600; text-align: left; line-height: 1.25;">Доступна версия v${escapeHtml(availableUpdateVersion)}</span>
             <button type="button" id="apply-soft-update-btn" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; background: var(--accent); color: #fff; border: none; flex-shrink: 0;">Обновить</button>
@@ -1302,7 +1306,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 Офлайн
               </span>
             ` : ''}
-            ${showShareButton ? `
+            ${visibility.showShareButton ? `
               <button id="share-top-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 14px; color: inherit; padding: 2px; line-height: 1;">📤</button>
             ` : ''}
             ${currentUser ? `
@@ -1315,7 +1319,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         <div id="timer-status-bar-container"></div>
 
-        ${showTestButton && !isTestMode ? `
+        ${visibility.showTestButton ? `
           <div style="margin-bottom: var(--ui-gap);">
             <button id="start-test-btn" style="width: 100%; padding: clamp(7px, 1.2dvh, 10px); font-weight: bold; font-size: clamp(13px, 2dvh, 15px); cursor: pointer; border-radius: 8px;">Перейти на ${escapeHtml(currentLevel + 1)} уровень (тест)</button>
           </div>
@@ -1335,7 +1339,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
         ` : ''}
 
-        ${deferredPrompt ? `
+        ${deferredPrompt && sessionAnsweredCount >= 1 ? `
           <div style="margin-bottom: var(--ui-gap);">
             <button id="install-pwa-btn" style="width: 100%; padding: 8px; font-size: 14px; font-weight: bold; cursor: pointer; border-radius: 8px;">📲 Установить приложение</button>
           </div>
@@ -1352,25 +1356,25 @@ document.addEventListener('DOMContentLoaded', () => {
         ${!isEnglishToRussian ? `
           <div>
             <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
-              ${showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e;">${escapeHtml(sessionCorrectAnswers)}</div>` : ''}
+              ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e;">${escapeHtml(sessionCorrectAnswers)}</div>` : ''}
               <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${escapeHtml(currentTask?.ru || '')}</p>
-              ${showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
+              ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
             </div>
 
             <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${escapeAttr(answerPlaceholder)}" aria-label="${escapeAttr(answerAriaLabel)}" value="${escapeAttr(currentInput)}" />
-            ${showFeedback || lastFeedback ? `
+            ${visibility.showFeedback || lastFeedback ? `
               <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${safeFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px);">${escapeHtml(lastFeedback)}</div>
             ` : ''}
           </div>
         ` : `
           <div>
             <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
-              ${showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e;">${escapeHtml(sessionCorrectAnswers)}</div>` : ''}
+              ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e;">${escapeHtml(sessionCorrectAnswers)}</div>` : ''}
               <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${escapeHtml(currentTask?.en || '')}</p>
-              ${showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
+              ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
             </div>
 
-            ${showFeedback ? `
+            ${visibility.showFeedback ? `
               <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; margin-bottom: var(--ui-gap); color: ${safeFeedbackColor}; line-height: 1.15;">${escapeHtml(lastFeedback)}</div>
             ` : ''}
             <div id="options-container" style="display: flex; flex-direction: column; gap: clamp(6px, 1dvh, 10px);">
@@ -1390,15 +1394,15 @@ document.addEventListener('DOMContentLoaded', () => {
     renderTimerStatusBar({
       containerId: 'timer-status-bar-container',
       formattedTime: formatTime(secondsElapsed),
-      showTimer,
-      showSoundToggle,
+      showTimer: visibility.showTimer,
+      showSoundToggle: visibility.showSoundToggle,
       isSoundEnabled,
-      showSettingsButton,
-      showPreviousTaskButton,
+      showSettingsButton: visibility.showSettingsButton,
+      showPreviousTaskButton: visibility.showPreviousTaskButton,
       hasPreviousTask: hasCompletedTasksHistory(),
       isTestMode,
       readiness: readinessData,
-      showReadiness,
+      showReadiness: visibility.showReadiness,
       onToggleSound: () => {
         isSoundEnabled = !isSoundEnabled;
         localStorage.setItem('rkai_sound_enabled', isSoundEnabled);
@@ -1439,6 +1443,7 @@ document.addEventListener('DOMContentLoaded', () => {
       currentLevel,
       activeCategories,
       isTestMode,
+      visible: visibility.showCategoryFilters,
       onToggleCategory: handleToggleCategory
     });
 

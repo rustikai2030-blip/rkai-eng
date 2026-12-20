@@ -1,5 +1,84 @@
 /* src/styles/calm-hud.css */
-/* Спокойный визуальный слой главного экрана: снижаем шум вокруг поля ввода */
+/* Спокойный визуальный слой главного экрана: минимум выбора на первом входе */
+
+.status-bar-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: var(--ui-gap, 8px);
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.status-bar-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.status-bar-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.status-bar-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hud-action-btn {
+  padding: clamp(6px, 1.1dvh, 10px) 12px;
+  font-size: clamp(13px, 2dvh, 15px);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hud-icon-btn {
+  padding: clamp(6px, 1.1dvh, 9px) 8px;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.hud-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.hud-icon-btn--ghost {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 2px;
+}
+
+.hud-timer {
+  font-size: 13px;
+  font-weight: 700;
+  min-width: 36px;
+  text-align: center;
+}
+
+.category-filters-bar {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: var(--ui-gap, 8px);
+}
 
 /* Кнопка перехода на тест: из яркого CTA в сдержанную вторичную кнопку */
 #start-test-btn {
@@ -18,27 +97,32 @@
   border-color: color-mix(in srgb, var(--accent, currentColor) 55%, transparent) !important;
 }
 
-/* Фильтры форм («Утверждение», «Отрицание», «Вопрос») внутри контейнера */
+/* Фильтры форм («Утверждение», «Отрицание», «Вопрос») */
 #category-filters-container button,
 #category-filters-container .cat-filter-btn {
+  flex: 1;
+  padding: clamp(6px, 1.1dvh, 9px) 4px;
+  font-size: clamp(12px, 1.9dvh, 14px);
+  border-radius: var(--border-radius, 8px);
   background: transparent !important;
   color: var(--text, currentColor) !important;
   border: 1px solid color-mix(in srgb, var(--btn-border, currentColor) 32%, transparent) !important;
   box-shadow: none !important;
   font-weight: 500 !important;
   opacity: 0.62;
+  cursor: pointer;
 }
 
 #category-filters-container button[aria-pressed="true"],
 #category-filters-container button.active,
 #category-filters-container .cat-filter-btn.active,
 #category-filters-container .cat-filter-btn--active {
-  opacity: 0.9;
-  border-color: color-mix(in srgb, var(--accent, currentColor) 45%, transparent) !important;
+  opacity: 0.92;
+  border-color: color-mix(in srgb, var(--accent, currentColor) 48%, transparent) !important;
   background: color-mix(in srgb, var(--accent-bg, transparent) 55%, transparent) !important;
 }
 
-/* Клавиша Shift: убираем сплошную неоновую заливку, оставляем деликатный сигнал */
+/* Клавиша Shift: деликатный сигнал без неоновой заливки */
 #keyboard .kb-shift-btn {
   font-weight: 600;
   opacity: 0.72;

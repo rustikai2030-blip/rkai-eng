@@ -27,6 +27,7 @@ export function renderTimerStatusBar({
   if (!container) return;
 
   const isPrevInteractive = showPreviousTaskButton && hasPreviousTask;
+  const hasSecondaryControls = Boolean(showSoundToggle || showTimer || showSettingsButton);
 
   const readinessPercent = readiness ? clampReadinessPercent(readiness.percent) : 0;
   const readinessStatus = readiness ? readiness.status : 'collecting';
@@ -36,88 +37,57 @@ export function renderTimerStatusBar({
     : 'Индикатор готовности к тесту';
 
   container.innerHTML = `
-    <div style="display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--ui-gap); width: 100%; min-width: 0; box-sizing: border-box;">
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; min-width: 0; box-sizing: border-box;">
-        <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
-          <button id="words-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;">Слова</button>
+    <div class="status-bar-stack">
+      <div class="status-bar-row">
+        <div class="status-bar-group">
+          <button id="words-btn" type="button" class="hud-action-btn">Слова</button>
           ${showPreviousTaskButton ? `
             <button
               type="button"
               id="prev-task-btn"
+              class="hud-icon-btn"
               ${isPrevInteractive ? '' : 'disabled'}
               title="Посмотреть предыдущее задание"
               aria-label="Посмотреть предыдущее задание"
-              style="
-                padding: clamp(6px, 1.1dvh, 9px) 8px;
-                font-size: 15px;
-                font-weight: 700;
-                line-height: 1;
-                cursor: ${isPrevInteractive ? 'pointer' : 'default'};
-                opacity: ${hasPreviousTask ? '1' : '0.45'};
-                border-radius: 6px;
-                white-space: nowrap;
-              "
             >
               ↩
             </button>
           ` : ''}
         </div>
 
-        <div style="display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; flex: 1 1 auto;">
-          ${showSoundToggle ? `
-            <button
-              type="button"
-              id="sound-toggle-btn"
-              style="
-                background: none;
-                border: none;
-                cursor: pointer;
-                font-size: 15px;
-                padding: 2px;
-                line-height: 1;
-              "
-              title="Вкл/Выкл звук"
-              aria-label="Вкл/Выкл звук"
-            >
-              ${isSoundEnabled ? '🔊' : '🔇'}
-            </button>
-          ` : ''}
+        ${hasSecondaryControls ? `
+          <div class="status-bar-center">
+            ${showSoundToggle ? `
+              <button
+                type="button"
+                id="sound-toggle-btn"
+                class="hud-icon-btn hud-icon-btn--ghost"
+                title="Вкл/Выкл звук"
+                aria-label="Вкл/Выкл звук"
+              >
+                ${isSoundEnabled ? '🔊' : '🔇'}
+              </button>
+            ` : ''}
 
-          ${showTimer ? `
-            <div
-              id="timer-display"
-              style="
-                font-size: 13px;
-                font-weight: bold;
-                min-width: 36px;
-                text-align: center;
-              "
-            >
-              ${formattedTime}
-            </div>
-          ` : ''}
+            ${showTimer ? `
+              <div id="timer-display" class="hud-timer">${formattedTime}</div>
+            ` : ''}
 
-          ${showSettingsButton ? `
-            <button
-              type="button"
-              id="settings-btn"
-              style="
-                background: none;
-                border: none;
-                cursor: pointer;
-                font-size: 15px;
-                padding: 2px;
-                line-height: 1;
-              "
-              title="Настройки"
-              aria-label="Настройки"
-            >
-              ⚙️
-            </button>
-          ` : ''}
-        </div>
+            ${showSettingsButton ? `
+              <button
+                type="button"
+                id="settings-btn"
+                class="hud-icon-btn hud-icon-btn--ghost"
+                title="Настройки"
+                aria-label="Настройки"
+              >
+                ⚙️
+              </button>
+            ` : ''}
+          </div>
+        ` : ''}
 
-        <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+        <div class="status-bar-group">
           ${isTestMode ? `
             <button
               type="button"
@@ -129,7 +99,7 @@ export function renderTimerStatusBar({
               Выйти
             </button>
           ` : ''}
-          <button id="rules-btn" style="padding: clamp(6px, 1.1dvh, 9px) 10px; font-size: 14px; font-weight: 600; cursor: pointer; flex-shrink: 0; white-space: nowrap;">Правила</button>
+          <button id="rules-btn" type="button" class="hud-action-btn">Помощь</button>
         </div>
       </div>
 
