@@ -51,6 +51,7 @@
 ./src/style.css
 ./src/styles/calm-hud.css
 ./src/styles/evolution.css
+./src/styles/theme-60-30-10.css
 ./src/utils/adminStats.js
 ./src/utils/answerChecker.js
 ./src/utils/appUpdate.js
@@ -120,7 +121,7 @@
 224: function renderPhrasesTab() {
 605: function filterAndRenderUsers(searchTerm) {
 --- ./src/components/keyboard.js ---
-8: function shouldAutoCapitalize(getInputState) {
+4: function shouldAutoCapitalize(getInputState) {
 --- ./src/components/howToLearnModal.js ---
 52: function escapeHtml(text) {
 60: function ensureHowToLearnStyles() {
@@ -129,9 +130,9 @@
 --- ./src/components/simpleHint.js ---
 107: function getHintConfigForLevel(level = 1) {
 130: function ensureHintStyles() {
-322: function getSimpleHintModalElement() {
-334: function hideSimpleHintDom() {
-341: function renderHintContent(modal, { columns, defaultIndex }) {
+314: function getSimpleHintModalElement() {
+326: function hideSimpleHintDom() {
+333: function renderHintContent(modal, { columns, defaultIndex }) {
 --- ./src/components/levelUpShareModal.js ---
 15: function ensureStyles() {
 130: function getModalElement() {
@@ -167,9 +168,9 @@
 31: function sanitizeNonNegativeInt(value, fallback, min = 0) {
 39: function normalizeLevelKey(level) {
 --- ./src/main.js ---
-104: function readHasRegisteredBefore() {
-112: function markHasRegisteredBefore() {
-118: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+105: function readHasRegisteredBefore() {
+113: function markHasRegisteredBefore() {
+119: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
 11: function extractDate(rawVal) {
 186: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
