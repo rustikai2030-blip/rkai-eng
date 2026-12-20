@@ -1,6 +1,7 @@
 // src/main.js
 import './styles/evolution.css';
 import './styles/calm-hud.css';
+import './styles/theme-60-30-10.css';
 import { auth, googleProvider, db } from './firebase.js';
 import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, increment } from "firebase/firestore";
@@ -956,7 +957,7 @@ document.addEventListener('DOMContentLoaded', () => {
     activeTestQuestionCount = fallbackTestCfg.questionCount;
     testSecondsLeft = fallbackTestCfg.timeSeconds;
     lastFeedback = "Тестирование прервано";
-    lastFeedbackColor = "#eab308";
+    lastFeedbackColor = "#ca8a04";
 
     trackAnalyticsEvent('test_abort', {
       level: currentLevel,
@@ -1141,7 +1142,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (elementLevel >= 1) {
         lastFeedback = "Правильно";
-        lastFeedbackColor = "#22c55e";
+        lastFeedbackColor = "#16a34a";
       }
 
       const shouldSpeakEnglish =
@@ -1213,7 +1214,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (elementLevel >= 1 || customErrorHint) {
         const phrase = customErrorHint || getWrongPhrase(consecutiveErrors);
         lastFeedback = phrase;
-        lastFeedbackColor = "#ef4444";
+        lastFeedbackColor = "#dc2626";
 
         if (!customErrorHint && consecutiveErrors > 1) {
           speakErrorMessage(phrase, { enabled: isSoundEnabled });
@@ -1269,7 +1270,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ? escapeHtml(currentUser.displayName || currentUser.email || 'Пользователь')
       : 'Гость';
     const authButtonLabel = escapeHtml(getAuthActionButtonLabel(currentUser, hasRegisteredBefore));
-    const safeFeedbackColor = lastFeedbackColor === '#22c55e' || lastFeedbackColor === '#ef4444' || lastFeedbackColor === '#eab308'
+    const safeFeedbackColor = lastFeedbackColor === '#16a34a' || lastFeedbackColor === '#dc2626' || lastFeedbackColor === '#ca8a04'
       ? lastFeedbackColor
       : 'inherit';
 
@@ -1286,23 +1287,23 @@ document.addEventListener('DOMContentLoaded', () => {
     app.innerHTML = `
       <div class="app-header">
         ${visibility.showSoftUpdateBanner ? `
-          <div id="soft-update-banner" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: var(--ui-gap); border-radius: 8px; background: var(--accent-bg); border: 1px solid var(--accent); font-size: 12px;">
+          <div id="soft-update-banner" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: var(--ui-gap); border-radius: 8px; background: var(--surface-60-elevated); border: 1px solid var(--border-30); font-size: 12px;">
             <span style="font-weight: 600; text-align: left; line-height: 1.25;">Доступна версия v${escapeHtml(availableUpdateVersion)}</span>
-            <button type="button" id="apply-soft-update-btn" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; background: var(--accent); color: #fff; border: none; flex-shrink: 0;">Обновить</button>
+            <button type="button" id="apply-soft-update-btn" style="padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; background: var(--accent, var(--accent-10)); color: #fff; border: none; flex-shrink: 0;">Обновить</button>
           </div>
         ` : ''}
 
         <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: var(--ui-gap); gap: 6px;">
           <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
-            <span style="font-weight: 800; color: var(--accent); background: var(--accent-bg); padding: 2px 7px; border-radius: 6px; border: 1px solid var(--accent); white-space: nowrap; font-size: 12px;">Pareto English</span>
+            <span style="font-weight: 800; color: var(--text-30-strong); background: var(--surface-60-elevated); padding: 2px 7px; border-radius: 6px; border: 1px solid var(--border-30); white-space: nowrap; font-size: 12px;">Pareto English</span>
             <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
               ${userLabelHtml} · Ур. ${escapeHtml(currentLevel)}
             </span>
           </div>
           <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
             ${!isOnline ? `
-              <span id="network-status-badge" title="Нет подключения к интернету. Прогресс сохраняется локально." style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #f59e0b; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); white-space: nowrap;">
-                <span style="width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; display: inline-block;"></span>
+              <span id="network-status-badge" title="Нет подключения к интернету. Прогресс сохраняется локально." style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #ca8a04; background: #fefce8; border: 1px solid #fde047; white-space: nowrap;">
+                <span style="width: 6px; height: 6px; border-radius: 50%; background: #ca8a04; display: inline-block;"></span>
                 Офлайн
               </span>
             ` : ''}
@@ -1321,17 +1322,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
         ${visibility.showTestButton ? `
           <div style="margin-bottom: var(--ui-gap);">
-            <button id="start-test-btn" style="width: 100%; padding: clamp(7px, 1.2dvh, 10px); font-weight: bold; font-size: clamp(13px, 2dvh, 15px); cursor: pointer; border-radius: 8px;">Перейти на ${escapeHtml(currentLevel + 1)} уровень (тест)</button>
+            <button id="start-test-btn" style="width: 100%; padding: clamp(7px, 1.2dvh, 10px); font-weight: 600; font-size: clamp(13px, 2dvh, 15px); cursor: pointer; border-radius: 8px;">Перейти на ${escapeHtml(currentLevel + 1)} уровень (тест)</button>
           </div>
         ` : ''}
 
         <div id="category-filters-container"></div>
 
         ${isTestMode ? `
-          <div style="margin-bottom: var(--ui-gap); background: rgba(170,59,255,0.1); padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <div style="margin-bottom: var(--ui-gap); background: var(--surface-60-elevated); padding: 8px 10px; border: 1px solid var(--border-30); border-radius: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
             <div style="text-align: left; min-width: 0;">
               <div style="font-weight: bold; font-size: 13px;">РЕЖИМ ТЕСТИРОВАНИЯ (${escapeHtml(testQuestionsAnswered)}/${escapeHtml(displayTestTotalQ)})</div>
-              <div id="test-timer-display" style="font-size: 14px; color: #ef4444; font-weight: bold;">Осталось времени: ${escapeHtml(formatTime(testSecondsLeft))}</div>
+              <div id="test-timer-display" style="font-size: 14px; color: #dc2626; font-weight: bold;">Осталось времени: ${escapeHtml(formatTime(testSecondsLeft))}</div>
             </div>
             <button type="button" id="exit-test-btn" class="exit-test-btn" style="padding: 7px 12px; font-size: 13px;">
               Выйти из теста
@@ -1356,9 +1357,9 @@ document.addEventListener('DOMContentLoaded', () => {
         ${!isEnglishToRussian ? `
           <div>
             <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
-              ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e;">${escapeHtml(sessionCorrectAnswers)}</div>` : ''}
+              ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #16a34a;">${escapeHtml(sessionCorrectAnswers)}</div>` : ''}
               <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${escapeHtml(currentTask?.ru || '')}</p>
-              ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
+              ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #dc2626;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
             </div>
 
             <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${escapeAttr(answerPlaceholder)}" aria-label="${escapeAttr(answerAriaLabel)}" value="${escapeAttr(currentInput)}" />
@@ -1369,9 +1370,9 @@ document.addEventListener('DOMContentLoaded', () => {
         ` : `
           <div>
             <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
-              ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #22c55e;">${escapeHtml(sessionCorrectAnswers)}</div>` : ''}
+              ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #16a34a;">${escapeHtml(sessionCorrectAnswers)}</div>` : ''}
               <p style="font-size: var(--task-font-size); font-weight: bold; margin: 0; line-height: 1.15;">${escapeHtml(currentTask?.en || '')}</p>
-              ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #ef4444;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
+              ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #dc2626;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
             </div>
 
             ${visibility.showFeedback ? `
@@ -1577,7 +1578,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
           if (!normalizedInput) {
             lastFeedback = "Сначала введите перевод";
-            lastFeedbackColor = "#eab308";
+            lastFeedbackColor = "#ca8a04";
             renderTrainer();
             return;
           }

@@ -141,8 +141,8 @@ function ensureHintStyles() {
       height: 100dvh;
       max-height: 100dvh;
       z-index: 2500;
-      background: #0f172a;
-      color: #f1f5f9;
+      background: #f8fafc;
+      color: #0f172a;
       flex-direction: column;
       overflow: hidden;
       padding-top: env(safe-area-inset-top, 0px);
@@ -167,9 +167,9 @@ function ensureHintStyles() {
       width: 34px;
       height: 34px;
       border-radius: 999px;
-      border: 1px solid #475569;
-      background: rgba(15, 23, 42, 0.88);
-      color: #f8fafc;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
       font-size: 16px;
       font-weight: 700;
       line-height: 1;
@@ -177,22 +177,15 @@ function ensureHintStyles() {
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      backdrop-filter: blur(6px);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
-      transition: transform 0.15s ease, background-color 0.15s ease;
-    }
-
-    .sh-floating-close:active {
-      transform: scale(0.94);
-      background: #1e293b;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
     }
 
     .sh-tabs {
       display: grid;
       gap: 6px;
       padding: 8px 50px 8px 10px;
-      background: #111827;
-      border-bottom: 1px solid #1e293b;
+      background: #ffffff;
+      border-bottom: 1px solid #cbd5e1;
       flex-shrink: 0;
     }
 
@@ -201,18 +194,17 @@ function ensureHintStyles() {
       font-size: clamp(12px, 1.8dvh, 14px);
       font-weight: 700;
       border-radius: 8px;
-      border: 1px solid #334155;
-      background: #1e293b;
-      color: #cbd5e1;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #475569;
       cursor: pointer;
       white-space: nowrap;
-      transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
     }
 
     .sh-tabs button.active {
-      background: #3b82f6;
+      background: #0284c7;
       color: #ffffff;
-      border-color: #3b82f6;
+      border-color: #0284c7;
     }
 
     .sh-scroll-area {
@@ -239,17 +231,17 @@ function ensureHintStyles() {
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 2px 10px 4px;
+      padding: 4px 10px 6px;
     }
 
     .sh-tense {
-      padding: clamp(3px, 0.5dvh, 6px) 10px;
+      padding: clamp(4px, 0.6dvh, 7px) 10px;
       font-size: clamp(12px, 1.85dvh, 15px);
       font-weight: 800;
-      background: #1e293b;
-      color: #e2e8f0;
-      border-radius: 6px;
-      border: 1px solid #334155;
+      background: #e2e8f0;
+      color: #0f172a;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
       line-height: 1.15;
       flex-shrink: 0;
     }
@@ -262,7 +254,7 @@ function ensureHintStyles() {
       justify-content: center;
       gap: 8px;
       padding: clamp(2px, 0.45dvh, 6px) 4px;
-      border-bottom: 1px dashed #263349;
+      border-bottom: 1px dashed #cbd5e1;
     }
 
     .sh-row:last-child {
@@ -276,7 +268,7 @@ function ensureHintStyles() {
       font-size: clamp(12px, 1.85dvh, 15px);
       font-weight: 700;
       line-height: 1.18;
-      color: #f1f5f9;
+      color: #334155;
     }
 
     .sh-brace {
@@ -284,34 +276,34 @@ function ensureHintStyles() {
       max-height: 92%;
       width: 10px;
       flex-shrink: 0;
-      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 100' preserveAspectRatio='none'%3E%3Cpath d='M2 2 C8 2, 7 10, 7 22 L7 42 C7 47, 10 50, 13 50 C10 50, 7 53, 7 58 L7 78 C7 90, 8 98, 2 98' fill='none' stroke='%2360a5fa' stroke-width='2.4'/%3E%3C/svg%3E") no-repeat center / 100% 100%;
+      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 100' preserveAspectRatio='none'%3E%3Cpath d='M2 2 C8 2, 7 10, 7 22 L7 42 C7 47, 10 50, 13 50 C10 50, 7 53, 7 58 L7 78 C7 90, 8 98, 2 98' fill='none' stroke='%230284c7' stroke-width='2.4'/%3E%3C/svg%3E") no-repeat center / 100% 100%;
     }
 
     .sh-brace-l {
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 100' preserveAspectRatio='none'%3E%3Cpath d='M12 2 C6 2, 7 10, 7 22 L7 42 C7 47, 4 50, 1 50 C4 50, 7 53, 7 58 L7 78 C7 90, 6 98, 12 98' fill='none' stroke='%2360a5fa' stroke-width='2.4'/%3E%3C/svg%3E");
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 100' preserveAspectRatio='none'%3E%3Cpath d='M12 2 C6 2, 7 10, 7 22 L7 42 C7 47, 4 50, 1 50 C4 50, 7 53, 7 58 L7 78 C7 90, 6 98, 12 98' fill='none' stroke='%230284c7' stroke-width='2.4'/%3E%3C/svg%3E");
     }
 
     .sh-aux {
       font-size: clamp(14px, 2.2dvh, 18px);
       font-weight: 800;
-      color: #60a5fa;
+      color: #0284c7;
       line-height: 1.1;
     }
 
     .sh-en {
       font-size: clamp(15px, 2.35dvh, 19px);
       font-weight: 800;
-      color: #f8fafc;
+      color: #0f172a;
       line-height: 1.15;
     }
 
     .sh-en b {
-      color: #60a5fa;
+      color: #0284c7;
     }
 
     .sh-ru {
       font-size: clamp(11px, 1.7dvh, 14px);
-      color: #94a3b8;
+      color: #64748b;
       margin-top: 2px;
       line-height: 1.15;
     }

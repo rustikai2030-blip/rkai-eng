@@ -31,9 +31,9 @@ function ensureExitTestModalElement() {
     'inset: 0;',
     'width: 100%;',
     'height: 100dvh;',
-    'background: rgba(15, 23, 42, 0.78);',
-    'backdrop-filter: blur(4px);',
-    '-webkit-backdrop-filter: blur(4px);',
+    'background: rgba(15, 23, 42, 0.45);',
+    'backdrop-filter: blur(3px);',
+    '-webkit-backdrop-filter: blur(3px);',
     'padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px);',
     'box-sizing: border-box;',
     'display: none;',
@@ -48,20 +48,20 @@ function ensureExitTestModalElement() {
       style="
         width: 100%;
         max-width: 420px;
-        background: #0f172a;
-        color: #f8fafc;
-        border: 1px solid #334155;
+        background: #ffffff;
+        color: #0f172a;
+        border: 1px solid #cbd5e1;
         border-radius: 14px;
         padding: 20px;
-        box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55);
+        box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16);
         box-sizing: border-box;
         text-align: left;
       "
     >
-      <h3 id="exit-test-title" style="margin: 0 0 8px; font-size: 20px; font-weight: 800; color: #f8fafc;">
+      <h3 id="exit-test-title" style="margin: 0 0 8px; font-size: 20px; font-weight: 800; color: #0f172a;">
         Прекратить тестирование?
       </h3>
-      <p id="exit-test-subtitle" style="margin: 0 0 18px; font-size: 14px; line-height: 1.45; color: #cbd5e1;">
+      <p id="exit-test-subtitle" style="margin: 0 0 18px; font-size: 14px; line-height: 1.45; color: #475569;">
         Прогресс текущей попытки не сохранится, вы вернётесь к тренировке текущего уровня.
       </p>
       <div style="display: flex; flex-direction: column; gap: 10px;">
@@ -72,7 +72,7 @@ function ensureExitTestModalElement() {
             width: 100%;
             padding: 12px 14px;
             border-radius: 10px;
-            border: 1px solid rgba(239, 68, 68, 0.6);
+            border: 1px solid #dc2626;
             background: #dc2626;
             color: #ffffff;
             font-size: 15px;
@@ -89,9 +89,9 @@ function ensureExitTestModalElement() {
             width: 100%;
             padding: 11px 14px;
             border-radius: 10px;
-            border: 1px solid #475569;
-            background: #1e293b;
-            color: #f8fafc;
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+            color: #0f172a;
             font-size: 15px;
             font-weight: 600;
             cursor: pointer;
@@ -107,10 +107,6 @@ function ensureExitTestModalElement() {
   return modal;
 }
 
-/**
- * Открывает диалог подтверждения выхода из режима тестирования.
- * Возвращает Promise<boolean>: true — выйти из теста, false — остаться.
- */
 export function confirmExitTestMode({
   answeredCount = 0,
   totalCount = 0,

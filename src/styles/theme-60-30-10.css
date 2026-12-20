@@ -1,0 +1,69 @@
+/* src/styles/theme-60-30-10.css */
+/* Единые дизайн-токены 60-30-10 (базовый светлый режим, кроссплатформенный слой) */
+
+:root {
+  /* 60% — нейтральный светлый фон */
+  --surface-60: #f8fafc;
+  --surface-60-elevated: #ffffff;
+
+  /* 30% — вторичные поверхности, рамки, текст */
+  --surface-30: #e2e8f0;
+  --border-30: #cbd5e1;
+  --text-30-muted: #475569;
+  --text-30-strong: #0f172a;
+
+  /* 10% — единственный главный акцент (переопределяется темой уровня при необходимости) */
+  --accent-10: #0284c7;
+  --accent-10-hover: #0369a1;
+  --accent-10-soft: rgba(2, 132, 199, 0.12);
+  --accent-10-contrast: #ffffff;
+
+  /* Семантические статусы (только для обратной связи и индикаторов) */
+  --status-success: #16a34a;
+  --status-error: #dc2626;
+  --status-warn: #ca8a04;
+}
+
+body[data-theme-mode="light"] {
+  --bg: var(--surface-60);
+  --text: var(--text-30-muted);
+  --text-h: var(--text-30-strong);
+  --border: var(--border-30);
+}
+
+/* Вторичные контролы по умолчанию не конкурируют с 10% акцентом */
+#words-btn,
+#rules-btn,
+#prev-task-btn,
+#start-test-btn,
+.cat-filter-btn,
+.option-btn {
+  background: var(--btn-bg, var(--surface-60-elevated)) !important;
+  color: var(--btn-color, var(--text-30-strong)) !important;
+  border-color: var(--btn-border, var(--border-30)) !important;
+  box-shadow: none !important;
+}
+
+#start-test-btn:hover,
+#start-test-btn:focus-visible {
+  border-color: var(--accent, var(--accent-10)) !important;
+}
+
+/* Единственное главное действие клавиатуры в светлом 60-30-10: клавиша проверки ✓ */
+#keyboard .kb-ok-btn {
+  background: var(--accent, var(--accent-10)) !important;
+  color: var(--accent-10-contrast) !important;
+  border-color: var(--accent, var(--accent-10)) !important;
+  font-weight: 800;
+}
+
+#keyboard .kb-ok-btn:active {
+  background: var(--accent-10-hover) !important;
+  border-color: var(--accent-10-hover) !important;
+}
+
+/* Фокус поля ввода — аккуратный акцент без перегрузки */
+#answer-display:focus {
+  border-color: var(--accent, var(--accent-10)) !important;
+  box-shadow: 0 0 0 3px var(--accent-bg, var(--accent-10-soft)) !important;
+}

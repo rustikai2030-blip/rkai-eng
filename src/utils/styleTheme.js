@@ -2,8 +2,8 @@
 import { DEFAULT_GAME_CONFIG, gameConfig } from '../config/gameConfig.js';
 
 const GOLDEN_ANGLE = 137.508;
-const BASE_HUE = 205; // Стартовый оттенок после витрины evolution.css
-const EVOLUTION_SLOTS_COUNT = 10; // Уровни 10..19 в evolution.css
+const BASE_HUE = 205;
+const EVOLUTION_SLOTS_COUNT = 10;
 
 function normalizeHue(hue) {
   return ((hue % 360) + 360) % 360;
@@ -21,10 +21,6 @@ function getGeneratedStyleThreshold() {
   return getBaseStyleLevel() + EVOLUTION_SLOTS_COUNT;
 }
 
-/**
- * Генерирует мягкую светлую пастельную тему с высоким контрастом текста
- * для уровней стиля начиная с порога генерации (по умолчанию с 20-го и выше).
- */
 export function getPastelThemeForLevel(styleLevel) {
   const numericLevel = Number(styleLevel);
   const safeLevel = Number.isFinite(numericLevel) ? numericLevel : getBaseStyleLevel();
@@ -32,36 +28,29 @@ export function getPastelThemeForLevel(styleLevel) {
   const stepIndex = Math.max(0, safeLevel - threshold);
   const hue = Math.round(normalizeHue(BASE_HUE + stepIndex * GOLDEN_ANGLE));
 
-  // Приглушённая насыщенность и высокая светлота — пастель без режущих глаз цветов
-  const saturation = 28;
-  const bgLightness = 94;
-  const btnLightness = 88;
-  const borderLightness = 72;
-  const accentLightness = 38;
-  const accentSat = 46;
+  const saturation = 24;
+  const bgLightness = 96;
+  const btnLightness = 100;
+  const borderLightness = 80;
+  const accentLightness = 39;
+  const accentSat = 78;
 
-  const radiusPx = Math.min(10, 8 + Math.floor(stepIndex / 3));
+  const radiusPx = Math.min(12, 8 + Math.floor(stepIndex / 3));
 
   return {
     hue,
     backgroundColor: `hsl(${hue}, ${saturation}%, ${bgLightness}%)`,
     color: '#0f172a',
-    btnBg: `hsl(${hue}, ${saturation}%, ${btnLightness}%)`,
-    btnBorder: `hsl(${hue}, ${Math.min(42, saturation + 10)}%, ${borderLightness}%)`,
+    btnBg: `hsl(${hue}, ${Math.min(18, saturation)}%, ${btnLightness}%)`,
+    btnBorder: `hsl(${hue}, ${Math.min(34, saturation + 10)}%, ${borderLightness}%)`,
     btnColor: '#0f172a',
     accent: `hsl(${hue}, ${accentSat}%, ${accentLightness}%)`,
-    accentBg: `hsla(${hue}, ${accentSat}%, ${accentLightness}%, 0.14)`,
-    boxShadow: `0 3px 8px hsla(${hue}, 35%, 25%, 0.08)`,
+    accentBg: `hsla(${hue}, ${accentSat}%, ${accentLightness}%, 0.12)`,
+    boxShadow: `0 2px 6px hsla(${hue}, 30%, 20%, 0.06)`,
     borderRadius: `${radiusPx}px`
   };
 }
 
-/**
- * Применяет уровень стиля к document.body:
- * - нормализует уровень так, чтобы он не опускался ниже baseStyleLevel (по умолчанию 10)
- * - [base..base+9] (по умолчанию 10..19) — стили из evolution.css
- * - >= base+10 (по умолчанию 20+) — бесконечная светлая пастельная палитра по золотому углу
- */
 export function applyStyleLevelToBody(styleLevel) {
   const body = document.body;
   if (!body) return;
@@ -73,7 +62,7 @@ export function applyStyleLevelToBody(styleLevel) {
     : baseLevel;
 
   body.setAttribute('data-level', String(effectiveLevel));
-  body.setAttribute('data-theme-mode', effectiveLevel >= baseLevel + 1 ? 'dark-or-evolved' : 'light');
+  body.setAttribute('data-theme-mode', 'light');
 
   const pastelVars = [
     'background-color',

@@ -1,10 +1,6 @@
 // src/components/keyboard.js
 import { getKeyboardRowsForLevel } from '../levels/registry.js';
 
-/**
- * Определяет, должен ли следующий символ по умолчанию быть заглавным
- * исходя из текста поля ввода и позиции курсора.
- */
 function shouldAutoCapitalize(getInputState) {
   if (typeof getInputState !== 'function') {
     return true;
@@ -17,17 +13,14 @@ function shouldAutoCapitalize(getInputState) {
   const start = typeof state.selectionStart === 'number' ? state.selectionStart : value.length;
   const end = typeof state.selectionEnd === 'number' ? state.selectionEnd : start;
 
-  // Если выделен фрагмент — не навязываем авто-капитализацию
   if (start !== end) {
     return false;
   }
 
-  // Самое начало строки
   if (start === 0) {
     return true;
   }
 
-  // Начало после знака завершения предложения и пробела (на случай многословных фраз)
   const textBeforeCursor = value.slice(0, start);
   return /[.!?]\s+$/.test(textBeforeCursor);
 }
@@ -48,7 +41,6 @@ export function setupKeyboard({ level = 1, rows, getInputState, onInput, onBacks
     oldActionContainer.style.display = 'none';
   }
 
-  // Ручное переключение Shift пользователем; null — режим авто-определения по курсору
   let manualShiftOverride = null;
 
   function isUpperCaseActive() {
@@ -63,7 +55,6 @@ export function setupKeyboard({ level = 1, rows, getInputState, onInput, onBacks
     const upper = isUpperCaseActive();
     shiftBtn.setAttribute('data-shift-active', upper ? 'true' : 'false');
     shiftBtn.setAttribute('aria-pressed', upper ? 'true' : 'false');
-    // Сбрасываем возможные старые inline-стили, чтобы работали CSS-переменные темы
     shiftBtn.style.background = '';
     shiftBtn.style.color = '';
   }
@@ -151,6 +142,7 @@ export function setupKeyboard({ level = 1, rows, getInputState, onInput, onBacks
           };
         } else if (key === 'ok') {
           btn.textContent = '✓';
+          btn.classList.add('kb-ok-btn');
           btn.style.flex = '1';
           btn.style.fontWeight = 'bold';
           btn.onclick = () => onOk();

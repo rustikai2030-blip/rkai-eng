@@ -18,7 +18,7 @@ function renderDictionaryWordRow(wordItem) {
   const safeEnHtml = escapeHtml(wordItem?.en || '');
   const safeRuHtml = escapeHtml(wordItem?.ru || '');
   const safeNoteHtml = wordItem?.note
-    ? `<span style="font-size: 12px; font-weight: 500; color: #93c5fd; background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(96, 165, 250, 0.35); padding: 2px 8px; border-radius: 999px; white-space: nowrap;">${escapeHtml(wordItem.note)}</span>`
+    ? `<span style="font-size: 12px; font-weight: 600; color: #0369a1; background: #f0f9ff; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 999px; white-space: nowrap;">${escapeHtml(wordItem.note)}</span>`
     : '';
 
   return `
@@ -28,25 +28,25 @@ function renderDictionaryWordRow(wordItem) {
       role="button"
       tabindex="0"
       style="
-        background: #1e293b;
+        background: #ffffff;
         padding: 13px 16px;
-        border-radius: 8px;
-        border: 1px solid #334155;
+        border-radius: 10px;
+        border: 1px solid #cbd5e1;
         display: flex;
         justify-content: space-between;
         align-items: center;
         flex-wrap: wrap;
         gap: 10px 12px;
         cursor: pointer;
-        transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.1s ease;
+        transition: border-color 0.2s ease, background-color 0.2s ease;
       "
     >
       <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0;">
-        <span style="font-size: 16px; opacity: 0.85;">🔊</span>
-        <span style="color: #60a5fa; font-size: 20px; font-weight: 800;">${safeEnHtml}</span>
+        <span style="font-size: 16px; opacity: 0.8;">🔊</span>
+        <span style="color: #0284c7; font-size: 20px; font-weight: 800;">${safeEnHtml}</span>
         ${safeNoteHtml}
       </div>
-      <span style="color: #94a3b8; font-size: 17px; font-weight: 600; text-align: right; margin-left: auto;">${safeRuHtml}</span>
+      <span style="color: #475569; font-size: 17px; font-weight: 600; text-align: right; margin-left: auto;">${safeRuHtml}</span>
     </div>
   `;
 }
@@ -54,8 +54,8 @@ function renderDictionaryWordRow(wordItem) {
 function renderDictionarySectionDivider(labelText = 'Ранее изученные слова') {
   return `
     <div style="margin: 8px 0 4px;">
-      <div style="border-top: 3px solid #64748b; margin-bottom: 8px;"></div>
-      <div style="font-size: 12px; font-weight: 700; color: #94a3b8; letter-spacing: 0.04em; text-transform: uppercase;">
+      <div style="border-top: 2px solid #cbd5e1; margin-bottom: 8px;"></div>
+      <div style="font-size: 12px; font-weight: 700; color: #64748b; letter-spacing: 0.04em; text-transform: uppercase;">
         ${escapeHtml(labelText)}
       </div>
     </div>
@@ -82,8 +82,8 @@ export function setupModals({ currentLevel = 1 } = {}) {
       'inset: 0;',
       'width: 100%;',
       'height: 100dvh;',
-      'background: #0f172a;',
-      'color: #f1f5f9;',
+      'background: #f8fafc;',
+      'color: #0f172a;',
       'padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px calc(env(safe-area-inset-bottom, 0px) + 16px);',
       'box-sizing: border-box;',
       'overflow-y: auto;',
@@ -95,8 +95,8 @@ export function setupModals({ currentLevel = 1 } = {}) {
 
     modalDiv.innerHTML = `
       <div style="max-width: 680px; margin: 0 auto;">
-        <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #1e293b; gap: 12px;">
-          <h2 id="modal-title" style="margin: 0; font-size: 22px; font-weight: 800; color: #f8fafc;">Словарь</h2>
+        <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #cbd5e1; gap: 12px;">
+          <h2 id="modal-title" style="margin: 0; font-size: 22px; font-weight: 800; color: #0f172a;">Словарь</h2>
           <button
             id="close-modal"
             aria-label="Закрыть"
@@ -104,9 +104,9 @@ export function setupModals({ currentLevel = 1 } = {}) {
               width: 34px;
               height: 34px;
               border-radius: 999px;
-              border: 1px solid #475569;
-              background: rgba(15, 23, 42, 0.88);
-              color: #f8fafc;
+              border: 1px solid #cbd5e1;
+              background: #ffffff;
+              color: #0f172a;
               font-size: 16px;
               font-weight: 700;
               line-height: 1;
@@ -115,7 +115,6 @@ export function setupModals({ currentLevel = 1 } = {}) {
               justify-content: center;
               cursor: pointer;
               flex-shrink: 0;
-              box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
             "
           >✕</button>
         </div>
@@ -147,7 +146,7 @@ export function setupModals({ currentLevel = 1 } = {}) {
       const targetLevel = activeLessonLevel;
       openModal(
         `Словарь · Ур. ${targetLevel}`,
-        `<div style="font-size: 14px; color: #94a3b8; padding: 8px 0;">Загрузка словаря...</div>`
+        `<div style="font-size: 14px; color: #64748b; padding: 8px 0;">Загрузка словаря...</div>`
       );
 
       await ensureLevelLoaded(targetLevel, { preloadDictionaryHistory: true });
@@ -159,7 +158,7 @@ export function setupModals({ currentLevel = 1 } = {}) {
         : '';
 
       const html = `
-        <div style="font-size: 13px; color: #94a3b8; margin-bottom: 2px;">
+        <div style="font-size: 13px; color: #475569; margin-bottom: 2px;">
           Нажмите на слово, чтобы прослушать произношение
         </div>
         ${newWords.map(w => renderDictionaryWordRow(w)).join('')}
@@ -174,17 +173,17 @@ export function setupModals({ currentLevel = 1 } = {}) {
           const wordToSpeak = row.getAttribute('data-en');
 
           wordRows.forEach((r) => {
-            r.style.borderColor = '#334155';
-            r.style.backgroundColor = '#1e293b';
+            r.style.borderColor = '#cbd5e1';
+            r.style.backgroundColor = '#ffffff';
           });
 
-          row.style.borderColor = '#60a5fa';
-          row.style.backgroundColor = '#263349';
+          row.style.borderColor = '#0284c7';
+          row.style.backgroundColor = '#f0f9ff';
 
           speakEnglishWord(wordToSpeak, {
             onEnd: () => {
-              row.style.borderColor = '#334155';
-              row.style.backgroundColor = '#1e293b';
+              row.style.borderColor = '#cbd5e1';
+              row.style.backgroundColor = '#ffffff';
             }
           });
         };

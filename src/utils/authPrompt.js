@@ -59,9 +59,9 @@ function ensureAuthPromptStyles() {
       inset: 0;
       width: 100%;
       min-height: 100dvh;
-      background: rgba(2, 6, 23, 0.72);
-      backdrop-filter: blur(4px);
-      -webkit-backdrop-filter: blur(4px);
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(3px);
+      -webkit-backdrop-filter: blur(3px);
       z-index: 2600;
       padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
       box-sizing: border-box;
@@ -77,13 +77,13 @@ function ensureAuthPromptStyles() {
     .ap-card {
       width: 100%;
       max-width: 420px;
-      background: #0f172a;
-      color: #f8fafc;
-      border: 1px solid #334155;
+      background: #ffffff;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
       border-radius: 16px;
       padding: 20px;
       box-sizing: border-box;
-      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16);
       text-align: left;
     }
 
@@ -100,16 +100,16 @@ function ensureAuthPromptStyles() {
       font-size: 19px;
       font-weight: 800;
       line-height: 1.3;
-      color: #ffffff;
+      color: #0f172a;
     }
 
     .ap-close-btn {
       width: 32px;
       height: 32px;
       border-radius: 999px;
-      border: 1px solid #475569;
-      background: #1e293b;
-      color: #e2e8f0;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #0f172a;
       font-size: 15px;
       font-weight: 700;
       line-height: 1;
@@ -124,16 +124,16 @@ function ensureAuthPromptStyles() {
       margin: 0 0 14px 0;
       font-size: 14px;
       line-height: 1.5;
-      color: #cbd5e1;
+      color: #475569;
     }
 
     .ap-stats-pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      background: rgba(56, 189, 248, 0.14);
-      border: 1px solid rgba(56, 189, 248, 0.4);
-      color: #7dd3fc;
+      background: #f0f9ff;
+      border: 1px solid #bae6fd;
+      color: #0369a1;
       border-radius: 999px;
       padding: 4px 10px;
       font-size: 12px;
@@ -146,7 +146,7 @@ function ensureAuthPromptStyles() {
       align-items: center;
       gap: 8px;
       font-size: 13px;
-      color: #94a3b8;
+      color: #475569;
       margin-bottom: 16px;
       cursor: pointer;
       user-select: none;
@@ -155,7 +155,7 @@ function ensureAuthPromptStyles() {
     .ap-remember-row input {
       width: 17px;
       height: 17px;
-      accent-color: #38bdf8;
+      accent-color: #0284c7;
       cursor: pointer;
       flex-shrink: 0;
     }
@@ -187,9 +187,9 @@ function ensureAuthPromptStyles() {
       width: 100%;
       padding: 10px 14px;
       border-radius: 10px;
-      border: 1px solid #334155;
-      background: transparent;
-      color: #cbd5e1;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #0f172a;
       font-size: 14px;
       font-weight: 600;
       cursor: pointer;

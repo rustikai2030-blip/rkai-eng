@@ -58,6 +58,7 @@
 ./src/utils/caretHandle.js
 ./src/utils/categoryPreferences.js
 ./src/utils/externalAnalytics.js
+./src/utils/hicksDisclosure.js
 ./src/utils/indexingControl.js
 ./src/utils/inputHint.js
 ./src/utils/networkStatus.js
@@ -166,9 +167,9 @@
 31: function sanitizeNonNegativeInt(value, fallback, min = 0) {
 39: function normalizeLevelKey(level) {
 --- ./src/main.js ---
-103: function readHasRegisteredBefore() {
-111: function markHasRegisteredBefore() {
-117: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+104: function readHasRegisteredBefore() {
+112: function markHasRegisteredBefore() {
+118: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
 11: function extractDate(rawVal) {
 186: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {

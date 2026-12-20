@@ -26,8 +26,8 @@ function ensureStyles() {
       height: 100dvh;
       max-height: 100dvh;
       z-index: 2600;
-      background: rgba(2, 6, 23, 0.72);
-      backdrop-filter: blur(4px);
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(3px);
       align-items: center;
       justify-content: center;
       padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)) 16px;
@@ -42,13 +42,13 @@ function ensureStyles() {
     .lus-card {
       width: 100%;
       max-width: 400px;
-      background: #0f172a;
-      color: #f8fafc;
-      border: 1px solid #334155;
+      background: #ffffff;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
       border-radius: 18px;
       padding: 22px 20px;
       box-sizing: border-box;
-      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16);
       text-align: center;
     }
 
@@ -58,9 +58,9 @@ function ensureStyles() {
       font-weight: 800;
       letter-spacing: 0.04em;
       text-transform: uppercase;
-      color: #38bdf8;
-      background: rgba(56, 189, 248, 0.14);
-      border: 1px solid rgba(56, 189, 248, 0.4);
+      color: #0369a1;
+      background: #f0f9ff;
+      border: 1px solid #bae6fd;
       border-radius: 999px;
       padding: 4px 12px;
       margin-bottom: 12px;
@@ -71,25 +71,25 @@ function ensureStyles() {
       font-size: 22px;
       font-weight: 800;
       line-height: 1.25;
-      color: #ffffff;
+      color: #0f172a;
     }
 
     .lus-score {
       margin: 0 0 16px 0;
       font-size: 14px;
-      color: #94a3b8;
+      color: #475569;
       line-height: 1.4;
     }
 
     .lus-question-box {
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid #1e293b;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
       border-radius: 12px;
       padding: 14px 12px;
       margin-bottom: 18px;
       font-size: 17px;
       font-weight: 700;
-      color: #e2e8f0;
+      color: #0f172a;
       line-height: 1.35;
     }
 
@@ -114,9 +114,9 @@ function ensureStyles() {
     }
 
     .lus-btn-no {
-      background: #1e293b;
-      color: #cbd5e1;
-      border: 1px solid #475569;
+      background: #f8fafc;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
     }
 
     .lus-btn-yes {
@@ -177,11 +177,6 @@ export function isLevelUpShareModalOpen() {
   return Boolean(modal && modal.classList.contains('open')) || isOverlayOpen(OVERLAY_KEY);
 }
 
-/**
- * Показывает окно поздравления с переходом на новый уровень и запрашивает
- * подтверждение перед отправкой успеха («Да» / «Нет»).
- * Возвращает Promise<boolean>.
- */
 export function promptLevelUpShare({ unlockedLevel, correctCount, totalCount }) {
   return new Promise((resolve) => {
     const modal = getModalElement();
