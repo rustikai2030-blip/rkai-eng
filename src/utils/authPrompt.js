@@ -70,131 +70,17 @@ function ensureAuthPromptStyles() {
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
 
-    #${AUTH_PROMPT_MODAL_ID}.open {
-      display: flex;
-    }
-
-    .ap-card {
-      width: 100%;
-      max-width: 420px;
-      background: #ffffff;
-      color: #0f172a;
-      border: 1px solid #cbd5e1;
-      border-radius: 16px;
-      padding: 20px;
-      box-sizing: border-box;
-      box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16);
-      text-align: left;
-    }
-
-    .ap-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 12px;
-      margin-bottom: 10px;
-    }
-
-    .ap-title {
-      margin: 0;
-      font-size: 19px;
-      font-weight: 800;
-      line-height: 1.3;
-      color: #0f172a;
-    }
-
-    .ap-close-btn {
-      width: 32px;
-      height: 32px;
-      border-radius: 999px;
-      border: 1px solid #cbd5e1;
-      background: #f8fafc;
-      color: #0f172a;
-      font-size: 15px;
-      font-weight: 700;
-      line-height: 1;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    .ap-desc {
-      margin: 0 0 14px 0;
-      font-size: 14px;
-      line-height: 1.5;
-      color: #475569;
-    }
-
-    .ap-stats-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: #f0f9ff;
-      border: 1px solid #bae6fd;
-      color: #0369a1;
-      border-radius: 999px;
-      padding: 4px 10px;
-      font-size: 12px;
-      font-weight: 700;
-      margin-bottom: 14px;
-    }
-
-    .ap-remember-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 13px;
-      color: #475569;
-      margin-bottom: 16px;
-      cursor: pointer;
-      user-select: none;
-    }
-
-    .ap-remember-row input {
-      width: 17px;
-      height: 17px;
-      accent-color: #0284c7;
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-
-    .ap-actions {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .ap-primary-btn {
-      width: 100%;
-      padding: 12px 14px;
-      border-radius: 10px;
-      border: none;
-      background: #0284c7;
-      color: #ffffff;
-      font-size: 15px;
-      font-weight: 700;
-      cursor: pointer;
-      line-height: 1.25;
-    }
-
-    .ap-primary-btn:active {
-      background: #0369a1;
-    }
-
-    .ap-secondary-btn {
-      width: 100%;
-      padding: 10px 14px;
-      border-radius: 10px;
-      border: 1px solid #cbd5e1;
-      background: #f8fafc;
-      color: #0f172a;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      line-height: 1.25;
-    }
+    #${AUTH_PROMPT_MODAL_ID}.open { display: flex; }
+    .ap-card { width: 100%; max-width: 420px; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 16px; padding: 20px; box-sizing: border-box; box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16); text-align: left; }
+    .ap-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+    .ap-title { margin: 0; font-size: 19px; font-weight: 800; line-height: 1.3; color: #0f172a; }
+    .ap-close-btn { width: 32px; height: 32px; border-radius: 999px; border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a; font-size: 15px; font-weight: 700; cursor: pointer; flex-shrink: 0; }
+    .ap-desc { margin: 0 0 14px 0; font-size: 14px; line-height: 1.5; color: #475569; }
+    .ap-stats-pill { display: inline-flex; align-items: center; gap: 6px; background: #f0f9ff; border: 1px solid #bae6fd; color: #0369a1; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; margin-bottom: 14px; }
+    .ap-remember-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #475569; margin-bottom: 16px; cursor: pointer; }
+    .ap-actions { display: flex; flex-direction: column; gap: 8px; }
+    .ap-primary-btn { width: 100%; padding: 12px 14px; border-radius: 10px; border: none; background: #0284c7; color: #ffffff; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .ap-secondary-btn { width: 100%; padding: 10px 14px; border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a; font-size: 14px; font-weight: 600; cursor: pointer; }
   `;
   document.head.appendChild(style);
 }
@@ -216,18 +102,14 @@ function getOrCreateModalElement() {
 export function closeAuthPromptModal() {
   const modal = document.getElementById(AUTH_PROMPT_MODAL_ID);
   if (!modal) return;
-
   const checkbox = modal.querySelector('#ap-dont-show-again');
   if (checkbox && checkbox.checked) {
     setPromptPermanentlyDismissed(true);
   }
-
   modal.classList.remove('open');
   const cb = activePromptOnClose;
   activePromptOnClose = null;
-  if (typeof cb === 'function') {
-    cb();
-  }
+  if (typeof cb === 'function') cb();
 }
 
 export function openAuthPromptModal({
@@ -245,8 +127,8 @@ export function openAuthPromptModal({
     ? 'Войдите, чтобы сохранить прогресс'
     : 'Сохраните свои результаты';
   const primaryButtonText = hasRegisteredBefore
-    ? 'Войти через Google'
-    : 'Зарегистрироваться через Google';
+    ? 'Войти (логин или Google)'
+    : 'Зарегистрироваться (логин или Google)';
 
   const safeCorrect = Math.max(0, Number(correctCount) || 0);
   const safeAnswered = Math.max(0, Number(answeredCount) || 0);
@@ -257,22 +139,18 @@ export function openAuthPromptModal({
         <h3 id="ap-modal-title" class="ap-title">${escapeHtml(actionTitle)}</h3>
         <button type="button" id="ap-close-btn" class="ap-close-btn" aria-label="Закрыть">✕</button>
       </div>
-
       <div class="ap-stats-pill">
         <span>Отвечено вопросов: ${escapeHtml(safeAnswered)}</span>
         <span>·</span>
         <span>Верных: ${escapeHtml(safeCorrect)}</span>
       </div>
-
       <p class="ap-desc">
-        Вы уже начали тренировку в гостевом режиме. Подключите аккаунт Google, чтобы не потерять прогресс, уровень и статистику при перезаходе или на другом устройстве.
+        Вы уже начали тренировку в гостевом режиме. Создайте аккаунт по логину и паролю или подключите Google, чтобы сохранить прогресс и статистику.
       </p>
-
       <label class="ap-remember-row">
         <input type="checkbox" id="ap-dont-show-again" />
         <span>Больше не показывать это предложение</span>
       </label>
-
       <div class="ap-actions">
         <button type="button" id="ap-confirm-btn" class="ap-primary-btn">${escapeHtml(primaryButtonText)}</button>
         <button type="button" id="ap-continue-guest-btn" class="ap-secondary-btn">Продолжить без входа</button>
@@ -281,28 +159,13 @@ export function openAuthPromptModal({
   `;
 
   modal.classList.add('open');
-
-  const closeBtn = modal.querySelector('#ap-close-btn');
-  const continueGuestBtn = modal.querySelector('#ap-continue-guest-btn');
-  const confirmBtn = modal.querySelector('#ap-confirm-btn');
-
-  if (closeBtn) {
-    closeBtn.onclick = () => closeAuthPromptModal();
-  }
-  if (continueGuestBtn) {
-    continueGuestBtn.onclick = () => closeAuthPromptModal();
-  }
-  if (confirmBtn) {
-    confirmBtn.onclick = async () => {
-      const checkbox = modal.querySelector('#ap-dont-show-again');
-      if (checkbox && checkbox.checked) {
-        setPromptPermanentlyDismissed(true);
-      }
-      modal.classList.remove('open');
-      activePromptOnClose = null;
-      if (typeof onConfirmAuth === 'function') {
-        await onConfirmAuth();
-      }
-    };
-  }
+  modal.querySelector('#ap-close-btn').onclick = () => closeAuthPromptModal();
+  modal.querySelector('#ap-continue-guest-btn').onclick = () => closeAuthPromptModal();
+  modal.querySelector('#ap-confirm-btn').onclick = async () => {
+    const checkbox = modal.querySelector('#ap-dont-show-again');
+    if (checkbox && checkbox.checked) setPromptPermanentlyDismissed(true);
+    modal.classList.remove('open');
+    activePromptOnClose = null;
+    if (typeof onConfirmAuth === 'function') await onConfirmAuth();
+  };
 }

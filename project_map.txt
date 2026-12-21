@@ -36,6 +36,8 @@
 ./src/components/simpleHint.js
 ./src/components/teachersModal.js
 ./src/components/timerStatusBar.js
+./src/components/wordBuilder.css
+./src/components/wordBuilder.js
 ./src/config/gameConfig.js
 ./src/counter.js
 ./src/data/levels/level1.js
@@ -86,9 +88,11 @@
 38: function shuffleArray(array) {
 56: function getNextTaskFromPool(poolType, sourcePool) {
 --- ./src/levels/registry.js ---
-11: function extractLevelNumber(filePath) {
-24: function normalizeLevelData(lvlNum, mod) {
-162: function getWordKey(wordItem) {
+14: function extractLevelNumber(filePath) {
+27: function mergeUniqueTokens(baseList = [], extraList = []) {
+43: function resolveInheritedWordBank(lvlNum, ownBank) {
+64: function normalizeLevelData(lvlNum, mod) {
+206: function getWordKey(wordItem) {
 --- ./src/firebase.js ---
 25: function isProductionHostname() {
 33: function isStagingHostname() {
@@ -168,9 +172,11 @@
 31: function sanitizeNonNegativeInt(value, fallback, min = 0) {
 39: function normalizeLevelKey(level) {
 --- ./src/main.js ---
-105: function readHasRegisteredBefore() {
-113: function markHasRegisteredBefore() {
-119: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+113: function readSavedInputMode() {
+121: function saveInputMode(mode) {
+127: function readHasRegisteredBefore() {
+135: function markHasRegisteredBefore() {
+141: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
 11: function extractDate(rawVal) {
 186: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {

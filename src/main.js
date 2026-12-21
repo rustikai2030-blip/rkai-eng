@@ -6,6 +6,13 @@ import './components/wordBuilder.css';
 import { auth, googleProvider, db } from './firebase.js';
 import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, increment } from "firebase/firestore";
+import { openAuthModal } from './components/authModal.js';
+import {
+  registerWithLoginPassword,
+  loginWithLoginPassword,
+  mapAuthErrorMessage,
+  ensureLocalAuthPersistence
+} from './auth/usernameAuth.js';
 import { getCyclicTask, resetTaskPools } from './data/tasks.js';
 import {
   getTasksForLevel,
@@ -400,6 +407,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderTrainer();
 
     try {
+      await ensureLocalAuthPersistence();
       const credential = await signInWithPopup(auth, googleProvider);
       if (credential && credential.user) {
         hasRegisteredBefore = true;
@@ -409,10 +417,38 @@ document.addEventListener('DOMContentLoaded', () => {
       if (error?.code !== 'auth/popup-closed-by-user' && error?.code !== 'auth/cancelled-popup-request') {
         alert("Ошибка входа через Google: " + (error?.message || error));
       }
+      throw error;
     } finally {
       isAuthActionInProgress = false;
       renderTrainer();
     }
+  }
+
+  function openAuthDialog(initialMode = 'login') {
+    openAuthModal({
+      initialMode,
+      onGoogleAuth: handleGoogleAuthAction,
+      onSubmitCredentials: async ({ mode, login, password, rememberLogin }) => {
+        if (isAuthActionInProgress) return;
+        isAuthActionInProgress = true;
+        renderTrainer();
+
+        try {
+          if (mode === 'register') {
+            await registerWithLoginPassword({ login, password, rememberLogin });
+          } else {
+            await loginWithLoginPassword({ login, password, rememberLogin });
+          }
+          hasRegisteredBefore = true;
+          markHasRegisteredBefore();
+        } catch (error) {
+          throw new Error(mapAuthErrorMessage(error));
+        } finally {
+          isAuthActionInProgress = false;
+          renderTrainer();
+        }
+      }
+    });
   }
 
   async function handleLogoutAction() {
@@ -450,9 +486,7 @@ document.addEventListener('DOMContentLoaded', () => {
       hasRegisteredBefore,
       correctCount: sessionCorrectAnswers,
       answeredCount: guestCorrectTranslationsCount,
-      onConfirmAuth: async () => {
-        await handleGoogleAuthAction();
-      },
+      onConfirmAuth: () => openAuthDialog(hasRegisteredBefore ? 'login' : 'register'),
       onClose: () => {
         const inputEl = document.getElementById('answer-display');
         syncInputWithoutAutoCaret(inputEl);
@@ -1507,7 +1541,7 @@ document.addEventListener('DOMContentLoaded', () => {
           onToggleEnglishSpeech: (enabled) => {
             isEnglishPhraseSpeechActive = Boolean(enabled);
           },
-          onRequestAuth: handleGoogleAuthAction
+          onRequestAuth: () => openAuthDialog(hasRegisteredBefore ? 'login' : 'register')
         });
       },
       onOpenPreviousTask: () => {
@@ -1796,7 +1830,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const loginTriggerBtn = document.getElementById('login-trigger-btn');
     if (loginTriggerBtn) {
-      loginTriggerBtn.onclick = handleGoogleAuthAction;
+      loginTriggerBtn.onclick = () => openAuthDialog(hasRegisteredBefore ? 'login' : 'register');
     }
 
     const logoutBtn = document.getElementById('logout-btn');
