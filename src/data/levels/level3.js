@@ -9,6 +9,11 @@ export const level3KeyboardRows = [
   ["'", 'space', 'ok']
 ];
 
+// Добавки к банку слов 3-го уровня (остальное наследуется от 1-го и 2-го уровней через registry.js)
+export const level3WordBank = {
+  words: ['do', 'does', 'did', '?']
+};
+
 // Собственный словарь 3-го уровня: на первых трёх уровнях совпадает с 1-м уровнем
 export const level3Words = level2Words.map((item) => ({ ...item }));
 

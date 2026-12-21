@@ -35,7 +35,8 @@ export function tokensToSentence(tokens) {
   return tokens
     .map((t) => String(t).trim())
     .filter(Boolean)
-    .join(' ');
+    .join(' ')
+    .replace(/\s+([?!.,:;])/g, '$1');
 }
 
 export function setupWordBuilder({
