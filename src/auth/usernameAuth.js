@@ -71,13 +71,37 @@ export async function ensureLocalAuthPersistence() {
   } catch (_) {}
 }
 
+function extractAuthErrorCode(error) {
+  if (error?.code) {
+    return String(error.code).toLowerCase();
+  }
+  const msg = String(error?.message || '');
+  const match = msg.match(/\((auth\/[a-z0-9-]+)\)/i);
+  return match ? match[1].toLowerCase() : '';
+}
+
 export function mapAuthErrorMessage(error) {
-  const code = error?.code || '';
-  if (code === 'auth/username-taken') {
+  const rawMessage = String(error?.message || '');
+  const code = extractAuthErrorCode(error);
+
+  if (code === 'auth/username-taken' || code === 'auth/email-already-in-use') {
     return 'Этот логин уже занят. Выберите другой.';
   }
-  if (code === 'auth/invalid-credential' || code === 'auth/user-not-found' || code === 'auth/wrong-password') {
+  if (code === 'auth/weak-password') {
+    return 'Слишком простой пароль. Используйте минимум 6 символов.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'Некорректный формат логина.';
+  }
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/user-not-found' ||
+    code === 'auth/wrong-password'
+  ) {
     return 'Неверный логин или пароль.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'Вход по логину и паролю отключён в настройках Firebase.';
   }
   if (code === 'auth/too-many-requests') {
     return 'Слишком много попыток. Подождите немного и попробуйте снова.';
@@ -85,7 +109,22 @@ export function mapAuthErrorMessage(error) {
   if (code === 'auth/network-request-failed') {
     return 'Нет сети. Проверьте подключение к интернету.';
   }
-  return error?.message || 'Ошибка авторизации.';
+  if (code === 'auth/popup-blocked') {
+    return 'Браузер заблокировал окно входа через Google.';
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Вход через Google был отменён.';
+  }
+  if (code === 'permission-denied' || rawMessage.toLowerCase().includes('missing or insufficient permissions')) {
+    return 'Недостаточно прав доступа в базе данных. Проверьте правила Firestore.';
+  }
+
+  // Если пришло готовое русское сообщение из валидации или обёртки
+  if (/[а-яё]/i.test(rawMessage) && !rawMessage.includes('Firebase:')) {
+    return rawMessage;
+  }
+
+  return 'Ошибка авторизации. Попробуйте ещё раз.';
 }
 
 /**
@@ -102,8 +141,6 @@ export async function registerWithLoginPassword({ login, password, rememberLogin
 
   const usernameRef = doc(db, 'usernames', check.login);
 
-  // Сначала проверяем/резервируем логин в транзакции до создания Auth-аккаунта
-  // (при ошибке создания Auth откатываем резерв в catch)
   let reservedUid = null;
   const credential = await createUserWithEmailAndPassword(
     auth,

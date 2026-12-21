@@ -130,7 +130,7 @@ export function openAuthModal({
 
     const errorBox = modal.querySelector('#am-error-box');
     const showError = (msg) => {
-      errorBox.textContent = msg;
+      errorBox.textContent = String(msg || 'Ошибка авторизации');
       errorBox.style.display = 'block';
     };
 
