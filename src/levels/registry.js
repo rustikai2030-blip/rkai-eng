@@ -22,16 +22,51 @@ for (const [filePath, loader] of Object.entries(levelModules)) {
   }
 }
 
+function mergeUniqueTokens(baseList = [], extraList = []) {
+  const result = [];
+  const seen = new Set();
+
+  for (const item of [...baseList, ...extraList]) {
+    const token = String(item ?? '').trim();
+    if (!token) continue;
+    const key = token.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(token);
+  }
+
+  return result;
+}
+
+function resolveInheritedWordBank(lvlNum, ownBank) {
+  const baseBank =
+    lvlNum <= 1
+      ? level1WordBank
+      : (LEVELS_REGISTRY[lvlNum - 1]?.wordBank || level1WordBank);
+
+  const own = ownBank && typeof ownBank === 'object' ? ownBank : {};
+
+  return {
+    pronounGroupLabel: String(
+      own.pronounGroupLabel || baseBank.pronounGroupLabel || 'Местоимения'
+    ),
+    pronouns: mergeUniqueTokens(baseBank.pronouns, own.pronouns),
+    words: mergeUniqueTokens(baseBank.words, own.words)
+  };
+}
+
 function normalizeLevelData(lvlNum, mod) {
   const keyboardRows =
     mod[`level${lvlNum}KeyboardRows`] ||
     mod.keyboardRows ||
     level1KeyboardRows;
 
-  const wordBank =
+  const rawWordBank =
     mod[`level${lvlNum}WordBank`] ||
     mod.wordBank ||
     (lvlNum === 1 ? level1WordBank : null);
+
+  const wordBank = resolveInheritedWordBank(lvlNum, rawWordBank);
 
   const words =
     mod[`level${lvlNum}Words`] ||
@@ -63,7 +98,7 @@ export const LEVELS_REGISTRY = {
     level: 1,
     title: 'Уровень 1',
     keyboardRows: level1KeyboardRows,
-    wordBank: level1WordBank,
+    wordBank: resolveInheritedWordBank(1, level1WordBank),
     words: level1Words,
     tasks: { ruEn: level1RuEn, enRu: level1EnRu }
   }
@@ -86,43 +121,38 @@ export async function ensureLevelLoaded(level = 1, { preloadDictionaryHistory = 
   const numericLevel = Math.max(1, Number(level) || 1);
   const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
 
-  const levelsToLoad = [];
-  if (preloadDictionaryHistory) {
-    for (let l = 1; l <= clampedLevel; l++) {
-      levelsToLoad.push(l);
+  // Загружаем последовательно по уровням, чтобы банк слов корректно наследовался от N-1
+  for (let l = 1; l <= clampedLevel; l++) {
+    if (!preloadDictionaryHistory && l < clampedLevel && LEVELS_REGISTRY[l]) {
+      continue;
     }
-  } else {
-    levelsToLoad.push(clampedLevel);
+    if (LEVELS_REGISTRY[l]) continue;
+
+    const loader = LEVEL_LOADERS[l];
+    if (!loader) continue;
+
+    if (inFlightLevelLoads.has(l)) {
+      await inFlightLevelLoads.get(l);
+      continue;
+    }
+
+    const promise = loader()
+      .then((mod) => {
+        const normalized = normalizeLevelData(l, mod);
+        LEVELS_REGISTRY[l] = normalized;
+        return normalized;
+      })
+      .catch((err) => {
+        console.error(`Ошибка загрузки уровня ${l}:`, err);
+        return null;
+      })
+      .finally(() => {
+        inFlightLevelLoads.delete(l);
+      });
+
+    inFlightLevelLoads.set(l, promise);
+    await promise;
   }
-
-  await Promise.all(
-    levelsToLoad.map(async (lvl) => {
-      if (LEVELS_REGISTRY[lvl]) return LEVELS_REGISTRY[lvl];
-      const loader = LEVEL_LOADERS[lvl];
-      if (!loader) return null;
-
-      if (inFlightLevelLoads.has(lvl)) {
-        return inFlightLevelLoads.get(lvl);
-      }
-
-      const promise = loader()
-        .then((mod) => {
-          const normalized = normalizeLevelData(lvl, mod);
-          LEVELS_REGISTRY[lvl] = normalized;
-          return normalized;
-        })
-        .catch((err) => {
-          console.error(`Ошибка загрузки уровня ${lvl}:`, err);
-          return null;
-        })
-        .finally(() => {
-          inFlightLevelLoads.delete(lvl);
-        });
-
-      inFlightLevelLoads.set(lvl, promise);
-      return promise;
-    })
-  );
 
   return getLevelConfig(clampedLevel);
 }
