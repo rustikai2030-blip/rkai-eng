@@ -10,12 +10,12 @@
 }
 
 .mode-switch-btn {
-  padding: 5px 12px;
+  padding: 6px 14px;
   border-radius: 7px;
   border: none;
   background: transparent;
   color: inherit;
-  font-size: 13px;
+  font-size: clamp(14px, 2.2dvh, 16px);
   font-weight: 600;
   cursor: pointer;
   touch-action: manipulation;
@@ -30,25 +30,25 @@
 .word-builder-panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: clamp(8px, 1.3dvh, 12px);
   text-align: left;
 }
 
 .word-builder-tray {
-  min-height: 48px;
-  padding: 8px 10px;
-  border-radius: 10px;
+  min-height: clamp(56px, 8dvh, 72px);
+  padding: 10px 12px;
+  border-radius: 12px;
   border: 1.5px solid var(--border-30, var(--border));
   background: var(--surface-60-elevated, rgba(148, 163, 184, 0.08));
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   box-sizing: border-box;
 }
 
 .word-builder-placeholder {
-  font-size: 14px;
+  font-size: clamp(16px, 2.5dvh, 20px);
   opacity: 0.65;
   user-select: none;
 }
@@ -57,13 +57,15 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 12px;
-  border-radius: 8px;
+  min-height: clamp(42px, 6.2dvh, 52px);
+  padding: 9px 15px;
+  border-radius: 10px;
   border: 1px solid var(--border-30, var(--border));
   background: var(--bg);
   color: var(--text-h);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: clamp(18px, 2.8dvh, 22px);
+  font-weight: 700;
+  line-height: 1.15;
   cursor: pointer;
   touch-action: manipulation;
   user-select: none;
@@ -76,7 +78,7 @@
 
 .word-chip--selected::after {
   content: '×';
-  font-size: 14px;
+  font-size: clamp(18px, 2.6dvh, 22px);
   opacity: 0.7;
 }
 
@@ -85,7 +87,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .pronouns-dropdown-wrap {
@@ -93,13 +95,15 @@
 }
 
 .pronouns-dropdown-btn {
-  padding: 8px 12px;
-  border-radius: 9px;
+  min-height: clamp(42px, 6.2dvh, 52px);
+  padding: 9px 15px;
+  border-radius: 10px;
   border: 1px solid var(--accent-border, rgba(2, 132, 199, 0.5));
   background: var(--accent-bg, rgba(2, 132, 199, 0.12));
   color: var(--text-h);
-  font-size: 14px;
+  font-size: clamp(16px, 2.5dvh, 20px);
   font-weight: 700;
+  line-height: 1.15;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -108,13 +112,20 @@
   position: fixed;
   z-index: 1200;
   display: grid;
-  grid-template-columns: repeat(2, minmax(72px, 1fr));
-  gap: 6px;
-  padding: 8px;
-  border-radius: 12px;
+  grid-template-columns: repeat(2, minmax(92px, 1fr));
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
   background: var(--bg);
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
+}
+
+.pronouns-dropdown-menu .word-chip {
+  justify-content: center;
+  min-height: 46px;
+  padding: 10px 14px;
+  font-size: clamp(19px, 3dvh, 24px);
 }
 
 .word-builder-actions {
@@ -125,10 +136,11 @@
 
 .word-builder-action-btn {
   flex: 1;
-  padding: 10px 12px;
-  border-radius: 9px;
+  min-height: clamp(44px, 6.4dvh, 54px);
+  padding: 10px 14px;
+  border-radius: 10px;
   border: 1px solid var(--border);
-  font-size: 14px;
+  font-size: clamp(15px, 2.3dvh, 18px);
   font-weight: 700;
   cursor: pointer;
   touch-action: manipulation;
