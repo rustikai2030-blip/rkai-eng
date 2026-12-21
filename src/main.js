@@ -2,13 +2,15 @@
 import './styles/evolution.css';
 import './styles/calm-hud.css';
 import './styles/theme-60-30-10.css';
+import './components/wordBuilder.css';
 import { auth, googleProvider, db } from './firebase.js';
 import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, increment } from "firebase/firestore";
 import { getCyclicTask, resetTaskPools } from './data/tasks.js';
-import { getTasksForLevel, ensureLevelLoaded } from './levels/registry.js';
+import { getTasksForLevel, ensureLevelLoaded, getWordBankForLevel } from './levels/registry.js';
 import { getWrongPhrases } from './data/wrongPhrases.js';
 import { setupKeyboard } from './components/keyboard.js';
+import { setupWordBuilder } from './components/wordBuilder.js';
 import { setupModals } from './components/modals.js';
 import { openAdminPanel } from './components/admin.js';
 import { renderCategoryFilters, getCategoryButtonsForLevel } from './components/categoryFilters.js';
@@ -100,7 +102,22 @@ import {
 } from './utils/inputHint.js';
 
 const REGISTERED_FLAG_STORAGE_KEY = 'rkai_has_registered_google';
+const INPUT_MODE_STORAGE_KEY = 'rkai_answer_input_mode';
 const AUTH_PROMPT_AFTER_CORRECT_TRANSLATIONS = 3;
+
+function readSavedInputMode() {
+  try {
+    return localStorage.getItem(INPUT_MODE_STORAGE_KEY) === 'words' ? 'words' : 'letters';
+  } catch (_) {
+    return 'letters';
+  }
+}
+
+function saveInputMode(mode) {
+  try {
+    localStorage.setItem(INPUT_MODE_STORAGE_KEY, mode === 'words' ? 'words' : 'letters');
+  } catch (_) {}
+}
 
 function readHasRegisteredBefore() {
   try {
@@ -182,6 +199,9 @@ document.addEventListener('DOMContentLoaded', () => {
   let consecutiveErrors = 0;
   let currentTask = null;
   let isEnglishToRussian = false;
+  let inputMode = readSavedInputMode();
+  let wordBuilderTokens = [];
+  let activeWordBuilder = null;
   let currentInput = "";
   let lastFeedback = "";
   let lastFeedbackColor = "";
@@ -234,6 +254,18 @@ document.addEventListener('DOMContentLoaded', () => {
     activeCaretHandle = null;
   }
 
+  function destroyActiveWordBuilder() {
+    if (activeWordBuilder && typeof activeWordBuilder.destroy === 'function') {
+      activeWordBuilder.destroy();
+    }
+    activeWordBuilder = null;
+  }
+
+  function clearAnswerBuffers() {
+    currentInput = "";
+    wordBuilderTokens = [];
+  }
+
   function resetViewportPosition() {
     syncViewportMetrics();
     try {
@@ -254,7 +286,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function syncInputWithoutAutoCaret(inputEl, fallbackCaret = null) {
-    if (!inputEl || isEnglishToRussian || isAdvancingAfterSpeech) return;
+    if (!inputEl || isEnglishToRussian || inputMode !== 'letters' || isAdvancingAfterSpeech) return;
     applyCustomKeyboardInputGuards(inputEl);
     const caretPos = typeof fallbackCaret === 'number'
       ? Math.max(0, Math.min(fallbackCaret, inputEl.value.length))
@@ -331,7 +363,7 @@ document.addEventListener('DOMContentLoaded', () => {
     unsyncedAnswersCount = 0;
     sessionIndex = resetState.sessionIndex;
     consecutiveErrors = resetState.consecutiveErrors;
-    currentInput = resetState.currentInput;
+    clearAnswerBuffers();
     lastFeedback = resetState.lastFeedback;
     lastFeedbackColor = resetState.lastFeedbackColor;
     secondsElapsed = resetState.secondsElapsed;
@@ -434,7 +466,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     activeCategories = saveCategoriesForLevel(currentUser, currentLevel, nextCategories, available);
     resetTaskPools();
-    currentInput = "";
+    clearAnswerBuffers();
     lastFeedback = "";
     pickNewTask();
     renderTrainer();
@@ -581,6 +613,7 @@ document.addEventListener('DOMContentLoaded', () => {
     clearPendingAdvance();
     stopErrorSpeech();
     destroyActiveCaretHandle();
+    destroyActiveWordBuilder();
     persistCurrentReadiness();
     syncUserProgressToCloud(true);
   });
@@ -888,7 +921,7 @@ document.addEventListener('DOMContentLoaded', () => {
     isTestMode = true;
     isExitTestDialogOpen = false;
     sessionIndex = 0;
-    currentInput = "";
+    clearAnswerBuffers();
     lastFeedback = "";
     lastFeedbackColor = "";
     testQuestionsAnswered = 0;
@@ -951,7 +984,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const fallbackTestCfg = getActiveLevelTestConfig(currentLevel);
     isTestMode = false;
     sessionIndex = 0;
-    currentInput = "";
+    clearAnswerBuffers();
     testQuestionsAnswered = 0;
     testCorrectCount = 0;
     activeTestQuestionCount = fallbackTestCfg.questionCount;
@@ -986,7 +1019,7 @@ document.addEventListener('DOMContentLoaded', () => {
     isTestMode = false;
     isExitTestDialogOpen = false;
     sessionIndex = 0;
-    currentInput = "";
+    clearAnswerBuffers();
 
     if (isPassed) {
       const previousLevel = currentLevel;
@@ -1044,6 +1077,26 @@ document.addEventListener('DOMContentLoaded', () => {
       guestCorrectTranslationsCount++;
     }
     maybePromptRegistrationAfterCorrectTranslations();
+  }
+
+  async function submitRuEnAnswer(rawAnswer) {
+    if (isAdvancingAfterSpeech || !currentTask) return;
+    const normalizedInput = normalizeTranslationInput(rawAnswer);
+
+    if (!normalizedInput) {
+      lastFeedback = "Сначала введите перевод";
+      lastFeedbackColor = "#ca8a04";
+      renderTrainer();
+      return;
+    }
+
+    const checkResult = evaluateTranslationAnswer(normalizedInput, currentTask.en);
+    await handleAnswerResult(
+      checkResult.isCorrect,
+      checkResult.isCorrect ? normalizedInput : "",
+      checkResult.hint,
+      normalizedInput
+    );
   }
 
   async function handleAnswerResult(
@@ -1111,7 +1164,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       sessionIndex++;
-      currentInput = "";
+      clearAnswerBuffers();
       pickNewTask();
       renderTrainer();
       return;
@@ -1167,7 +1220,7 @@ document.addEventListener('DOMContentLoaded', () => {
         speakCorrectAnswerAndWait(spokenEnglishText, () => {
           isAdvancingAfterSpeech = false;
           sessionIndex++;
-          currentInput = "";
+          clearAnswerBuffers();
           pickNewTask();
           renderTrainer();
           finalizeCorrectPhraseProgress();
@@ -1186,7 +1239,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         sessionIndex++;
-        currentInput = "";
+        clearAnswerBuffers();
 
         setTimeout(() => {
           pickNewTask();
@@ -1199,7 +1252,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       sessionIndex++;
-      currentInput = "";
+      clearAnswerBuffers();
       pickNewTask();
       await syncUserProgressToCloud(false);
       renderTrainer();
@@ -1238,6 +1291,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function renderTrainer() {
     destroyActiveCaretHandle();
+    destroyActiveWordBuilder();
 
     if (!currentTask) {
       pickNewTask();
@@ -1362,7 +1416,17 @@ document.addEventListener('DOMContentLoaded', () => {
               ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #dc2626;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
             </div>
 
-            <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${escapeAttr(answerPlaceholder)}" aria-label="${escapeAttr(answerAriaLabel)}" value="${escapeAttr(currentInput)}" />
+            <div class="mode-switch-bar" role="tablist" aria-label="Режим ввода ответа">
+              <button type="button" id="mode-letters-btn" class="mode-switch-btn ${inputMode === 'letters' ? 'is-active' : ''}">Буквы</button>
+              <button type="button" id="mode-words-btn" class="mode-switch-btn ${inputMode === 'words' ? 'is-active' : ''}">Слова</button>
+            </div>
+
+            ${inputMode === 'letters' ? `
+              <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${escapeAttr(answerPlaceholder)}" aria-label="${escapeAttr(answerAriaLabel)}" value="${escapeAttr(currentInput)}" />
+            ` : `
+              <div id="word-builder"></div>
+            `}
+
             ${visibility.showFeedback || lastFeedback ? `
               <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${safeFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px);">${escapeHtml(lastFeedback)}</div>
             ` : ''}
@@ -1449,153 +1513,185 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     if (!isEnglishToRussian) {
-      const inputEl = document.getElementById('answer-display');
-      let refreshShift = () => {};
+      const modeLettersBtn = document.getElementById('mode-letters-btn');
+      const modeWordsBtn = document.getElementById('mode-words-btn');
+      const kbContainer = document.getElementById('keyboard');
 
-      if (inputEl) {
-        applyCustomKeyboardInputGuards(inputEl);
-
-        activeCaretHandle = attachCaretDragHandle(inputEl, {
-          isEnabled: () => !isEnglishToRussian && !isAdvancingAfterSpeech && inputEl.isConnected
-        });
-
-        if (!isAdvancingAfterSpeech) {
-          setCustomInputValueWithCaret(inputEl, currentInput, currentInput.length);
-          syncInputWithoutAutoCaret(inputEl, currentInput.length);
-        }
-
-        const placeCaretAtClientX = (clientX) => {
-          if (isAdvancingAfterSpeech || typeof clientX !== 'number') return;
-          currentInput = inputEl.value;
-          const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
-          setCustomInputValueWithCaret(inputEl, currentInput, targetCaret);
-          ensureCaretVisibleInInput(inputEl, targetCaret);
-          if (activeCaretHandle) {
-            activeCaretHandle.activateByTouch(targetCaret);
-          }
-          resetViewportPosition();
-          refreshShift();
+      if (modeLettersBtn) {
+        modeLettersBtn.onclick = () => {
+          if (inputMode === 'letters') return;
+          inputMode = 'letters';
+          saveInputMode('letters');
+          clearAnswerBuffers();
+          lastFeedback = '';
+          renderTrainer();
         };
-
-        inputEl.addEventListener('click', (e) => {
-          if (isAdvancingAfterSpeech) return;
-          if (typeof e.clientX === 'number') {
-            placeCaretAtClientX(e.clientX);
-          }
-        });
-
-        inputEl.addEventListener('keydown', (e) => {
-          if (e.key !== 'Tab' && e.key !== 'Enter') {
-            e.preventDefault();
-          }
-        });
       }
 
-      const kbApi = setupKeyboard({
-        level: currentLevel,
-        getInputState: () => {
-          if (!inputEl) {
-            return { value: currentInput, selectionStart: currentInput.length, selectionEnd: currentInput.length };
-          }
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          return {
-            value: inputEl.value,
-            selectionStart: start,
-            selectionEnd: end
-          };
-        },
-        onInput: (char) => {
-          if (isAdvancingAfterSpeech || !inputEl) return;
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          const val = inputEl.value;
+      if (modeWordsBtn) {
+        modeWordsBtn.onclick = () => {
+          if (inputMode === 'words') return;
+          inputMode = 'words';
+          saveInputMode('words');
+          clearAnswerBuffers();
+          lastFeedback = '';
+          renderTrainer();
+        };
+      }
 
-          if (val.length < MAX_INPUT_LENGTH) {
-            const nextVal = val.substring(0, start) + char + val.substring(end);
-            const nextCaret = start + 1;
-            currentInput = nextVal;
-            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-            ensureCaretVisibleInInput(inputEl, nextCaret);
-            if (activeCaretHandle) {
-              activeCaretHandle.update(nextCaret, false);
-            }
-          }
-        },
-        onBackspace: () => {
-          if (isAdvancingAfterSpeech || !inputEl) return;
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          const val = inputEl.value;
-
-          if (start !== end) {
-            const nextVal = val.substring(0, start) + val.substring(end);
-            currentInput = nextVal;
-            setCustomInputValueWithCaret(inputEl, nextVal, start);
-            ensureCaretVisibleInInput(inputEl, start);
-            if (activeCaretHandle) {
-              activeCaretHandle.update(start, false);
-            }
-          } else if (start > 0) {
-            const nextVal = val.substring(0, start - 1) + val.substring(start);
-            const nextCaret = start - 1;
-            currentInput = nextVal;
-            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-            ensureCaretVisibleInInput(inputEl, nextCaret);
-            if (activeCaretHandle) {
-              activeCaretHandle.update(nextCaret, false);
-            }
-          } else {
-            currentInput = val;
-            setCustomInputValueWithCaret(inputEl, val, 0);
-            ensureCaretVisibleInInput(inputEl, 0);
-            if (activeCaretHandle) {
-              activeCaretHandle.update(0, false);
-            }
-          }
-        },
-        onSpace: () => {
-          if (isAdvancingAfterSpeech || !inputEl) return;
-          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-          const val = inputEl.value;
-
-          if (val.length < MAX_INPUT_LENGTH) {
-            const nextVal = val.substring(0, start) + " " + val.substring(end);
-            const nextCaret = start + 1;
-            currentInput = nextVal;
-            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-            ensureCaretVisibleInInput(inputEl, nextCaret);
-            if (activeCaretHandle) {
-              activeCaretHandle.update(nextCaret, false);
-            }
-          }
-        },
-        onOk: async () => {
-          if (isAdvancingAfterSpeech) return;
-          if (inputEl) currentInput = inputEl.value;
-          const normalizedInput = normalizeTranslationInput(currentInput);
-
-          if (!normalizedInput) {
-            lastFeedback = "Сначала введите перевод";
-            lastFeedbackColor = "#ca8a04";
-            renderTrainer();
-            return;
-          }
-
-          const checkResult = evaluateTranslationAnswer(normalizedInput, currentTask.en);
-          await handleAnswerResult(
-            checkResult.isCorrect,
-            checkResult.isCorrect ? normalizedInput : "",
-            checkResult.hint,
-            normalizedInput
-          );
+      if (inputMode === 'words') {
+        if (kbContainer) {
+          kbContainer.innerHTML = '';
         }
-      });
+        activeWordBuilder = setupWordBuilder({
+          containerId: 'word-builder',
+          wordBank: getWordBankForLevel(currentLevel),
+          tokens: wordBuilderTokens,
+          disabled: isAdvancingAfterSpeech,
+          onChange: (nextTokens, sentence) => {
+            wordBuilderTokens = nextTokens;
+            currentInput = sentence;
+          },
+          onSubmit: async (nextTokens, sentence) => {
+            wordBuilderTokens = nextTokens;
+            currentInput = sentence;
+            await submitRuEnAnswer(sentence);
+          }
+        });
+      } else {
+        const inputEl = document.getElementById('answer-display');
+        let refreshShift = () => {};
 
-      if (kbApi && typeof kbApi.refreshShiftState === 'function') {
-        refreshShift = kbApi.refreshShiftState;
-        refreshShift();
+        if (inputEl) {
+          applyCustomKeyboardInputGuards(inputEl);
+
+          activeCaretHandle = attachCaretDragHandle(inputEl, {
+            isEnabled: () => !isEnglishToRussian && inputMode === 'letters' && !isAdvancingAfterSpeech && inputEl.isConnected
+          });
+
+          if (!isAdvancingAfterSpeech) {
+            setCustomInputValueWithCaret(inputEl, currentInput, currentInput.length);
+            syncInputWithoutAutoCaret(inputEl, currentInput.length);
+          }
+
+          const placeCaretAtClientX = (clientX) => {
+            if (isAdvancingAfterSpeech || typeof clientX !== 'number') return;
+            currentInput = inputEl.value;
+            const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
+            setCustomInputValueWithCaret(inputEl, currentInput, targetCaret);
+            ensureCaretVisibleInInput(inputEl, targetCaret);
+            if (activeCaretHandle) {
+              activeCaretHandle.activateByTouch(targetCaret);
+            }
+            resetViewportPosition();
+            refreshShift();
+          };
+
+          inputEl.addEventListener('click', (e) => {
+            if (isAdvancingAfterSpeech) return;
+            if (typeof e.clientX === 'number') {
+              placeCaretAtClientX(e.clientX);
+            }
+          });
+
+          inputEl.addEventListener('keydown', (e) => {
+            if (e.key !== 'Tab' && e.key !== 'Enter') {
+              e.preventDefault();
+            }
+          });
+        }
+
+        const kbApi = setupKeyboard({
+          level: currentLevel,
+          getInputState: () => {
+            if (!inputEl) {
+              return { value: currentInput, selectionStart: currentInput.length, selectionEnd: currentInput.length };
+            }
+            const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+            const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+            return {
+              value: inputEl.value,
+              selectionStart: start,
+              selectionEnd: end
+            };
+          },
+          onInput: (char) => {
+            if (isAdvancingAfterSpeech || !inputEl) return;
+            const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+            const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+            const val = inputEl.value;
+
+            if (val.length < MAX_INPUT_LENGTH) {
+              const nextVal = val.substring(0, start) + char + val.substring(end);
+              const nextCaret = start + 1;
+              currentInput = nextVal;
+              setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+              ensureCaretVisibleInInput(inputEl, nextCaret);
+              if (activeCaretHandle) {
+                activeCaretHandle.update(nextCaret, false);
+              }
+            }
+          },
+          onBackspace: () => {
+            if (isAdvancingAfterSpeech || !inputEl) return;
+            const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+            const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+            const val = inputEl.value;
+
+            if (start !== end) {
+              const nextVal = val.substring(0, start) + val.substring(end);
+              currentInput = nextVal;
+              setCustomInputValueWithCaret(inputEl, nextVal, start);
+              ensureCaretVisibleInInput(inputEl, start);
+              if (activeCaretHandle) {
+                activeCaretHandle.update(start, false);
+              }
+            } else if (start > 0) {
+              const nextVal = val.substring(0, start - 1) + val.substring(start);
+              const nextCaret = start - 1;
+              currentInput = nextVal;
+              setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+              ensureCaretVisibleInInput(inputEl, nextCaret);
+              if (activeCaretHandle) {
+                activeCaretHandle.update(nextCaret, false);
+              }
+            } else {
+              currentInput = val;
+              setCustomInputValueWithCaret(inputEl, val, 0);
+              ensureCaretVisibleInInput(inputEl, 0);
+              if (activeCaretHandle) {
+                activeCaretHandle.update(0, false);
+              }
+            }
+          },
+          onSpace: () => {
+            if (isAdvancingAfterSpeech || !inputEl) return;
+            const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+            const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+            const val = inputEl.value;
+
+            if (val.length < MAX_INPUT_LENGTH) {
+              const nextVal = val.substring(0, start) + " " + val.substring(end);
+              const nextCaret = start + 1;
+              currentInput = nextVal;
+              setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+              ensureCaretVisibleInInput(inputEl, nextCaret);
+              if (activeCaretHandle) {
+                activeCaretHandle.update(nextCaret, false);
+              }
+            }
+          },
+          onOk: async () => {
+            if (isAdvancingAfterSpeech) return;
+            if (inputEl) currentInput = inputEl.value;
+            await submitRuEnAnswer(currentInput);
+          }
+        });
+
+        if (kbApi && typeof kbApi.refreshShiftState === 'function') {
+          refreshShift = kbApi.refreshShiftState;
+          refreshShift();
+        }
       }
     } else {
       setupOptions();

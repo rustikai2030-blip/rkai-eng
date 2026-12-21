@@ -7,6 +7,12 @@ export const level1KeyboardRows = [
   ['space', 'ok']
 ];
 
+export const level1WordBank = {
+  pronounGroupLabel: 'Местоимения',
+  pronouns: ['I', 'you', 'we', 'they', 'he', 'she', 'it'],
+  words: ['work', 'worked', 'will', 'works']
+};
+
 export const level1Words = [
   { en: "I", ru: "Я", note: "всегда с большой буквы" },
   { en: "You", ru: "Ты" },

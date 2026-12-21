@@ -1,6 +1,7 @@
 // src/levels/registry.js
 import {
   level1KeyboardRows,
+  level1WordBank,
   level1Words,
   level1RuEn,
   level1EnRu
@@ -27,6 +28,11 @@ function normalizeLevelData(lvlNum, mod) {
     mod.keyboardRows ||
     level1KeyboardRows;
 
+  const wordBank =
+    mod[`level${lvlNum}WordBank`] ||
+    mod.wordBank ||
+    (lvlNum === 1 ? level1WordBank : null);
+
   const words =
     mod[`level${lvlNum}Words`] ||
     mod.words ||
@@ -46,6 +52,7 @@ function normalizeLevelData(lvlNum, mod) {
     level: lvlNum,
     title: mod.levelTitle || `Уровень ${lvlNum}`,
     keyboardRows,
+    wordBank,
     words,
     tasks: { ruEn, enRu }
   };
@@ -56,6 +63,7 @@ export const LEVELS_REGISTRY = {
     level: 1,
     title: 'Уровень 1',
     keyboardRows: level1KeyboardRows,
+    wordBank: level1WordBank,
     words: level1Words,
     tasks: { ruEn: level1RuEn, enRu: level1EnRu }
   }
@@ -65,9 +73,6 @@ const detectedLevelNumbers = Object.keys(LEVEL_LOADERS).map(Number);
 export const MAX_REGISTERED_LEVEL =
   detectedLevelNumbers.length > 0 ? Math.max(...detectedLevelNumbers, 1) : 1;
 
-/**
- * Возвращает отсортированный список номеров всех доступных в проекте уровней.
- */
 export function getRegisteredLevelNumbers() {
   const numbersSet = new Set([1, ...detectedLevelNumbers]);
   return Array.from(numbersSet)
@@ -77,10 +82,6 @@ export function getRegisteredLevelNumbers() {
 
 const inFlightLevelLoads = new Map();
 
-/**
- * Асинхронно загружает модуль уровня N (и при необходимости предыдущие для словаря)
- * и сохраняет его в LEVELS_REGISTRY.
- */
 export async function ensureLevelLoaded(level = 1, { preloadDictionaryHistory = false } = {}) {
   const numericLevel = Math.max(1, Number(level) || 1);
   const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
@@ -126,9 +127,6 @@ export async function ensureLevelLoaded(level = 1, { preloadDictionaryHistory = 
   return getLevelConfig(clampedLevel);
 }
 
-/**
- * Предзагружает все зарегистрированные уровни в фоне (например, для полного словаря).
- */
 export async function ensureAllLevelsLoaded() {
   return ensureLevelLoaded(MAX_REGISTERED_LEVEL, { preloadDictionaryHistory: true });
 }
@@ -141,7 +139,6 @@ export function getLevelConfig(level = 1) {
     return LEVELS_REGISTRY[clampedLevel];
   }
 
-  // Если запрошенный уровень ещё догружается по сети — возвращаем ближайший доступный
   for (let fallback = clampedLevel - 1; fallback >= 1; fallback--) {
     if (LEVELS_REGISTRY[fallback]) {
       return LEVELS_REGISTRY[fallback];
@@ -159,17 +156,16 @@ export function getKeyboardRowsForLevel(level = 1) {
   return getLevelConfig(level).keyboardRows;
 }
 
+export function getWordBankForLevel(level = 1) {
+  return getLevelConfig(level).wordBank || level1WordBank;
+}
+
 function getWordKey(wordItem) {
   const en = String(wordItem?.en || '').trim().toLowerCase();
   const ru = String(wordItem?.ru || '').trim().toLowerCase();
   return `${en}::${ru}`;
 }
 
-/**
- * Возвращает словарь для указанного уровня:
- * - newWords: собственный словарь текущего уровня
- * - previousWords: уникальные слова из предыдущих уровней, отсутствующие в текущем словаре
- */
 export function getDictionaryForLevel(level = 1) {
   const numericLevel = Math.max(1, Number(level) || 1);
   const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
