@@ -2,6 +2,7 @@
 
 const BUBBLE_ID = 'pareto-help-bubble';
 const STYLE_ID = 'pareto-help-bubble-styles';
+const FIRST_VISIT_STORAGE_KEY = 'rkai_first_visit_bubbles_seen';
 const GRACE_PERIOD_MS = 350;
 const AUTO_HIDE_PRAISE_MS = 2400;
 
@@ -19,6 +20,7 @@ let openedAtMs = 0;
 let autoHideTimeoutId = null;
 let listenersAttached = false;
 let repositionRafId = null;
+let memoryFirstVisitSeen = false;
 
 function escapeText(value) {
   return String(value ?? '')
@@ -26,6 +28,28 @@ function escapeText(value) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/**
+ * Возвращает true, если облачка адаптации ещё не показывались при первом входе.
+ */
+export function isFirstVisitBubbleEligible() {
+  if (memoryFirstVisitSeen) return false;
+  try {
+    return localStorage.getItem(FIRST_VISIT_STORAGE_KEY) !== 'true';
+  } catch (_) {
+    return true;
+  }
+}
+
+/**
+ * Фиксирует, что этап адаптации при первом входе пройден.
+ */
+export function markFirstVisitBubblesSeen() {
+  memoryFirstVisitSeen = true;
+  try {
+    localStorage.setItem(FIRST_VISIT_STORAGE_KEY, 'true');
+  } catch (_) {}
 }
 
 export function pickPraisePhrase() {
