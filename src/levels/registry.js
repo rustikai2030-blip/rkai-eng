@@ -7,6 +7,8 @@ import {
   level1EnRu
 } from '../data/levels/level1.js';
 
+export const MAX_WORD_BUILDER_LEVEL = 3;
+
 const levelModules = import.meta.glob('../data/levels/level*.js');
 
 function extractLevelNumber(filePath) {
@@ -39,6 +41,10 @@ function mergeUniqueTokens(baseList = [], extraList = []) {
 }
 
 function resolveInheritedWordBank(lvlNum, ownBank) {
+  if (lvlNum > MAX_WORD_BUILDER_LEVEL) {
+    return null;
+  }
+
   const baseBank =
     lvlNum <= 1
       ? level1WordBank
@@ -121,7 +127,6 @@ export async function ensureLevelLoaded(level = 1, { preloadDictionaryHistory = 
   const numericLevel = Math.max(1, Number(level) || 1);
   const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
 
-  // Загружаем последовательно по уровням, чтобы банк слов корректно наследовался от N-1
   for (let l = 1; l <= clampedLevel; l++) {
     if (!preloadDictionaryHistory && l < clampedLevel && LEVELS_REGISTRY[l]) {
       continue;
@@ -186,8 +191,16 @@ export function getKeyboardRowsForLevel(level = 1) {
   return getLevelConfig(level).keyboardRows;
 }
 
+export function isWordBuilderAvailableForLevel(level = 1) {
+  const numericLevel = Math.max(1, Number(level) || 1);
+  return numericLevel <= MAX_WORD_BUILDER_LEVEL && Boolean(getLevelConfig(numericLevel).wordBank);
+}
+
 export function getWordBankForLevel(level = 1) {
-  return getLevelConfig(level).wordBank || level1WordBank;
+  if (!isWordBuilderAvailableForLevel(level)) {
+    return null;
+  }
+  return getLevelConfig(level).wordBank;
 }
 
 function getWordKey(wordItem) {

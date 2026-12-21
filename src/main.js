@@ -7,7 +7,12 @@ import { auth, googleProvider, db } from './firebase.js';
 import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, increment } from "firebase/firestore";
 import { getCyclicTask, resetTaskPools } from './data/tasks.js';
-import { getTasksForLevel, ensureLevelLoaded, getWordBankForLevel } from './levels/registry.js';
+import {
+  getTasksForLevel,
+  ensureLevelLoaded,
+  getWordBankForLevel,
+  isWordBuilderAvailableForLevel
+} from './levels/registry.js';
 import { getWrongPhrases } from './data/wrongPhrases.js';
 import { setupKeyboard } from './components/keyboard.js';
 import { setupWordBuilder } from './components/wordBuilder.js';
@@ -199,7 +204,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let consecutiveErrors = 0;
   let currentTask = null;
   let isEnglishToRussian = false;
-  let inputMode = readSavedInputMode();
+  let preferredInputMode = readSavedInputMode();
   let wordBuilderTokens = [];
   let activeWordBuilder = null;
   let currentInput = "";
@@ -247,6 +252,13 @@ document.addEventListener('DOMContentLoaded', () => {
     return getTestSettingsForLevel(lvl, gameConfig);
   }
 
+  function getEffectiveInputMode(lvl = currentLevel) {
+    if (preferredInputMode === 'words' && isWordBuilderAvailableForLevel(lvl)) {
+      return 'words';
+    }
+    return 'letters';
+  }
+
   function destroyActiveCaretHandle() {
     if (activeCaretHandle && typeof activeCaretHandle.destroy === 'function') {
       activeCaretHandle.destroy();
@@ -286,7 +298,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function syncInputWithoutAutoCaret(inputEl, fallbackCaret = null) {
-    if (!inputEl || isEnglishToRussian || inputMode !== 'letters' || isAdvancingAfterSpeech) return;
+    const activeInputMode = getEffectiveInputMode(currentLevel);
+    if (!inputEl || isEnglishToRussian || activeInputMode !== 'letters' || isAdvancingAfterSpeech) return;
     applyCustomKeyboardInputGuards(inputEl);
     const caretPos = typeof fallbackCaret === 'number'
       ? Math.max(0, Math.min(fallbackCaret, inputEl.value.length))
@@ -1301,6 +1314,12 @@ document.addEventListener('DOMContentLoaded', () => {
     syncViewportMetrics();
     updateStyleLevel();
 
+    const canUseWordBuilder = isWordBuilderAvailableForLevel(currentLevel);
+    const activeInputMode = getEffectiveInputMode(currentLevel);
+    if (!canUseWordBuilder && wordBuilderTokens.length > 0) {
+      wordBuilderTokens = [];
+    }
+
     const elementLevel = getUnifiedElementLevel(gameConfig);
     const levelTestCfg = getActiveLevelTestConfig(currentLevel);
     const displayTestTotalQ = isTestMode ? activeTestQuestionCount : levelTestCfg.questionCount;
@@ -1416,12 +1435,14 @@ document.addEventListener('DOMContentLoaded', () => {
               ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #dc2626;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
             </div>
 
-            <div class="mode-switch-bar" role="tablist" aria-label="Режим ввода ответа">
-              <button type="button" id="mode-letters-btn" class="mode-switch-btn ${inputMode === 'letters' ? 'is-active' : ''}">Буквы</button>
-              <button type="button" id="mode-words-btn" class="mode-switch-btn ${inputMode === 'words' ? 'is-active' : ''}">Слова</button>
-            </div>
+            ${canUseWordBuilder ? `
+              <div class="mode-switch-bar" role="tablist" aria-label="Режим ввода ответа">
+                <button type="button" id="mode-letters-btn" class="mode-switch-btn ${activeInputMode === 'letters' ? 'is-active' : ''}">Буквы</button>
+                <button type="button" id="mode-words-btn" class="mode-switch-btn ${activeInputMode === 'words' ? 'is-active' : ''}">Слова</button>
+              </div>
+            ` : ''}
 
-            ${inputMode === 'letters' ? `
+            ${activeInputMode === 'letters' ? `
               <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${escapeAttr(answerPlaceholder)}" aria-label="${escapeAttr(answerAriaLabel)}" value="${escapeAttr(currentInput)}" />
             ` : `
               <div id="word-builder"></div>
@@ -1519,8 +1540,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (modeLettersBtn) {
         modeLettersBtn.onclick = () => {
-          if (inputMode === 'letters') return;
-          inputMode = 'letters';
+          if (preferredInputMode === 'letters' && activeInputMode === 'letters') return;
+          preferredInputMode = 'letters';
           saveInputMode('letters');
           clearAnswerBuffers();
           lastFeedback = '';
@@ -1530,8 +1551,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (modeWordsBtn) {
         modeWordsBtn.onclick = () => {
-          if (inputMode === 'words') return;
-          inputMode = 'words';
+          if (!canUseWordBuilder) return;
+          if (preferredInputMode === 'words' && activeInputMode === 'words') return;
+          preferredInputMode = 'words';
           saveInputMode('words');
           clearAnswerBuffers();
           lastFeedback = '';
@@ -1539,7 +1561,7 @@ document.addEventListener('DOMContentLoaded', () => {
         };
       }
 
-      if (inputMode === 'words') {
+      if (activeInputMode === 'words') {
         if (kbContainer) {
           kbContainer.innerHTML = '';
         }
@@ -1566,7 +1588,7 @@ document.addEventListener('DOMContentLoaded', () => {
           applyCustomKeyboardInputGuards(inputEl);
 
           activeCaretHandle = attachCaretDragHandle(inputEl, {
-            isEnabled: () => !isEnglishToRussian && inputMode === 'letters' && !isAdvancingAfterSpeech && inputEl.isConnected
+            isEnabled: () => !isEnglishToRussian && activeInputMode === 'letters' && !isAdvancingAfterSpeech && inputEl.isConnected
           });
 
           if (!isAdvancingAfterSpeech) {
