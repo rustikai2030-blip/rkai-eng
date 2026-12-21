@@ -28,6 +28,7 @@
 ./src/components/categoryFilters.js
 ./src/components/exitTestModal.js
 ./src/components/feedbackModal.js
+./src/components/helpBubble.js
 ./src/components/howToLearnModal.js
 ./src/components/keyboard.js
 ./src/components/levelUpShareModal.js
@@ -152,6 +153,19 @@
 21: function ensureTeachersStyles() {
 120: function getTeachersModalElement() {
 131: function hideTeachersModalDom() {
+--- ./src/components/helpBubble.js ---
+30: function escapeText(value) {
+38: function getStorageKey(kind) {
+71: function ensureBubbleStyles() {
+257: function getViewportBounds() {
+279: function positionBubble() {
+331: function scheduleReposition() {
+339: function handleDocumentPointerDown(event) {
+350: function handleDocumentKeyDown(event) {
+356: function attachGlobalListeners() {
+371: function detachGlobalListeners() {
+386: function clearAutoHideTimer() {
+393: function ensureBubbleDom() {
 --- ./src/components/modals.js ---
 16: function renderDictionaryWordRow(wordItem) {
 54: function renderDictionarySectionDivider(labelText = 'Ранее изученные слова') {
@@ -178,11 +192,11 @@
 31: function sanitizeNonNegativeInt(value, fallback, min = 0) {
 39: function normalizeLevelKey(level) {
 --- ./src/main.js ---
-120: function readSavedInputMode() {
-128: function saveInputMode(mode) {
-134: function readHasRegisteredBefore() {
-142: function markHasRegisteredBefore() {
-148: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+130: function readSavedInputMode() {
+138: function saveInputMode(mode) {
+144: function readHasRegisteredBefore() {
+152: function markHasRegisteredBefore() {
+158: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
 11: function extractDate(rawVal) {
 186: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
