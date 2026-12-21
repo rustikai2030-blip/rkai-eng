@@ -3,10 +3,20 @@
 const BUBBLE_ID = 'pareto-help-bubble';
 const STYLE_ID = 'pareto-help-bubble-styles';
 const GRACE_PERIOD_MS = 350;
+const AUTO_HIDE_PRAISE_MS = 2400;
+
+const PRAISE_PHRASES = [
+  'Хорошо!',
+  'Замечательно!',
+  'Отлично!',
+  'Так держать!',
+  'Точно в цель!'
+];
 
 let activeBubbleEl = null;
 let activeAnchorEl = null;
 let openedAtMs = 0;
+let autoHideTimeoutId = null;
 let listenersAttached = false;
 let repositionRafId = null;
 
@@ -18,6 +28,10 @@ function escapeText(value) {
     .replace(/"/g, '&quot;');
 }
 
+export function pickPraisePhrase() {
+  return PRAISE_PHRASES[Math.floor(Math.random() * PRAISE_PHRASES.length)];
+}
+
 function ensureBubbleStyles() {
   if (document.getElementById(STYLE_ID)) return;
 
@@ -26,6 +40,7 @@ function ensureBubbleStyles() {
   style.textContent = `
     #${BUBBLE_ID} {
       --bubble-arrow-x: 50%;
+      --bubble-accent: #0284c7;
       display: none;
       position: fixed;
       z-index: 2600;
@@ -35,13 +50,18 @@ function ensureBubbleStyles() {
       border-radius: 12px;
       background: #ffffff;
       color: #0f172a;
-      border: 1.5px solid #0284c7;
+      border: 1.5px solid var(--bubble-accent);
       box-shadow: 0 14px 32px rgba(15, 23, 42, 0.28);
       box-sizing: border-box;
       text-align: left;
       font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
       touch-action: manipulation;
       overflow: visible;
+    }
+
+    #${BUBBLE_ID}.is-praise {
+      --bubble-accent: #16a34a;
+      width: min(260px, calc(100vw - 20px));
     }
 
     #${BUBBLE_ID}.is-open {
@@ -59,8 +79,8 @@ function ensureBubbleStyles() {
       width: 12px;
       height: 12px;
       background: #ffffff;
-      border-left: 1.5px solid #0284c7;
-      border-top: 1.5px solid #0284c7;
+      border-left: 1.5px solid var(--bubble-accent);
+      border-top: 1.5px solid var(--bubble-accent);
       transform: translateX(-50%) rotate(45deg);
       pointer-events: none;
     }
@@ -87,7 +107,7 @@ function ensureBubbleStyles() {
       font-weight: 800;
       letter-spacing: 0.03em;
       text-transform: uppercase;
-      color: #0284c7;
+      color: var(--bubble-accent);
     }
 
     #${BUBBLE_ID} .help-bubble__close {
@@ -117,12 +137,24 @@ function ensureBubbleStyles() {
       overflow-wrap: anywhere;
     }
 
+    #${BUBBLE_ID} .help-bubble__praise {
+      font-size: 16px;
+      font-weight: 800;
+      line-height: 1.25;
+      color: #15803d;
+      margin: 2px 0 4px;
+    }
+
     #${BUBBLE_ID} .help-bubble__hint {
       font-size: 12px;
       line-height: 1.35;
       color: #334155;
       margin: 0 0 8px;
       overflow-wrap: anywhere;
+    }
+
+    #${BUBBLE_ID}.is-praise .help-bubble__hint {
+      margin-bottom: 0;
     }
 
     #${BUBBLE_ID} .help-bubble__action {
@@ -218,14 +250,14 @@ function positionBubble() {
   const margin = 10;
   const gap = 10;
 
-  const maxWidth = Math.max(200, Math.min(310, vp.width - margin * 2));
+  const isPraise = activeBubbleEl.classList.contains('is-praise');
+  const maxWidth = Math.max(200, Math.min(isPraise ? 260 : 310, vp.width - margin * 2));
   activeBubbleEl.style.width = `${Math.round(maxWidth)}px`;
   activeBubbleEl.style.maxWidth = `${Math.round(vp.width - margin * 2)}px`;
 
   const anchorRect = activeAnchorEl.getBoundingClientRect();
   const bubbleRect = activeBubbleEl.getBoundingClientRect();
 
-  // Предпочитаем разместить облачко ниже кнопки «Помощь»; если не влезает — выше
   let placeAbove = false;
   let top = anchorRect.bottom + gap;
   if (
@@ -315,6 +347,13 @@ function detachGlobalListeners() {
   }
 }
 
+function clearAutoHideTimer() {
+  if (autoHideTimeoutId) {
+    clearTimeout(autoHideTimeoutId);
+    autoHideTimeoutId = null;
+  }
+}
+
 function ensureBubbleDom() {
   ensureBubbleStyles();
 
@@ -346,8 +385,11 @@ export function showHelpBubble({
   const anchor = anchorEl && anchorEl.isConnected ? anchorEl : resolveHelpAnchorElement();
   if (!anchor) return;
 
+  clearAutoHideTimer();
   activeAnchorEl = anchor;
   const bubble = ensureBubbleDom();
+  bubble.classList.remove('is-praise');
+  bubble.dataset.variant = 'hint';
 
   bubble.innerHTML = `
     <div class="help-bubble__arrow" aria-hidden="true"></div>
@@ -389,7 +431,69 @@ export function showHelpBubble({
   });
 }
 
+/**
+ * Показывает короткое облачко похвалы от кнопки «Помощь» при первом верном ответе.
+ */
+export function showPraiseBubble({
+  praiseText = 'Замечательно!',
+  subText = 'Отличное начало — двигаемся дальше.',
+  anchorEl = null,
+  autoHideMs = AUTO_HIDE_PRAISE_MS
+}) {
+  const cleanPraise = String(praiseText || '').trim();
+  if (!cleanPraise) return;
+
+  const anchor = anchorEl && anchorEl.isConnected ? anchorEl : resolveHelpAnchorElement();
+  if (!anchor) return;
+
+  clearAutoHideTimer();
+  activeAnchorEl = anchor;
+  const bubble = ensureBubbleDom();
+  bubble.classList.add('is-praise');
+  bubble.dataset.variant = 'praise';
+
+  bubble.innerHTML = `
+    <div class="help-bubble__arrow" aria-hidden="true"></div>
+    <div class="help-bubble__header">
+      <span class="help-bubble__badge">Помощь</span>
+      <button type="button" class="help-bubble__close" aria-label="Закрыть подсказку">✕</button>
+    </div>
+    <div class="help-bubble__praise">${escapeText(cleanPraise)}</div>
+    ${subText ? `<p class="help-bubble__hint">${escapeText(subText)}</p>` : ''}
+  `;
+
+  const closeBtn = bubble.querySelector('.help-bubble__close');
+  if (closeBtn) {
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      hideHelpBubble();
+    });
+  }
+
+  bubble.classList.add('is-open');
+  openedAtMs = Date.now();
+  attachGlobalListeners();
+
+  if (autoHideMs > 0) {
+    autoHideTimeoutId = setTimeout(() => {
+      hideHelpBubble();
+    }, autoHideMs);
+  }
+
+  positionBubble();
+  requestAnimationFrame(() => {
+    positionBubble();
+  });
+}
+
+export function isPraiseBubbleOpen() {
+  const el = activeBubbleEl || document.getElementById(BUBBLE_ID);
+  return Boolean(el && el.isConnected && el.classList.contains('is-open') && el.dataset.variant === 'praise');
+}
+
 export function hideHelpBubble() {
+  clearAutoHideTimer();
+
   if (repositionRafId) {
     cancelAnimationFrame(repositionRafId);
     repositionRafId = null;
@@ -397,7 +501,8 @@ export function hideHelpBubble() {
 
   const el = activeBubbleEl || document.getElementById(BUBBLE_ID);
   if (el) {
-    el.classList.remove('is-open', 'is-above', 'is-below');
+    delete el.dataset.variant;
+    el.classList.remove('is-open', 'is-above', 'is-below', 'is-praise');
     if (el.parentNode) {
       el.parentNode.removeChild(el);
     }

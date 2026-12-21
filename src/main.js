@@ -25,7 +25,13 @@ import { setupKeyboard } from './components/keyboard.js';
 import { setupWordBuilder } from './components/wordBuilder.js';
 import { setupModals } from './components/modals.js';
 import { openSimpleHint } from './components/simpleHint.js';
-import { showHelpBubble, hideHelpBubble } from './components/helpBubble.js';
+import {
+  showHelpBubble,
+  showPraiseBubble,
+  pickPraisePhrase,
+  isPraiseBubbleOpen,
+  hideHelpBubble
+} from './components/helpBubble.js';
 import { openAdminPanel } from './components/admin.js';
 import { renderCategoryFilters, getCategoryButtonsForLevel } from './components/categoryFilters.js';
 import { renderTimerStatusBar } from './components/timerStatusBar.js';
@@ -213,6 +219,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let consecutiveErrors = 0;
   let taskErrorCount = 0;
   let hasShownHelpBubbleForTask = false;
+  let hasShownFirstCorrectPraise = false;
   let currentTask = null;
   let isEnglishToRussian = false;
   let preferredInputMode = readSavedInputMode();
@@ -380,6 +387,7 @@ document.addEventListener('DOMContentLoaded', () => {
     sessionIncorrectAnswers = resetState.sessionIncorrectAnswers;
     guestCorrectTranslationsCount = 0;
     correctlyTranslatedPhrasesCount = 0;
+    hasShownFirstCorrectPraise = false;
 
     totalCorrectAnswers = resetState.totalCorrectAnswers;
     totalIncorrectAnswers = resetState.totalIncorrectAnswers;
@@ -724,6 +732,15 @@ document.addEventListener('DOMContentLoaded', () => {
       : (currentTask.en || '');
   }
 
+  function triggerFirstCorrectPraiseIfNeeded() {
+    if (isTestMode || hasShownFirstCorrectPraise) return;
+    hasShownFirstCorrectPraise = true;
+    showPraiseBubble({
+      praiseText: pickPraisePhrase(),
+      subText: 'Отличное начало — двигаемся дальше.'
+    });
+  }
+
   function recordCurrentTaskError() {
     const cat = currentTask?.category || 'unknown';
     pendingCategoryErrors[cat] = (pendingCategoryErrors[cat] || 0) + 1;
@@ -942,7 +959,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function pickNewTask() {
-    hideHelpBubble();
+    if (!isPraiseBubbleOpen()) {
+      hideHelpBubble();
+    }
     taskErrorCount = 0;
     hasShownHelpBubbleForTask = false;
     readinessTracker.setPauseThresholdMs(
@@ -1275,6 +1294,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (shouldSpeakEnglish) {
         isAdvancingAfterSpeech = true;
         renderTrainer();
+        triggerFirstCorrectPraiseIfNeeded();
 
         if (elementLevel >= 6) {
           const inputEl = document.getElementById('answer-display');
@@ -1316,6 +1336,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 300);
 
         await syncUserProgressToCloud(false);
+        triggerFirstCorrectPraiseIfNeeded();
         return;
       }
 
@@ -1324,6 +1345,7 @@ document.addEventListener('DOMContentLoaded', () => {
       pickNewTask();
       await syncUserProgressToCloud(false);
       renderTrainer();
+      triggerFirstCorrectPraiseIfNeeded();
       finalizeCorrectPhraseProgress();
     } else {
       consecutiveErrors++;
