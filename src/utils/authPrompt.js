@@ -1,5 +1,6 @@
 // src/utils/authPrompt.js
 import { escapeHtml } from './security.js';
+import { trackFunnelStep } from './funnelTracker.js';
 
 const AUTH_PROMPT_DISMISSED_KEY = 'rkai_auth_prompt_dismissed';
 const AUTH_PROMPT_MODAL_ID = 'rkai-auth-prompt-modal';
@@ -99,7 +100,7 @@ function getOrCreateModalElement() {
   return el;
 }
 
-export function closeAuthPromptModal() {
+export function closeAuthPromptModal(reason = 'dismissed') {
   const modal = document.getElementById(AUTH_PROMPT_MODAL_ID);
   if (!modal) return;
   const checkbox = modal.querySelector('#ap-dont-show-again');
@@ -107,6 +108,11 @@ export function closeAuthPromptModal() {
     setPromptPermanentlyDismissed(true);
   }
   modal.classList.remove('open');
+
+  if (reason !== 'accepted') {
+    trackFunnelStep('auth_prompt_dismissed', { oncePerSession: false });
+  }
+
   const cb = activePromptOnClose;
   activePromptOnClose = null;
   if (typeof cb === 'function') cb();
@@ -121,6 +127,8 @@ export function openAuthPromptModal({
 } = {}) {
   sessionPromptShown = true;
   activePromptOnClose = typeof onClose === 'function' ? onClose : null;
+
+  trackFunnelStep('auth_prompt_shown', { oncePerSession: true });
 
   const modal = getOrCreateModalElement();
   const actionTitle = hasRegisteredBefore
@@ -159,8 +167,8 @@ export function openAuthPromptModal({
   `;
 
   modal.classList.add('open');
-  modal.querySelector('#ap-close-btn').onclick = () => closeAuthPromptModal();
-  modal.querySelector('#ap-continue-guest-btn').onclick = () => closeAuthPromptModal();
+  modal.querySelector('#ap-close-btn').onclick = () => closeAuthPromptModal('dismissed');
+  modal.querySelector('#ap-continue-guest-btn').onclick = () => closeAuthPromptModal('dismissed');
   modal.querySelector('#ap-confirm-btn').onclick = async () => {
     const checkbox = modal.querySelector('#ap-dont-show-again');
     if (checkbox && checkbox.checked) setPromptPermanentlyDismissed(true);

@@ -111,6 +111,7 @@ import {
   subscribeNetworkStatus
 } from './utils/networkStatus.js';
 import { initExternalAnalytics, trackAnalyticsEvent } from './utils/externalAnalytics.js';
+import { initFunnelLifecycle, trackFunnelStep, flushFunnelNow } from './utils/funnelTracker.js';
 import { syncIndexingMeta } from './utils/indexingControl.js';
 import { escapeHtml, escapeAttr, toSafeNonNegativeInt } from './utils/security.js';
 import {
@@ -168,6 +169,13 @@ document.addEventListener('DOMContentLoaded', () => {
   initViewportAdaptation();
   applyDynamicSplashScreen().catch(() => {});
   initExternalAnalytics();
+
+  let lastFunnelStep = 'landing_open';
+  const recordStep = (step, options = {}) => {
+    lastFunnelStep = step;
+    trackFunnelStep(step, options);
+  };
+  initFunnelLifecycle(() => lastFunnelStep);
 
   const readinessTracker = createReadinessTracker({
     windowSize: gameConfig.readinessWindowSize,
@@ -427,6 +435,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (credential && credential.user) {
         hasRegisteredBefore = true;
         markHasRegisteredBefore();
+        lastFunnelStep = 'auth_success';
       }
     } catch (error) {
       if (error?.code !== 'auth/popup-closed-by-user' && error?.code !== 'auth/cancelled-popup-request') {
@@ -456,6 +465,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           hasRegisteredBefore = true;
           markHasRegisteredBefore();
+          lastFunnelStep = 'auth_success';
         } catch (error) {
           throw new Error(mapAuthErrorMessage(error));
         } finally {
@@ -496,6 +506,8 @@ document.addEventListener('DOMContentLoaded', () => {
     })) {
       return;
     }
+
+    lastFunnelStep = 'auth_prompt_shown';
 
     openAuthPromptModal({
       hasRegisteredBefore,
@@ -635,6 +647,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (online) {
       checkAndApplyRemoteVersion(true);
       syncUserProgressToCloud(true);
+      flushFunnelNow();
     }
   });
 
@@ -680,6 +693,7 @@ document.addEventListener('DOMContentLoaded', () => {
     destroyActiveWordBuilder();
     persistCurrentReadiness();
     syncUserProgressToCloud(true);
+    flushFunnelNow();
   });
 
   window.addEventListener('blur', () => {
@@ -938,6 +952,7 @@ document.addEventListener('DOMContentLoaded', () => {
       currentUser = user;
       hasRegisteredBefore = true;
       markHasRegisteredBefore();
+      recordStep('auth_success', { oncePerSession: true });
       await initUserProfile(user);
 
       const userRef = doc(db, "users", user.uid);
@@ -976,6 +991,7 @@ document.addEventListener('DOMContentLoaded', () => {
     currentTask = result.task;
     isEnglishToRussian = result.isEnglishToRussian;
     readinessTracker.beginQuestion(Date.now());
+    recordStep('first_task_shown', { oncePerSession: true });
   }
 
   function formatTime(totalSeconds) {
@@ -1018,6 +1034,7 @@ document.addEventListener('DOMContentLoaded', () => {
     pickNewTask();
     renderTrainer();
 
+    recordStep('test_started', { oncePerSession: false });
     trackAnalyticsEvent('test_start', {
       level: currentLevel,
       question_count: activeTestQuestionCount,
@@ -1079,6 +1096,7 @@ document.addEventListener('DOMContentLoaded', () => {
     lastFeedback = "Тестирование прервано";
     lastFeedbackColor = "#ca8a04";
 
+    recordStep('test_aborted', { oncePerSession: false });
     trackAnalyticsEvent('test_abort', {
       level: currentLevel,
       answered_count: answeredSnap,
@@ -1119,6 +1137,7 @@ document.addEventListener('DOMContentLoaded', () => {
       syncCategoriesWithLevel(currentLevel, currentUser);
       await syncUserProgressToCloud(true);
 
+      recordStep('test_passed', { oncePerSession: false });
       trackAnalyticsEvent('level_up', {
         from_level: previousLevel,
         to_level: unlockedLevel,
@@ -1194,6 +1213,11 @@ document.addEventListener('DOMContentLoaded', () => {
     acceptedAnswerText = ""
   ) {
     if (isAdvancingAfterSpeech) return;
+
+    recordStep('first_answer_submit', { oncePerSession: true });
+    if (isCorrect) {
+      recordStep('first_correct_answer', { oncePerSession: true });
+    }
 
     if (!isTestMode) {
       readinessTracker.setPauseThresholdMs(

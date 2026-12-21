@@ -7,6 +7,7 @@ import { getWrongPhrases, saveWrongPhrases, initialWrongPhrases } from "../data/
 import { resetUserStatsAndCounters } from "../utils/statsTracker.js";
 import {
   computeAdminAnalytics,
+  computeFunnelReport,
   renderAnalyticsChart,
   formatUserMetricsSummary
 } from "../utils/adminStats.js";
@@ -24,6 +25,7 @@ const ADMIN_PROFILE_OVERLAY_KEY = 'admin-user-profile';
 
 let allUsers = [];
 let currentActiveTab = 'users';
+let currentFunnelDays = 14;
 let currentOnCloseCallback = null;
 let activeProfileUid = null;
 
@@ -90,8 +92,6 @@ export function closeAdminModal() {
 
   activeProfileUid = null;
 
-  // Если открыт вложенный экран профиля, убираем оба шага и делаем один history.back()
-  // (pendingHistoryBackCount в overlayStack поглотит popstate без повторного вызова onClose)
   if (hasProfileStep && hasAdminStep) {
     closeOverlayByUi(ADMIN_PROFILE_OVERLAY_KEY, null);
     closeOverlayByUi(ADMIN_OVERLAY_KEY, hideAdminModalDom);
@@ -655,7 +655,6 @@ async function openUserProfileView(uid, { isRefresh = false } = {}) {
   activeProfileUid = uid;
   modal.scrollTop = 0;
 
-  // Регистрируем профиль как отдельный вложенный шаг только при новом входе в профиль
   if (!isRefresh && isOverlayOpen(ADMIN_OVERLAY_KEY)) {
     registerOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY, handleProfileBackToList);
   }
@@ -801,6 +800,107 @@ async function openUserProfileView(uid, { isRefresh = false } = {}) {
   }
 }
 
+function renderFunnelCardHtml(funnel) {
+  const biggest = funnel.biggestDropoff;
+  const biggestHtml = biggest
+    ? `<div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; color: #991b1b;">
+        <b>Главный отвал:</b> ${escapeHtml(biggest.label)} — потеряно <b>${escapeHtml(biggest.droppedCount)}</b> чел. (${escapeHtml(biggest.dropoffPct)}%)
+      </div>`
+    : `<div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; color: #64748b;">
+        Недостаточно данных для выявления главного отвала.
+      </div>`;
+
+  const rowsHtml = funnel.funnelRows.map((row) => {
+    const barWidth = Math.max(0, Math.min(100, row.fromStartPct));
+    const dropLabel = row.droppedCount > 0 ? `-${row.droppedCount} (${row.dropoffPct}%)` : '—';
+    return `
+      <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; background: #f8fafc;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 6px;">
+          <span style="font-weight: 700; color: #0f172a;">${escapeHtml(row.label)}</span>
+          <span style="font-weight: 700; color: #0284c7; white-space: nowrap;">${escapeHtml(row.count)} (${escapeHtml(row.fromStartPct)}%)</span>
+        </div>
+        <div style="height: 7px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin-bottom: 6px;">
+          <div style="height: 100%; width: ${barWidth}%; background: #0284c7; border-radius: 999px;"></div>
+        </div>
+        <div style="display: flex; justify-content: space-between; font-size: 11px; color: #64748b;">
+          <span>Переход с пред. шага: ${escapeHtml(row.stepConversionPct)}%</span>
+          <span style="color: ${row.droppedCount > 0 ? '#dc2626' : '#64748b'};">Отвал: ${escapeHtml(dropLabel)}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const exitsHtml = funnel.exits.length > 0
+    ? funnel.exits.slice(0, 5).map((item) => `
+        <div style="display: flex; justify-content: space-between; font-size: 13px; padding: 6px 10px; background: #f8fafc; border-radius: 8px;">
+          <span>${escapeHtml(item.label)}</span>
+          <b>${escapeHtml(item.count)}</b>
+        </div>
+      `).join('')
+    : `<div style="font-size: 12px; color: #94a3b8;">Пока нет данных о точках выхода</div>`;
+
+  const sourcesHtml = funnel.sources.length > 0
+    ? funnel.sources.map((src) => `
+        <div style="display: flex; justify-content: space-between; font-size: 13px; padding: 6px 10px; background: #f8fafc; border-radius: 8px;">
+          <span>${escapeHtml(src.source)}</span>
+          <b>${escapeHtml(src.opens)} вх. · ${escapeHtml(src.authSuccess)} рег. (${escapeHtml(src.conversionPct)}%)</b>
+        </div>
+      `).join('')
+    : `<div style="font-size: 12px; color: #94a3b8;">Пока нет данных по источникам</div>`;
+
+  const signalsHtml = funnel.signals.length > 0
+    ? `<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px;">
+        ${funnel.signals.map((s) => `<span style="background: #f1f5f9; color: #334155; padding: 4px 8px; border-radius: 8px; font-size: 12px; font-weight: 600;">${escapeHtml(s.label)}: ${escapeHtml(s.count)}</span>`).join('')}
+      </div>`
+    : '';
+
+  return `
+    <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 16px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
+        <div style="font-size: 15px; font-weight: 800; color: #0f172a;">Воронка регистрации и отвалов</div>
+        <div style="display: flex; gap: 4px;">
+          ${[7, 14, 30].map((d) => `
+            <button type="button" class="funnel-days-btn" data-days="${d}" style="padding: 4px 9px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; cursor: pointer; background: ${currentFunnelDays === d ? '#0284c7' : '#f8fafc'}; color: ${currentFunnelDays === d ? '#fff' : '#334155'};">${d}д</button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; text-align: center;">
+        <div style="background: #f8fafc; border-radius: 10px; padding: 8px;">
+          <div style="font-size: 18px; font-weight: 800; color: #0f172a;">${escapeHtml(funnel.opens)}</div>
+          <div style="font-size: 11px; color: #64748b;">Заходов</div>
+        </div>
+        <div style="background: #f8fafc; border-radius: 10px; padding: 8px;">
+          <div style="font-size: 18px; font-weight: 800; color: #16a34a;">${escapeHtml(funnel.authSuccessCount)}</div>
+          <div style="font-size: 11px; color: #64748b;">Рег./входов</div>
+        </div>
+        <div style="background: #f8fafc; border-radius: 10px; padding: 8px;">
+          <div style="font-size: 18px; font-weight: 800; color: #0284c7;">${escapeHtml(funnel.overallConversionPct)}%</div>
+          <div style="font-size: 11px; color: #64748b;">Конверсия</div>
+        </div>
+      </div>
+
+      ${biggestHtml}
+
+      <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px;">
+        ${rowsHtml}
+      </div>
+
+      <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-bottom: 6px;">Последний шаг перед уходом</div>
+      <div style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px;">
+        ${exitsHtml}
+      </div>
+
+      <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-bottom: 6px;">Источники (PWA opens: ${escapeHtml(funnel.pwaStandaloneOpens)})</div>
+      <div style="display: flex; flex-direction: column; gap: 6px;">
+        ${sourcesHtml}
+      </div>
+
+      ${signalsHtml}
+    </div>
+  `;
+}
+
 async function renderAnalyticsTab() {
   const contentContainer = document.getElementById('admin-tab-content');
   if (!contentContainer) return;
@@ -810,13 +910,25 @@ async function renderAnalyticsTab() {
   `;
 
   try {
-    const usersSnap = await getDocs(collection(db, "users"));
+    const [usersSnap, funnelSnap] = await Promise.all([
+      getDocs(collection(db, "users")),
+      getDocs(collection(db, "funnelDaily")).catch(() => null)
+    ]);
+
     const usersList = [];
     usersSnap.forEach((docSnap) => {
       usersList.push({ id: docSnap.id, ...docSnap.data() });
     });
 
+    const funnelDocs = [];
+    if (funnelSnap) {
+      funnelSnap.forEach((docSnap) => {
+        funnelDocs.push({ id: docSnap.id, ...docSnap.data() });
+      });
+    }
+
     const summary = computeAdminAnalytics(usersList, 12);
+    const funnel = computeFunnelReport(funnelDocs, currentFunnelDays);
 
     const levelsHtml = summary.levelsDistribution.length > 0
       ? summary.levelsDistribution.map(item => `
@@ -837,6 +949,8 @@ async function renderAnalyticsTab() {
       : `<div style="font-size: 13px; color: #94a3b8;">Ошибок по категориям пока не зафиксировано</div>`;
 
     contentContainer.innerHTML = `
+      ${renderFunnelCardHtml(funnel)}
+
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;">
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
           <div style="font-size: 22px; font-weight: 800; color: #0f172a;">${escapeHtml(summary.totalUsers)}</div>
@@ -883,6 +997,16 @@ async function renderAnalyticsTab() {
         </div>
       </div>
     `;
+
+    contentContainer.querySelectorAll('.funnel-days-btn').forEach((btn) => {
+      btn.onclick = () => {
+        const nextDays = parseInt(btn.getAttribute('data-days'), 10);
+        if ([7, 14, 30].includes(nextDays) && nextDays !== currentFunnelDays) {
+          currentFunnelDays = nextDays;
+          renderAnalyticsTab();
+        }
+      };
+    });
 
     const canvas = document.getElementById('analytics-chart');
     renderAnalyticsChart(canvas, summary.series);

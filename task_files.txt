@@ -1,1131 +1,4 @@
 
-=== FILE: ./src/utils/styleTheme.js ===
-// src/utils/styleTheme.js
-import { DEFAULT_GAME_CONFIG, gameConfig } from '../config/gameConfig.js';
-
-const GOLDEN_ANGLE = 137.508;
-const BASE_HUE = 205;
-const EVOLUTION_SLOTS_COUNT = 10;
-
-function normalizeHue(hue) {
-  return ((hue % 360) + 360) % 360;
-}
-
-function getBaseStyleLevel() {
-  const raw = Number(gameConfig?.baseStyleLevel);
-  if (!Number.isFinite(raw) || raw < 0) {
-    return DEFAULT_GAME_CONFIG.baseStyleLevel;
-  }
-  return Math.floor(raw);
-}
-
-function getGeneratedStyleThreshold() {
-  return getBaseStyleLevel() + EVOLUTION_SLOTS_COUNT;
-}
-
-export function getPastelThemeForLevel(styleLevel) {
-  const numericLevel = Number(styleLevel);
-  const safeLevel = Number.isFinite(numericLevel) ? numericLevel : getBaseStyleLevel();
-  const threshold = getGeneratedStyleThreshold();
-  const stepIndex = Math.max(0, safeLevel - threshold);
-  const hue = Math.round(normalizeHue(BASE_HUE + stepIndex * GOLDEN_ANGLE));
-
-  const saturation = 24;
-  const bgLightness = 96;
-  const btnLightness = 100;
-  const borderLightness = 80;
-  const accentLightness = 39;
-  const accentSat = 78;
-
-  const radiusPx = Math.min(12, 8 + Math.floor(stepIndex / 3));
-
-  return {
-    hue,
-    backgroundColor: `hsl(${hue}, ${saturation}%, ${bgLightness}%)`,
-    color: '#0f172a',
-    btnBg: `hsl(${hue}, ${Math.min(18, saturation)}%, ${btnLightness}%)`,
-    btnBorder: `hsl(${hue}, ${Math.min(34, saturation + 10)}%, ${borderLightness}%)`,
-    btnColor: '#0f172a',
-    accent: `hsl(${hue}, ${accentSat}%, ${accentLightness}%)`,
-    accentBg: `hsla(${hue}, ${accentSat}%, ${accentLightness}%, 0.12)`,
-    boxShadow: `0 2px 6px hsla(${hue}, 30%, 20%, 0.06)`,
-    borderRadius: `${radiusPx}px`
-  };
-}
-
-export function applyStyleLevelToBody(styleLevel) {
-  const body = document.body;
-  if (!body) return;
-
-  const baseLevel = getBaseStyleLevel();
-  const numericLevel = Number(styleLevel);
-  const effectiveLevel = Number.isFinite(numericLevel)
-    ? Math.max(baseLevel, Math.floor(numericLevel))
-    : baseLevel;
-
-  body.setAttribute('data-level', String(effectiveLevel));
-  body.setAttribute('data-theme-mode', 'light');
-
-  const pastelVars = [
-    'background-color',
-    'color',
-    '--border-radius',
-    '--box-shadow',
-    '--btn-bg',
-    '--btn-border',
-    '--btn-color',
-    '--accent',
-    '--accent-bg'
-  ];
-
-  const threshold = getGeneratedStyleThreshold();
-
-  if (effectiveLevel < threshold) {
-    pastelVars.forEach((prop) => body.style.removeProperty(prop));
-    return;
-  }
-
-  const theme = getPastelThemeForLevel(effectiveLevel);
-  body.style.setProperty('background-color', theme.backgroundColor);
-  body.style.setProperty('color', theme.color);
-  body.style.setProperty('--border-radius', theme.borderRadius);
-  body.style.setProperty('--box-shadow', theme.boxShadow);
-  body.style.setProperty('--btn-bg', theme.btnBg);
-  body.style.setProperty('--btn-border', theme.btnBorder);
-  body.style.setProperty('--btn-color', theme.btnColor);
-  body.style.setProperty('--accent', theme.accent);
-  body.style.setProperty('--accent-bg', theme.accentBg);
-}
-=== FILE: ./src/styles/theme-60-30-10.css ===
-/* src/styles/theme-60-30-10.css */
-/* Единые дизайн-токены 60-30-10 (базовый светлый режим, кроссплатформенный слой) */
-
-:root {
-  /* 60% — нейтральный светлый фон */
-  --surface-60: #f8fafc;
-  --surface-60-elevated: #ffffff;
-
-  /* 30% — вторичные поверхности, рамки, текст */
-  --surface-30: #e2e8f0;
-  --border-30: #cbd5e1;
-  --text-30-muted: #475569;
-  --text-30-strong: #0f172a;
-
-  /* 10% — единственный главный акцент (переопределяется темой уровня при необходимости) */
-  --accent-10: #0284c7;
-  --accent-10-hover: #0369a1;
-  --accent-10-soft: rgba(2, 132, 199, 0.12);
-  --accent-10-contrast: #ffffff;
-
-  /* Семантические статусы (только для обратной связи и индикаторов) */
-  --status-success: #16a34a;
-  --status-error: #dc2626;
-  --status-warn: #ca8a04;
-}
-
-body[data-theme-mode="light"] {
-  --bg: var(--surface-60);
-  --text: var(--text-30-muted);
-  --text-h: var(--text-30-strong);
-  --border: var(--border-30);
-}
-
-/* Вторичные контролы по умолчанию не конкурируют с 10% акцентом */
-#words-btn,
-#rules-btn,
-#prev-task-btn,
-#start-test-btn,
-.cat-filter-btn,
-.option-btn {
-  background: var(--btn-bg, var(--surface-60-elevated)) !important;
-  color: var(--btn-color, var(--text-30-strong)) !important;
-  border-color: var(--btn-border, var(--border-30)) !important;
-  box-shadow: none !important;
-}
-
-#start-test-btn:hover,
-#start-test-btn:focus-visible {
-  border-color: var(--accent, var(--accent-10)) !important;
-}
-
-/* Единственное главное действие клавиатуры в светлом 60-30-10: клавиша проверки ✓ */
-#keyboard .kb-ok-btn {
-  background: var(--accent, var(--accent-10)) !important;
-  color: var(--accent-10-contrast) !important;
-  border-color: var(--accent, var(--accent-10)) !important;
-  font-weight: 800;
-}
-
-#keyboard .kb-ok-btn:active {
-  background: var(--accent-10-hover) !important;
-  border-color: var(--accent-10-hover) !important;
-}
-
-/* Фокус поля ввода — аккуратный акцент без перегрузки */
-#answer-display:focus {
-  border-color: var(--accent, var(--accent-10)) !important;
-  box-shadow: 0 0 0 3px var(--accent-bg, var(--accent-10-soft)) !important;
-}
-=== FILE: ./src/styles/calm-hud.css ===
-/* src/styles/calm-hud.css */
-/* Спокойный визуальный слой главного экрана: минимум выбора на первом входе */
-
-.status-bar-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: var(--ui-gap, 8px);
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.status-bar-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.status-bar-group {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.status-bar-center {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.hud-action-btn {
-  padding: clamp(6px, 1.1dvh, 10px) 12px;
-  font-size: clamp(13px, 2dvh, 15px);
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.hud-icon-btn {
-  padding: clamp(6px, 1.1dvh, 9px) 8px;
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  border-radius: 6px;
-  white-space: nowrap;
-}
-
-.hud-icon-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.hud-icon-btn--ghost {
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  padding: 2px;
-}
-
-.hud-timer {
-  font-size: 13px;
-  font-weight: 700;
-  min-width: 36px;
-  text-align: center;
-}
-
-.category-filters-bar {
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-  margin-bottom: var(--ui-gap, 8px);
-}
-
-/* Кнопка перехода на тест: из яркого CTA в сдержанную вторичную кнопку */
-#start-test-btn {
-  background: color-mix(in srgb, var(--btn-bg, transparent) 82%, transparent) !important;
-  color: var(--text, currentColor) !important;
-  border: 1px solid color-mix(in srgb, var(--btn-border, currentColor) 45%, transparent) !important;
-  box-shadow: none !important;
-  font-weight: 600 !important;
-  opacity: 0.78;
-  transition: opacity 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
-}
-
-#start-test-btn:hover,
-#start-test-btn:focus-visible {
-  opacity: 1;
-  border-color: color-mix(in srgb, var(--accent, currentColor) 55%, transparent) !important;
-}
-
-/* Фильтры форм («Утверждение», «Отрицание», «Вопрос») */
-#category-filters-container button,
-#category-filters-container .cat-filter-btn {
-  flex: 1;
-  padding: clamp(6px, 1.1dvh, 9px) 4px;
-  font-size: clamp(12px, 1.9dvh, 14px);
-  border-radius: var(--border-radius, 8px);
-  background: transparent !important;
-  color: var(--text, currentColor) !important;
-  border: 1px solid color-mix(in srgb, var(--btn-border, currentColor) 32%, transparent) !important;
-  box-shadow: none !important;
-  font-weight: 500 !important;
-  opacity: 0.62;
-  cursor: pointer;
-}
-
-#category-filters-container button[aria-pressed="true"],
-#category-filters-container button.active,
-#category-filters-container .cat-filter-btn.active,
-#category-filters-container .cat-filter-btn--active {
-  opacity: 0.92;
-  border-color: color-mix(in srgb, var(--accent, currentColor) 48%, transparent) !important;
-  background: color-mix(in srgb, var(--accent-bg, transparent) 55%, transparent) !important;
-}
-
-/* Клавиша Shift: деликатный сигнал без неоновой заливки */
-#keyboard .kb-shift-btn {
-  font-weight: 600;
-  opacity: 0.72;
-  border-color: color-mix(in srgb, var(--btn-border, currentColor) 40%, transparent);
-}
-
-#keyboard .kb-shift-btn[data-shift-active="true"] {
-  opacity: 0.95;
-  border-color: color-mix(in srgb, var(--accent, currentColor) 65%, transparent);
-  box-shadow: inset 0 -2px 0 var(--accent, currentColor);
-}
-=== FILE: ./src/styles/evolution.css ===
-/* src/styles/evolution.css */
-
-:root {
-  --app-vh: 1dvh;
-  --full-app-height: calc(var(--app-vh, 1dvh) * 100);
-}
-
-html, body {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: var(--full-app-height);
-  max-height: var(--full-app-height);
-  overflow: hidden;
-  overscroll-behavior: none;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  transition: background-color 0.4s ease, color 0.4s ease;
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-#app {
-  width: 100%;
-  max-width: 480px;
-  height: var(--full-app-height);
-  max-height: var(--full-app-height);
-  overflow: hidden;
-  padding-top: max(12px, env(safe-area-inset-top));
-  padding-bottom: max(14px, env(safe-area-inset-bottom));
-  padding-left: 16px;
-  padding-right: 16px;
-  box-sizing: border-box;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: clamp(8px, 1.5dvh, 18px);
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-/* Резиновые размеры элементов с увеличенным потолком для высоких экранов */
-:root {
-  --key-height: clamp(40px, 7.6dvh, 72px);
-  --key-font-size: clamp(18px, 2.8dvh, 25px);
-  --key-gap: clamp(5px, 1.1dvh, 12px);
-  --ui-gap: clamp(6px, 1.4dvh, 16px);
-  --task-font-size: clamp(24px, 4dvh, 34px);
-  --counter-font-size: clamp(22px, 3.6dvh, 30px);
-  --input-height: clamp(44px, 7dvh, 62px);
-  --input-font-size: clamp(20px, 3.2dvh, 26px);
-  --input-placeholder-size: clamp(14px, 2.1dvh, 18px);
-  --option-padding: clamp(10px, 1.8dvh, 18px);
-  --option-font-size: clamp(17px, 2.6dvh, 22px);
-}
-
-/* Уровень 10: Индиго-классика — стартовый уровень стиля */
-body[data-level="10"] {
-  background-color: #eef2ff; color: #1e1b4b; font-family: system-ui, sans-serif;
-  --border-radius: 7px; --box-shadow: 0 5px 12px rgba(79, 70, 229, 0.14); --btn-bg: #ffffff; --btn-border: #a5b4fc; --btn-color: #1e1b4b;
-  --accent: #4f46e5; --accent-bg: rgba(79, 70, 229, 0.14);
-}
-
-/* Уровень 11: Сумерки — светлый 60-30-10 с контрастными поверхностями */
-body[data-level="11"] {
-  background-color: #f1f5f9; color: #0f172a; font-family: system-ui, sans-serif;
-  --border-radius: 8px; --box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08); --btn-bg: #ffffff; --btn-border: #cbd5e1; --btn-color: #0f172a;
-  --accent: #0284c7; --accent-bg: rgba(2, 132, 199, 0.14);
-}
-
-/* Уровень 12: Светлый сланец — мягкий нейтральный фон и небесный акцент */
-body[data-level="12"] {
-  background-color: #f4f7fb; color: #0f172a; font-family: system-ui, sans-serif;
-  --border-radius: 8px; --box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06); --btn-bg: #ffffff; --btn-border: #cbd5e1; --btn-color: #0f172a;
-  --accent: #0284c7; --accent-bg: rgba(2, 132, 199, 0.12);
-}
-
-/* Уровень 13: Ледяной бриз — деликатный голубой контур без перегрузки */
-body[data-level="13"] {
-  background-color: #f0f9ff; color: #0c4a6e; font-family: system-ui, sans-serif;
-  --border-radius: 8px; --box-shadow: 0 4px 10px rgba(3, 105, 161, 0.07); --btn-bg: #ffffff; --btn-border: #bae6fd; --btn-color: #0f172a;
-  --accent: #0369a1; --accent-bg: rgba(3, 105, 161, 0.12);
-}
-
-/* Уровень 14: Мятный рассвет — светлая бирюзовая база и единый акцент */
-body[data-level="14"] {
-  background-color: #f0fdfa; color: #134e4a; font-family: system-ui, sans-serif;
-  --border-radius: 9px; --box-shadow: 0 4px 10px rgba(15, 118, 110, 0.07); --btn-bg: #ffffff; --btn-border: #99f6e4; --btn-color: #0f172a;
-  --accent: #0f766e; --accent-bg: rgba(15, 118, 110, 0.12);
-}
-
-/* Уровень 15: Северный графит — чистый светлый 60-30-10 с кобальтовым акцентом */
-body[data-level="15"] {
-  background-color: #f5f7fa; color: #1e293b; font-family: system-ui, sans-serif;
-  --border-radius: 9px; --box-shadow: 0 4px 10px rgba(29, 78, 216, 0.07); --btn-bg: #ffffff; --btn-border: #bfdbfe; --btn-color: #0f172a;
-  --accent: #1d4ed8; --accent-bg: rgba(29, 78, 216, 0.12);
-}
-
-/* Уровень 16: Светлый индиго — спокойная глубина поверхностей */
-body[data-level="16"] {
-  background-color: #f5f6ff; color: #1e1b4b; font-family: system-ui, sans-serif;
-  --border-radius: 9px; --box-shadow: 0 4px 10px rgba(67, 56, 202, 0.07); --btn-bg: #ffffff; --btn-border: #c7d2fe; --btn-color: #0f172a;
-  --accent: #4338ca; --accent-bg: rgba(67, 56, 202, 0.12);
-}
-
-/* Уровень 17: Лавандовый туман — мягкий сиреневый акцент на светлом фоне */
-body[data-level="17"] {
-  background-color: #faf5ff; color: #3b0764; font-family: system-ui, sans-serif;
-  --border-radius: 10px; --box-shadow: 0 4px 10px rgba(126, 34, 206, 0.07); --btn-bg: #ffffff; --btn-border: #e9d5ff; --btn-color: #0f172a;
-  --accent: #7e22ce; --accent-bg: rgba(126, 34, 206, 0.12);
-}
-
-/* Уровень 18: Светлый пурпур — сдержанный акцент без неона */
-body[data-level="18"] {
-  background-color: #fdf4ff; color: #4a044e; font-family: system-ui, sans-serif;
-  --border-radius: 10px; --box-shadow: 0 4px 10px rgba(162, 28, 175, 0.07); --btn-bg: #ffffff; --btn-border: #f5d0fe; --btn-color: #0f172a;
-  --accent: #a21caf; --accent-bg: rgba(162, 28, 175, 0.12);
-}
-
-/* Уровень 19: Финишный свет — чистый контраст и акцентный фиолет */
-body[data-level="19"] {
-  background-color: #f8f7fc; color: #1e1b4b; font-family: system-ui, sans-serif;
-  --border-radius: 10px; --box-shadow: 0 4px 10px rgba(109, 40, 217, 0.08); --btn-bg: #ffffff; --btn-border: #ddd6fe; --btn-color: #0f172a;
-  --accent: #6d28d9; --accent-bg: rgba(109, 40, 217, 0.12);
-}
-
-/* Равномерное распределение трех главных зон по вертикали */
-.app-header {
-  flex: 0 1 auto;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-evenly;
-}
-
-.app-main {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.app-footer {
-  flex: 0 1 auto;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-}
-
-/* Прогресс-бар готовности к тесту под текстом с гарантией читаемости */
-.readiness-box {
-  --rd-progress: 0%;
-  --rd-fill: rgba(56, 189, 248, 0.28);
-  --rd-track: rgba(148, 163, 184, 0.16);
-  --rd-border: rgba(2, 132, 199, 0.45);
-  --rd-text: currentColor;
-  --rd-hint: currentColor;
-  --rd-halo: rgba(255, 255, 255, 0.9);
-
-  position: relative;
-  overflow: hidden;
-  width: 100%;
-  min-height: clamp(28px, 4.2dvh, 36px);
-  display: flex;
-  align-items: center;
-  border-radius: var(--border-radius, 6px);
-  background: var(--rd-track);
-  border: 1.5px solid var(--rd-border);
-  box-sizing: border-box;
-  text-align: left;
-}
-
-.readiness-box.readiness-ready {
-  --rd-fill: rgba(34, 197, 94, 0.28);
-  --rd-border: rgba(22, 163, 74, 0.6);
-  --rd-hint: #15803d;
-}
-
-.readiness-box.readiness-almost {
-  --rd-fill: rgba(234, 179, 8, 0.3);
-  --rd-border: rgba(202, 138, 4, 0.62);
-  --rd-hint: #a16207;
-}
-
-.readiness-box.readiness-low {
-  --rd-fill: rgba(239, 68, 68, 0.28);
-  --rd-border: rgba(220, 38, 38, 0.6);
-  --rd-hint: #b91c1c;
-}
-
-.readiness-box.readiness-collecting {
-  --rd-fill: rgba(56, 189, 248, 0.28);
-  --rd-border: rgba(2, 132, 199, 0.55);
-  --rd-hint: #0369a1;
-}
-
-/* Убираем размытый ореол для читаемости на светлых темах */
-.readiness-label,
-.readiness-hint {
-  text-shadow: none;
-}
-
-.readiness-progress-bar {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.readiness-progress-fill {
-  width: var(--rd-progress, 0%);
-  height: 100%;
-  background: var(--rd-fill);
-  transition: width 0.28s ease-out, background-color 0.3s ease;
-}
-
-.readiness-content {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  padding: 5px 9px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: clamp(11.5px, 1.85dvh, 13px);
-  line-height: 1.2;
-  box-sizing: border-box;
-}
-
-.readiness-label {
-  color: var(--rd-text);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.readiness-hint {
-  color: var(--rd-hint);
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  text-align: right;
-}
-
-/* Поле ввода ответа с точным и плавным позиционированием курсора */
-#answer-display {
-  width: 100%;
-  box-sizing: border-box;
-  border-radius: var(--border-radius, 0px);
-  box-shadow: var(--box-shadow, none);
-  border: 2px solid var(--btn-border, currentColor);
-  background: var(--btn-bg, inherit);
-  color: var(--btn-color, inherit);
-  transition: border-color 0.25s ease, background-color 0.25s ease, box-shadow 0.25s ease;
-
-  font-size: var(--input-font-size);
-  text-align: left;
-  height: var(--input-height);
-  min-height: var(--input-height);
-  padding: 4px 12px;
-  outline: none;
-  caret-color: var(--accent, currentColor);
-
-  -webkit-touch-callout: default;
-  -webkit-user-select: text;
-  user-select: text;
-}
-
-/* Стандартный placeholder: не спорит с введённым текстом, читается на светлых темах */
-#answer-display::placeholder {
-  color: var(--btn-color, currentColor);
-  opacity: 0.45;
-  font-size: var(--input-placeholder-size);
-  font-weight: 400;
-  letter-spacing: 0;
-  text-overflow: ellipsis;
-}
-
-#answer-display:focus::placeholder {
-  opacity: 0.35;
-}
-
-/* Все обычные кнопки интерфейса */
-button {
-  border-radius: var(--border-radius, 0px);
-  box-shadow: var(--box-shadow, none);
-  border: 2px solid var(--btn-border, currentColor);
-  background: var(--btn-bg, inherit);
-  color: var(--btn-color, inherit);
-  transition: all 0.3s ease;
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-/* Кнопки верхней панели и фильтров */
-#words-btn,
-#rules-btn {
-  padding: clamp(7px, 1.3dvh, 12px) 11px !important;
-  font-size: clamp(13px, 2dvh, 15px) !important;
-}
-
-#prev-task-btn {
-  padding: clamp(7px, 1.3dvh, 12px) 9px !important;
-  font-size: clamp(14px, 2.1dvh, 16px) !important;
-}
-
-#start-test-btn {
-  background: var(--accent) !important;
-  color: #fff !important;
-  border: 2px solid var(--accent) !important;
-  padding: clamp(9px, 1.6dvh, 15px) !important;
-  font-size: clamp(14px, 2.2dvh, 17px) !important;
-}
-
-.cat-filter-btn {
-  padding: clamp(8px, 1.5dvh, 14px) 6px !important;
-  font-size: clamp(13px, 2.1dvh, 16px) !important;
-}
-
-/* Варианты ответов (англ -> рус) */
-.option-btn {
-  padding: var(--option-padding) !important;
-  font-size: var(--option-font-size) !important;
-}
-
-/* Стили клавиатуры и кнопок */
-#keyboard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--key-gap);
-}
-
-.kb-row {
-  display: flex;
-  justify-content: center;
-  gap: var(--key-gap);
-  margin-bottom: 0;
-}
-
-.kb-btn {
-  flex: 1;
-  height: var(--key-height);
-  font-size: var(--key-font-size);
-  font-weight: bold;
-  background: var(--btn-bg, #fff);
-  color: var(--btn-color, inherit);
-  border: 2px solid var(--btn-border, #000);
-  border-radius: var(--border-radius, 4px);
-  box-shadow: var(--box-shadow, none);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  cursor: pointer;
-  padding: 0;
-  transition: background 0.15s ease, color 0.15s ease;
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-.kb-btn:active {
-  background: var(--accent);
-  color: #fff;
-}
-
-/* Анимация встряски при ошибке */
-@keyframes shakeAnimation {
-  0%, 100% { transform: translateX(0); }
-  20%, 60% { transform: translateX(-6px); }
-  40%, 80% { transform: translateX(6px); }
-}
-
-.shake-effect {
-  animation: shakeAnimation 0.4s ease;
-  border-color: #ef4444 !important;
-}
-
-/* Зеленая подсветка при правильном ответе */
-.success-flash {
-  border-color: #22c55e !important;
-  background-color: rgba(34, 197, 94, 0.1) !important;
-  transition: all 0.2s ease;
-}
-=== FILE: ./src/style.css ===
-:root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
-
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
-
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
-  }
-}
-
-/* Плавное переключение видимости полоски курсора при мигании */
-.caret-handle-overlay .caret-blink-bar {
-  transition: opacity 0.07s linear;
-}
-
-body {
-  margin: 0;
-  overflow-x: clip;
-}
-
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
-}
-
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
-p {
-  margin: 0;
-}
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
-
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
-}
-
-.counter {
-  font-size: 16px;
-  padding: 5px 10px;
-  border-radius: 5px;
-  color: var(--accent);
-  background: var(--accent-bg);
-  border: 2px solid transparent;
-  transition: border-color 0.3s;
-  margin-bottom: 24px;
-
-  &:hover {
-    border-color: var(--accent-border);
-  }
-  &:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-}
-
-.hero {
-  position: relative;
-
-  .base,
-  .framework,
-  .vite {
-    inset-inline: 0;
-    margin: 0 auto;
-  }
-
-  .base {
-    width: 170px;
-    position: relative;
-    z-index: 0;
-  }
-
-  .framework,
-  .vite {
-    position: absolute;
-  }
-
-  .framework {
-    z-index: 1;
-    top: 34px;
-    height: 28px;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
-      scale(1.4);
-  }
-
-  .vite {
-    z-index: 0;
-    top: 107px;
-    height: 26px;
-    width: auto;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
-      scale(0.8);
-  }
-}
-
-#app {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  overflow-x: clip;
-}
-
-/* Облачко-подсказка от кнопки «Помощь» */
-.help-bubble {
-  --bubble-arrow-x: 50%;
-  display: none;
-  position: fixed;
-  z-index: 2600;
-  width: min(300px, calc(100vw - 20px));
-  max-width: calc(100vw - 20px);
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: #ffffff;
-  color: #0f172a;
-  border: 1.5px solid #0284c7;
-  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.28);
-  box-sizing: border-box;
-  text-align: left;
-  font-family: var(--sans);
-  touch-action: manipulation;
-}
-
-.help-bubble.is-open {
-  display: block;
-}
-
-/* Кнопка выхода из режима тестирования */
-.exit-test-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  border-radius: 8px;
-  border: 1px solid rgba(239, 68, 68, 0.55);
-  background: rgba(239, 68, 68, 0.14);
-  color: #fca5a5;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-  touch-action: manipulation;
-  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
-}
-
-.exit-test-btn:hover {
-  background: rgba(239, 68, 68, 0.24);
-  border-color: rgba(248, 113, 113, 0.85);
-}
-
-.exit-test-btn:active {
-  transform: scale(0.98);
-}
-
-.exit-test-btn--compact {
-  padding: clamp(5px, 0.9dvh, 7px) 8px;
-  font-size: 12px;
-  line-height: 1.1;
-}
-
-/* Индикатор готовности к тесту */
-.readiness-box {
-  --rd-color: #38bdf8;
-  --rd-bg: rgba(56, 189, 248, 0.1);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 5px 8px;
-  border-radius: 8px;
-  background: var(--rd-bg);
-  border: 1px solid color-mix(in srgb, var(--rd-color) 40%, transparent);
-  box-sizing: border-box;
-  text-align: left;
-}
-
-.readiness-box.readiness-ready {
-  --rd-color: #22c55e;
-  --rd-bg: rgba(34, 197, 94, 0.12);
-}
-
-.readiness-box.readiness-almost {
-  --rd-color: #eab308;
-  --rd-bg: rgba(234, 179, 8, 0.12);
-}
-
-.readiness-box.readiness-low {
-  --rd-color: #ef4444;
-  --rd-bg: rgba(239, 68, 68, 0.12);
-}
-
-.readiness-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  line-height: 1.2;
-}
-
-.readiness-label {
-  color: var(--text-h);
-  white-space: nowrap;
-}
-
-.readiness-hint {
-  color: var(--rd-color);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.readiness-track {
-  width: 100%;
-  height: 5px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.25);
-  overflow: hidden;
-}
-
-.readiness-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--rd-color);
-  transition: width 0.25s ease-out;
-}
-
-#center {
-  display: flex;
-  flex-direction: column;
-  gap: 25px;
-  place-content: center;
-  place-items: center;
-  flex-grow: 1;
-
-  @media (max-width: 1024px) {
-    padding: 32px 20px 24px;
-    gap: 18px;
-  }
-}
-
-#next-steps {
-  display: flex;
-  border-top: 1px solid var(--border);
-  text-align: left;
-
-  & > div {
-    flex: 1 1 0;
-    padding: 32px;
-    @media (max-width: 1024px) {
-      padding: 24px 20px;
-    }
-  }
-
-  .icon {
-    margin-bottom: 16px;
-    width: 22px;
-    height: 22px;
-  }
-
-  @media (max-width: 1024px) {
-    flex-direction: column;
-    text-align: center;
-  }
-}
-
-#docs {
-  border-right: 1px solid var(--border);
-
-  @media (max-width: 1024px) {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-  }
-}
-
-#next-steps ul {
-  list-style: none;
-  padding: 0;
-  display: flex;
-  gap: 8px;
-  margin: 32px 0 0;
-
-  .logo {
-    height: 18px;
-  }
-
-  a {
-    color: var(--text-h);
-    font-size: 16px;
-    border-radius: 6px;
-    background: var(--social-bg);
-    display: flex;
-    padding: 6px 12px;
-    align-items: center;
-    gap: 8px;
-    text-decoration: none;
-    transition: box-shadow 0.3s;
-
-    &:hover {
-      box-shadow: var(--shadow);
-    }
-    .button-icon {
-      height: 18px;
-      width: 18px;
-    }
-  }
-
-  @media (max-width: 1024px) {
-    margin-top: 20px;
-    flex-wrap: wrap;
-    justify-content: center;
-
-    li {
-      flex: 1 1 calc(50% - 8px);
-    }
-
-    a {
-      width: 100%;
-      justify-content: center;
-      box-sizing: border-box;
-    }
-  }
-}
-
-#spacer {
-  height: 88px;
-  border-top: 1px solid var(--border);
-  @media (max-width: 1024px) {
-    height: 48px;
-  }
-}
-
-.ticks {
-  position: relative;
-  width: 100%;
-
-  &::before,
-  &::after {
-    content: '';
-    position: absolute;
-    top: -4.5px;
-    border: 5px solid transparent;
-  }
-
-  &::before {
-    left: 0;
-    border-left-color: var(--border);
-  }
-  &::after {
-    right: 0;
-    border-right-color: var(--border);
-  }
-}
 === FILE: ./src/main.js ===
 // src/main.js
 import './styles/evolution.css';
@@ -3041,437 +1914,2759 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
-=== FILE: ./index.html ===
-<!DOCTYPE html>
-<html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Pareto English — Тренажер английского языка</title>
-    <meta name="description" content="Бесплатный онлайн-тренажёр английского языка по принципу Парето: доводите базовые грамматические конструкции и перевод до автоматизма." />
+=== FILE: ./src/firebase.js ===
+// src/firebase.js
+import { initializeApp, getApps, getApp } from "firebase/app";
+import { getAuth, GoogleAuthProvider } from "firebase/auth";
+import { getFirestore } from "firebase/firestore";
 
-    <!-- Управление индексацией (синхронизируется по хосту в src/utils/indexingControl.js и при сборке) -->
-    <meta id="pareto-robots-meta" name="robots" content="noindex, nofollow, noarchive, nosnippet" />
-    <link id="pareto-canonical-link" rel="canonical" href="https://eng80.com/" />
-
-    <!-- OpenGraph метатеги для корректных превью -->
-    <meta property="og:type" content="website" />
-    <meta property="og:locale" content="ru_RU" />
-    <meta property="og:site_name" content="Pareto English" />
-    <meta property="og:title" content="Pareto English — Тренажер английского языка" />
-    <meta property="og:description" content="Бесплатный онлайн-тренажёр английского языка по принципу Парето: доводите базовые грамматические конструкции и перевод до автоматизма." />
-    <meta property="og:url" content="https://eng80.com/" />
-    <meta property="og:image" content="https://eng80.com/icon-512.png" />
-
-    <!-- Подключение PWA манифеста -->
-    <link rel="manifest" href="/manifest.json" />
-
-    <!-- Настройка цвета темы для браузера -->
-    <meta name="theme-color" content="#0284c7" />
-
-    <!-- Настройки для iOS (Apple) -->
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Pareto English" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
-  </head>
-  <body data-level="0">
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
-</html>
-=== FILE: ./src/config/gameConfig.js ===
-// src/config/gameConfig.js
-import { doc, getDoc, setDoc } from "firebase/firestore";
-import { db } from "../firebase.js";
-
-export const DEFAULT_GAME_CONFIG = Object.freeze({
-  stepPerStyleLevel: 5,
-  baseStyleLevel: 10,
-  stepPerElementLevel: 5,
-  testQuestionCount: 30,
-  testTimeSeconds: 120,
-  testPassThreshold: 0.9,
-  readinessWindowSize: 20,
-  readinessPauseThresholdSeconds: 25,
-  maxElementLevel: 7,
-  levelTestSettings: Object.freeze({})
-});
-
-export const gameConfig = {
-  ...DEFAULT_GAME_CONFIG,
-  levelTestSettings: {}
+const STAGING_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBVrrDM0tDYGn_jawgnUs0vhCQs0zQQwq0",
+  authDomain: "rkai-eng.firebaseapp.com",
+  projectId: "rkai-eng",
+  storageBucket: "rkai-eng.firebasestorage.app",
+  messagingSenderId: "657270448176",
+  appId: "1:657270448176:web:66fcbf90aa4746c5eb0df5"
 };
 
-function sanitizePositiveInt(value, fallback, min = 1) {
-  const num = Number(value);
-  if (!Number.isFinite(num) || num < min) {
-    return fallback;
+const PROD_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyC2O7aKMat-XZOFwOt2dv6_ig-sgsyfYcU",
+  authDomain: "eng80-319d2.firebaseapp.com",
+  projectId: "eng80-319d2",
+  storageBucket: "eng80-319d2.firebasestorage.app",
+  messagingSenderId: "937422631051",
+  appId: "1:937422631051:web:52e960d9b2ce65cfd1248e",
+  measurementId: "G-9TRG4D0LNR"
+};
+
+function isProductionHostname() {
+  if (typeof window === "undefined" || !window.location) {
+    return false;
   }
-  return Math.floor(num);
+  const host = String(window.location.hostname || "").toLowerCase();
+  return host === "eng80.com" || host.endsWith(".eng80.com");
 }
 
-function sanitizeNonNegativeInt(value, fallback, min = 0) {
-  const num = Number(value);
-  if (!Number.isFinite(num) || num < min) {
-    return fallback;
+function isStagingHostname() {
+  if (typeof window === "undefined" || !window.location) {
+    return false;
   }
-  return Math.floor(num);
+  const host = String(window.location.hostname || "").toLowerCase();
+  return host === "eng.rkai.app" || host.endsWith(".rkai.app");
 }
 
-function normalizeLevelKey(level) {
-  const num = Number(level);
-  if (!Number.isFinite(num) || num < 1) return null;
-  return String(Math.floor(num));
+export function isProductionHost() {
+  if (isProductionHostname()) {
+    return true;
+  }
+  if (isStagingHostname()) {
+    return false;
+  }
+  return import.meta.env.MODE === "prod";
 }
 
-/**
- * Нормализует карту настроек тестов по уровням:
- * { "1": { questionCount: 20, timeSeconds: 90 }, ... }
- */
-export function normalizeLevelTestSettings(rawMap = {}, fallbackConfig = DEFAULT_GAME_CONFIG) {
-  const result = {};
-  if (!rawMap || typeof rawMap !== "object") {
-    return result;
+function resolveFirebaseConfig() {
+  return isProductionHost() ? PROD_FIREBASE_CONFIG : STAGING_FIREBASE_CONFIG;
+}
+
+const activeConfig = resolveFirebaseConfig();
+const app = getApps().length > 0 ? getApp() : initializeApp(activeConfig);
+
+export const auth = getAuth(app);
+export const googleProvider = new GoogleAuthProvider();
+export const db = getFirestore(app);
+=== FILE: ./src/components/admin.js ===
+// src/components/admin.js
+import { collection, getDocs, doc, getDoc, updateDoc, deleteDoc, query, orderBy } from "firebase/firestore";
+import { db, auth } from "../firebase.js";
+import { DEFAULT_GAME_CONFIG, gameConfig, saveGameSettings, getTestSettingsForLevel } from "../config/gameConfig.js";
+import { getRegisteredLevelNumbers, ensureAllLevelsLoaded, getLevelConfig } from "../levels/registry.js";
+import { getWrongPhrases, saveWrongPhrases, initialWrongPhrases } from "../data/wrongPhrases.js";
+import { resetUserStatsAndCounters } from "../utils/statsTracker.js";
+import {
+  computeAdminAnalytics,
+  renderAnalyticsChart,
+  formatUserMetricsSummary
+} from "../utils/adminStats.js";
+import {
+  getLocalAppliedVersion,
+  triggerForceAppUpdateForAllUsers,
+  performHardPwaRefresh
+} from "../utils/appUpdate.js";
+import { escapeHtml, escapeAttr, sanitizePlainText } from "../utils/security.js";
+import { registerOverlayOpen, closeOverlayByUi, isOverlayOpen } from "../utils/overlayStack.js";
+
+const ADMIN_MODAL_ID = 'admin-modal';
+const ADMIN_OVERLAY_KEY = 'admin-modal';
+const ADMIN_PROFILE_OVERLAY_KEY = 'admin-user-profile';
+
+let allUsers = [];
+let currentActiveTab = 'users';
+let currentOnCloseCallback = null;
+let activeProfileUid = null;
+
+function ensureAdminModalElement() {
+  let adminModal = document.getElementById(ADMIN_MODAL_ID);
+  if (!adminModal) {
+    adminModal = document.createElement('div');
+    adminModal.id = ADMIN_MODAL_ID;
+    adminModal.style.cssText = [
+      'display: none',
+      'position: fixed',
+      'top: 0',
+      'left: 0',
+      'width: 100%',
+      'height: 100%',
+      'background: #f8fafc',
+      'color: #1e293b',
+      'padding: 15px',
+      'box-sizing: border-box',
+      'overflow-y: auto',
+      'text-align: left',
+      'z-index: 2000',
+      'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+    ].join('; ');
+    document.body.appendChild(adminModal);
+  }
+  return adminModal;
+}
+
+function hideAdminModalDom() {
+  activeProfileUid = null;
+  const modal = document.getElementById(ADMIN_MODAL_ID);
+  if (modal) {
+    modal.style.display = 'none';
+    modal.scrollTop = 0;
+  }
+  const onClose = currentOnCloseCallback;
+  currentOnCloseCallback = null;
+  if (typeof onClose === 'function') {
+    onClose();
+  }
+}
+
+function handleProfileBackToList() {
+  if (!activeProfileUid && !isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY)) return;
+  activeProfileUid = null;
+  renderAdminMainView();
+}
+
+export function isAdminModalOpen() {
+  const modal = document.getElementById(ADMIN_MODAL_ID);
+  const visible = Boolean(modal && modal.style.display !== 'none' && modal.style.display !== '');
+  return visible || isOverlayOpen(ADMIN_OVERLAY_KEY) || isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY);
+}
+
+export function closeAdminModal() {
+  const hasProfileStep = isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY);
+  const hasAdminStep = isOverlayOpen(ADMIN_OVERLAY_KEY);
+
+  if (!hasProfileStep && !hasAdminStep) {
+    hideAdminModalDom();
+    return;
   }
 
-  const defaultQ = sanitizePositiveInt(
-    fallbackConfig.testQuestionCount,
-    DEFAULT_GAME_CONFIG.testQuestionCount,
-    1
-  );
-  const defaultSec = sanitizePositiveInt(
-    fallbackConfig.testTimeSeconds,
-    DEFAULT_GAME_CONFIG.testTimeSeconds,
-    10
-  );
+  activeProfileUid = null;
 
-  for (const [key, entry] of Object.entries(rawMap)) {
-    const lvlKey = normalizeLevelKey(key);
-    if (!lvlKey || !entry || typeof entry !== "object") continue;
-
-    result[lvlKey] = {
-      questionCount: sanitizePositiveInt(entry.questionCount, defaultQ, 1),
-      timeSeconds: sanitizePositiveInt(entry.timeSeconds, defaultSec, 10)
-    };
+  // Если открыт вложенный экран профиля, убираем оба шага и делаем один history.back()
+  // (pendingHistoryBackCount в overlayStack поглотит popstate без повторного вызова onClose)
+  if (hasProfileStep && hasAdminStep) {
+    closeOverlayByUi(ADMIN_PROFILE_OVERLAY_KEY, null);
+    closeOverlayByUi(ADMIN_OVERLAY_KEY, hideAdminModalDom);
+    return;
   }
 
-  return result;
-}
-
-/**
- * Возвращает параметры теста { questionCount, timeSeconds } для конкретного уровня.
- * Если для уровня нет индивидуальной настройки — берёт общие значения из gameConfig.
- */
-export function getTestSettingsForLevel(level = 1, cfg = gameConfig) {
-  const safeCfg = cfg || gameConfig;
-  const fallbackQ = sanitizePositiveInt(
-    safeCfg.testQuestionCount,
-    DEFAULT_GAME_CONFIG.testQuestionCount,
-    1
-  );
-  const fallbackSec = sanitizePositiveInt(
-    safeCfg.testTimeSeconds,
-    DEFAULT_GAME_CONFIG.testTimeSeconds,
-    10
-  );
-
-  const lvlKey = normalizeLevelKey(level);
-  const levelMap = safeCfg.levelTestSettings && typeof safeCfg.levelTestSettings === "object"
-    ? safeCfg.levelTestSettings
-    : {};
-
-  if (lvlKey && levelMap[lvlKey]) {
-    return {
-      questionCount: sanitizePositiveInt(levelMap[lvlKey].questionCount, fallbackQ, 1),
-      timeSeconds: sanitizePositiveInt(levelMap[lvlKey].timeSeconds, fallbackSec, 10)
-    };
+  if (hasProfileStep) {
+    closeOverlayByUi(ADMIN_PROFILE_OVERLAY_KEY, hideAdminModalDom);
+    return;
   }
 
-  return {
-    questionCount: fallbackQ,
-    timeSeconds: fallbackSec
-  };
+  closeOverlayByUi(ADMIN_OVERLAY_KEY, hideAdminModalDom);
 }
 
-export function applyGameSettings(rawData = {}) {
-  const safeData = rawData && typeof rawData === "object" ? rawData : {};
-
-  gameConfig.stepPerStyleLevel = sanitizePositiveInt(
-    safeData.stepPerStyleLevel,
-    DEFAULT_GAME_CONFIG.stepPerStyleLevel,
-    1
-  );
-  gameConfig.baseStyleLevel = sanitizeNonNegativeInt(
-    safeData.baseStyleLevel,
-    DEFAULT_GAME_CONFIG.baseStyleLevel,
-    0
-  );
-  gameConfig.stepPerElementLevel = sanitizePositiveInt(
-    safeData.stepPerElementLevel,
-    DEFAULT_GAME_CONFIG.stepPerElementLevel,
-    1
-  );
-  gameConfig.testQuestionCount = sanitizePositiveInt(
-    safeData.testQuestionCount,
-    DEFAULT_GAME_CONFIG.testQuestionCount,
-    1
-  );
-  gameConfig.testTimeSeconds = sanitizePositiveInt(
-    safeData.testTimeSeconds,
-    DEFAULT_GAME_CONFIG.testTimeSeconds,
-    10
-  );
-  gameConfig.readinessPauseThresholdSeconds = sanitizePositiveInt(
-    safeData.readinessPauseThresholdSeconds,
-    DEFAULT_GAME_CONFIG.readinessPauseThresholdSeconds,
-    5
-  );
-  gameConfig.levelTestSettings = normalizeLevelTestSettings(
-    safeData.levelTestSettings,
-    gameConfig
-  );
-
-  return gameConfig;
+export function closeUserProfileToList() {
+  activeProfileUid = null;
+  if (isOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY)) {
+    closeOverlayByUi(ADMIN_PROFILE_OVERLAY_KEY, renderAdminMainView);
+  } else {
+    renderAdminMainView();
+  }
 }
 
-export async function loadGameSettings() {
+export async function openAdminPanel({ onClose } = {}) {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    alert("Доступ запрещен. Требуется авторизация.");
+    return;
+  }
+
   try {
-    const settingsRef = doc(db, "settings", "game");
-    const docSnap = await getDoc(settingsRef);
-    if (docSnap.exists()) {
-      applyGameSettings(docSnap.data());
+    const userDocRef = doc(db, "users", currentUser.uid);
+    const docSnap = await getDoc(userDocRef);
+    if (!docSnap.exists() || !docSnap.data().isAdmin) {
+      alert("У вас нет прав администратора для доступа к этой панели.");
+      return;
     }
   } catch (err) {
-    console.warn("Не удалось загрузить настройки из Firestore:", err.message);
+    console.error("Ошибка проверки прав администратора:", err);
+    alert("Ошибка проверки прав доступа.");
+    return;
   }
-  return gameConfig;
+
+  if (typeof onClose === 'function') {
+    currentOnCloseCallback = onClose;
+  }
+
+  activeProfileUid = null;
+  const adminModal = ensureAdminModalElement();
+  const wasAlreadyOpen = isOverlayOpen(ADMIN_OVERLAY_KEY);
+  adminModal.style.display = 'block';
+
+  if (!wasAlreadyOpen) {
+    registerOverlayOpen(ADMIN_OVERLAY_KEY, hideAdminModalDom);
+  }
+
+  renderAdminMainView();
 }
 
-export async function saveGameSettings(nextValues = {}) {
-  const mergedLevelTestSettings = nextValues.levelTestSettings !== undefined
-    ? normalizeLevelTestSettings(nextValues.levelTestSettings, {
-        testQuestionCount: nextValues.testQuestionCount ?? gameConfig.testQuestionCount,
-        testTimeSeconds: nextValues.testTimeSeconds ?? gameConfig.testTimeSeconds
-      })
-    : normalizeLevelTestSettings(gameConfig.levelTestSettings, gameConfig);
+function getTabButtonStyle(tabName) {
+  const active = currentActiveTab === tabName;
+  return [
+    'flex: 1 1 calc(50% - 4px)',
+    'min-width: 120px',
+    'padding: 10px 8px',
+    'border-radius: 14px',
+    'border: none',
+    'font-size: 13px',
+    'font-weight: 600',
+    'cursor: pointer',
+    `background: ${active ? '#38bdf8' : '#cbd5e1'}`,
+    `color: ${active ? '#ffffff' : '#475569'}`
+  ].join('; ');
+}
 
-  const normalized = {
-    stepPerStyleLevel: sanitizePositiveInt(
-      nextValues.stepPerStyleLevel,
-      gameConfig.stepPerStyleLevel,
-      1
-    ),
-    baseStyleLevel: sanitizeNonNegativeInt(
-      nextValues.baseStyleLevel,
-      gameConfig.baseStyleLevel,
-      0
-    ),
-    stepPerElementLevel: sanitizePositiveInt(
-      nextValues.stepPerElementLevel,
-      gameConfig.stepPerElementLevel,
-      1
-    ),
-    testQuestionCount: sanitizePositiveInt(
-      nextValues.testQuestionCount,
-      gameConfig.testQuestionCount,
-      1
-    ),
-    testTimeSeconds: sanitizePositiveInt(
-      nextValues.testTimeSeconds,
-      gameConfig.testTimeSeconds,
-      10
-    ),
-    readinessPauseThresholdSeconds: sanitizePositiveInt(
-      nextValues.readinessPauseThresholdSeconds,
-      gameConfig.readinessPauseThresholdSeconds,
-      5
-    ),
-    levelTestSettings: mergedLevelTestSettings
+function renderAdminMainView() {
+  activeProfileUid = null;
+  const modal = ensureAdminModalElement();
+  modal.style.display = 'block';
+
+  modal.innerHTML = `
+    <div style="max-width: 480px; margin: 0 auto; background: #ffffff; min-height: 100%; padding: 10px;">
+      
+      <div style="display: flex; justify-content: flex-end; align-items: center; padding: 10px 0 15px 0;">
+        <button type="button" id="admin-exit-red-btn" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
+      </div>
+
+      <div style="margin-bottom: 20px;">
+        <h1 style="font-size: 26px; font-weight: 700; margin: 0; color: #0f172a;">Админ-панель</h1>
+      </div>
+
+      <div style="display: flex; gap: 6px; margin-bottom: 20px; flex-wrap: wrap;">
+        <button type="button" class="admin-tab-btn" data-tab="users" style="${getTabButtonStyle('users')}">Пользователи</button>
+        <button type="button" class="admin-tab-btn" data-tab="phrases" style="${getTabButtonStyle('phrases')}">Фразы</button>
+        <button type="button" class="admin-tab-btn" data-tab="analytics" style="${getTabButtonStyle('analytics')}">Аналитика</button>
+        <button type="button" class="admin-tab-btn" data-tab="level-tests" style="${getTabButtonStyle('level-tests')}">Тесты по уровням</button>
+        <button type="button" class="admin-tab-btn" data-tab="settings" style="${getTabButtonStyle('settings')}">Настройки</button>
+      </div>
+
+      <div id="admin-tab-content"></div>
+
+    </div>
+  `;
+
+  const exitBtn = modal.querySelector('#admin-exit-red-btn');
+  if (exitBtn) {
+    exitBtn.onclick = closeAdminModal;
+  }
+
+  modal.querySelectorAll('.admin-tab-btn').forEach(btn => {
+    btn.onclick = (e) => {
+      currentActiveTab = e.currentTarget.getAttribute('data-tab');
+      renderAdminMainView();
+    };
+  });
+
+  if (currentActiveTab === 'users') {
+    renderUsersTab();
+  } else if (currentActiveTab === 'phrases') {
+    renderPhrasesTab();
+  } else if (currentActiveTab === 'analytics') {
+    renderAnalyticsTab();
+  } else if (currentActiveTab === 'level-tests') {
+    renderLevelTestsTab();
+  } else {
+    renderSettingsTab();
+  }
+}
+
+function renderPhrasesTab() {
+  const contentContainer = document.getElementById('admin-tab-content');
+  if (!contentContainer) return;
+
+  const phrases = getWrongPhrases();
+
+  let html = `
+    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 15px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+        <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin: 0;">Управление фразами</h3>
+        <button type="button" id="reset-phrases-default" style="background: #f59e0b; color: #fff; border: none; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;">Сбросить по умолч.</button>
+      </div>
+      <p style="font-size: 13px; color: #64748b; margin-bottom: 15px;">Здесь вы можете добавлять или удалять фразы для каждого уровня ошибок.</p>
+  `;
+
+  for (let lvl = 1; lvl <= 5; lvl++) {
+    const list = phrases[lvl] || [];
+    html += `
+      <div style="margin-bottom: 20px; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px;">
+        <h4 style="font-size: 15px; font-weight: 700; color: #1e293b; margin: 0 0 10px 0;">Уровень ${lvl} (${list.length} выраж.)</h4>
+        
+        <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;" id="phrase-list-lvl-${lvl}">
+    `;
+
+    list.forEach((phrase, index) => {
+      html += `
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <input type="text" data-level="${lvl}" data-index="${index}" class="phrase-input-item" value="${escapeAttr(phrase)}" style="flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 14px;" />
+          <button type="button" data-level="${lvl}" data-index="${index}" class="delete-phrase-btn" style="background: #ef4444; color: #fff; border: none; padding: 8px 12px; border-radius: 8px; font-size: 13px; cursor: pointer;">✕</button>
+        </div>
+      `;
+    });
+
+    html += `
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <input type="text" id="new-phrase-lvl-${lvl}" placeholder="Новое выражение..." style="flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #38bdf8; font-size: 14px;" />
+          <button type="button" data-level="${lvl}" class="add-phrase-btn" style="background: #22c55e; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;">Добавить</button>
+        </div>
+      </div>
+    `;
+  }
+
+  html += `</div>`;
+  contentContainer.innerHTML = html;
+
+  contentContainer.querySelectorAll('.delete-phrase-btn').forEach(btn => {
+    btn.onclick = () => {
+      const lvl = btn.getAttribute('data-level');
+      const idx = parseInt(btn.getAttribute('data-index'), 10);
+      if (!Array.isArray(phrases[lvl]) || idx < 0 || idx >= phrases[lvl].length) return;
+      phrases[lvl].splice(idx, 1);
+      saveWrongPhrases(phrases);
+      renderPhrasesTab();
+    };
+  });
+
+  contentContainer.querySelectorAll('.add-phrase-btn').forEach(btn => {
+    btn.onclick = () => {
+      const lvl = btn.getAttribute('data-level');
+      const input = document.getElementById(`new-phrase-lvl-${lvl}`);
+      const val = sanitizePlainText(input.value, 200).trim();
+      if (val) {
+        if (!Array.isArray(phrases[lvl])) phrases[lvl] = [];
+        phrases[lvl].push(val);
+        saveWrongPhrases(phrases);
+        renderPhrasesTab();
+      }
+    };
+  });
+
+  contentContainer.querySelectorAll('.phrase-input-item').forEach(input => {
+    input.onchange = () => {
+      const lvl = input.getAttribute('data-level');
+      const idx = parseInt(input.getAttribute('data-index'), 10);
+      const val = sanitizePlainText(input.value, 200).trim();
+      if (val && Array.isArray(phrases[lvl]) && idx >= 0 && idx < phrases[lvl].length) {
+        phrases[lvl][idx] = val;
+        saveWrongPhrases(phrases);
+      }
+    };
+  });
+
+  const resetBtn = contentContainer.querySelector('#reset-phrases-default');
+  if (resetBtn) {
+    resetBtn.onclick = () => {
+      if (confirm("Сбросить все фразы к стандартным значениям?")) {
+        saveWrongPhrases(initialWrongPhrases);
+        renderPhrasesTab();
+      }
+    };
+  }
+}
+
+async function renderLevelTestsTab() {
+  const contentContainer = document.getElementById('admin-tab-content');
+  if (!contentContainer) return;
+
+  contentContainer.innerHTML = `
+    <p style="text-align: center; color: #64748b; padding: 20px 0;">Загрузка списка уровней...</p>
+  `;
+
+  try {
+    await ensureAllLevelsLoaded();
+  } catch (_) {}
+
+  if (!document.getElementById('admin-tab-content') || currentActiveTab !== 'level-tests') {
+    return;
+  }
+
+  const levelNumbers = getRegisteredLevelNumbers();
+
+  const cardsHtml = levelNumbers.map((lvl) => {
+    const levelCfg = getLevelConfig(lvl);
+    const levelTitle = levelCfg?.title || `Уровень ${lvl}`;
+    const testCfg = getTestSettingsForLevel(lvl, gameConfig);
+
+    return `
+      <div class="level-test-card" data-level="${lvl}" style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 14px; margin-bottom: 12px; box-sizing: border-box;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
+          <div style="font-size: 16px; font-weight: 700; color: #0f172a;">${escapeHtml(levelTitle)}</div>
+          <button type="button" class="reset-level-test-btn" data-level="${lvl}" style="background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;">
+            По общим (${escapeHtml(gameConfig.testQuestionCount)} / ${escapeHtml(gameConfig.testTimeSeconds)}с)
+          </button>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;">
+          <div>
+            <label for="lvl-test-q-${lvl}" style="display: block; font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 6px;">
+              Вопросов в тесте:
+            </label>
+            <input
+              type="number"
+              id="lvl-test-q-${lvl}"
+              class="lvl-test-q-input"
+              data-level="${lvl}"
+              value="${escapeAttr(testCfg.questionCount)}"
+              min="1"
+              max="200"
+              style="width: 100%; padding: 10px 12px; border-radius: 10px; border: 2px solid #cbd5e1; font-size: 15px; box-sizing: border-box; outline: none;"
+            />
+          </div>
+
+          <div>
+            <label for="lvl-test-t-${lvl}" style="display: block; font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 6px;">
+              Время теста (сек):
+            </label>
+            <input
+              type="number"
+              id="lvl-test-t-${lvl}"
+              class="lvl-test-t-input"
+              data-level="${lvl}"
+              value="${escapeAttr(testCfg.timeSeconds)}"
+              min="10"
+              max="3600"
+              style="width: 100%; padding: 10px 12px; border-radius: 10px; border: 2px solid #cbd5e1; font-size: 15px; box-sizing: border-box; outline: none;"
+            />
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  contentContainer.innerHTML = `
+    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px;">
+      <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin: 0 0 8px 0;">Тесты по уровням</h3>
+      <p style="font-size: 13px; color: #475569; margin: 0 0 14px 0; line-height: 1.45;">
+        Настройте количество вопросов и время прохождения теста для каждого уровня отдельно. Общие значения по умолчанию сейчас: <b>${escapeHtml(gameConfig.testQuestionCount)} вопр.</b> и <b>${escapeHtml(gameConfig.testTimeSeconds)} сек.</b>
+      </p>
+
+      <div id="level-tests-list">
+        ${cardsHtml}
+      </div>
+
+      <button type="button" id="save-level-tests-btn" style="width: 100%; background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; margin-top: 6px;">
+        Сохранить настройки уровней
+      </button>
+    </div>
+  `;
+
+  contentContainer.querySelectorAll('.reset-level-test-btn').forEach((btn) => {
+    btn.onclick = () => {
+      const lvl = btn.getAttribute('data-level');
+      const qInput = document.getElementById(`lvl-test-q-${lvl}`);
+      const tInput = document.getElementById(`lvl-test-t-${lvl}`);
+      if (qInput) qInput.value = String(gameConfig.testQuestionCount);
+      if (tInput) tInput.value = String(gameConfig.testTimeSeconds);
+    };
+  });
+
+  const saveBtn = contentContainer.querySelector('#save-level-tests-btn');
+  if (saveBtn) {
+    saveBtn.onclick = async () => {
+      const nextLevelMap = {};
+
+      for (const lvl of levelNumbers) {
+        const qInput = document.getElementById(`lvl-test-q-${lvl}`);
+        const tInput = document.getElementById(`lvl-test-t-${lvl}`);
+        const qVal = parseInt(qInput?.value, 10);
+        const tVal = parseInt(tInput?.value, 10);
+
+        if (isNaN(qVal) || qVal < 1 || qVal > 200) {
+          alert(`Уровень ${lvl}: укажите корректное количество вопросов (от 1 до 200).`);
+          return;
+        }
+        if (isNaN(tVal) || tVal < 10 || tVal > 3600) {
+          alert(`Уровень ${lvl}: укажите корректное время теста в секундах (от 10 до 3600).`);
+          return;
+        }
+
+        nextLevelMap[String(lvl)] = {
+          questionCount: qVal,
+          timeSeconds: tVal
+        };
+      }
+
+      try {
+        await saveGameSettings({
+          levelTestSettings: nextLevelMap
+        });
+        alert("Настройки тестов по уровням успешно сохранены!");
+      } catch (err) {
+        alert("Ошибка сохранения: " + (err?.message || err));
+      }
+    };
+  }
+}
+
+async function renderSettingsTab() {
+  const contentContainer = document.getElementById('admin-tab-content');
+  if (!contentContainer) return;
+
+  const activeVer = getLocalAppliedVersion();
+  const baseStyleVal = Number.isFinite(Number(gameConfig.baseStyleLevel))
+    ? Number(gameConfig.baseStyleLevel)
+    : DEFAULT_GAME_CONFIG.baseStyleLevel;
+
+  contentContainer.innerHTML = `
+    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px; margin-bottom: 16px;">
+      <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 8px;">Обновление PWA на устройствах</h3>
+      <p style="font-size: 13px; color: #475569; margin: 0 0 12px 0; line-height: 1.45;">
+        Текущая версия сборки на этом устройстве: <b>v${escapeHtml(activeVer)}</b>.<br>
+        Нажмите кнопку после публикации нового релиза, чтобы сбросить кэши и принудительно обновить файлы у пользователей.
+      </p>
+      <button type="button" id="force-update-all-btn" style="width: 100%; background: #0284c7; color: #ffffff; border: none; padding: 13px; border-radius: 25px; font-size: 15px; font-weight: 700; cursor: pointer;">
+        🔄 Обновить приложение у всех пользователей
+      </button>
+    </div>
+
+    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px;">
+      <h3 style="font-size: 18px; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 10px;">Игровые настройки</h3>
+
+      <div style="margin-bottom: 15px;">
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Стартовый уровень стиля (по умолчанию 10):</label>
+        <input type="number" id="setting-base-style-input" value="${escapeAttr(baseStyleVal)}" min="0" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+      </div>
+      
+      <div style="margin-bottom: 15px;">
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Шаг ответов для смены уровня стиля:</label>
+        <input type="number" id="setting-style-step-input" value="${escapeAttr(gameConfig.stepPerStyleLevel)}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+      </div>
+
+      <div style="margin-bottom: 15px;">
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Шаг ответов для появления элементов интерфейса:</label>
+        <input type="number" id="setting-element-step-input" value="${escapeAttr(gameConfig.stepPerElementLevel)}" min="1" max="100" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+      </div>
+
+      <div style="margin-bottom: 15px;">
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Количество вопросов в тесте (по умолчанию):</label>
+        <input type="number" id="setting-test-q-count" value="${escapeAttr(gameConfig.testQuestionCount)}" min="1" max="200" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+      </div>
+
+      <div style="margin-bottom: 15px;">
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Время теста по умолчанию (в секундах):</label>
+        <input type="number" id="setting-test-time" value="${escapeAttr(gameConfig.testTimeSeconds)}" min="10" max="3600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+      </div>
+
+      <div style="margin-bottom: 20px;">
+        <label style="display: block; font-size: 14px; font-weight: 600; color: #334155; margin-bottom: 8px;">Порог отсечения пауз для готовности (в секундах):</label>
+        <input type="number" id="setting-pause-threshold-sec" value="${escapeAttr(gameConfig.readinessPauseThresholdSeconds)}" min="5" max="600" style="width: 100%; padding: 12px 15px; border-radius: 12px; border: 2px solid #cbd5e1; font-size: 16px; box-sizing: border-box; outline: none;" />
+      </div>
+
+      <button type="button" id="save-settings-btn" style="width: 100%; background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">Сохранить настройки</button>
+    </div>
+  `;
+
+  const forceUpdateBtn = contentContainer.querySelector('#force-update-all-btn');
+  if (forceUpdateBtn) {
+    forceUpdateBtn.onclick = async () => {
+      if (!confirm("Выпустить новое принудительное обновление для всех пользователей и очистить кэш?")) {
+        return;
+      }
+      try {
+        const nextVersion = await triggerForceAppUpdateForAllUsers();
+        alert(`Выпущена версия v${nextVersion}. Сейчас устройство обновит кэш и перезагрузится.`);
+        await performHardPwaRefresh(nextVersion);
+      } catch (err) {
+        alert("Ошибка запуска обновления: " + (err?.message || err));
+      }
+    };
+  }
+
+  const saveSettingsBtn = contentContainer.querySelector('#save-settings-btn');
+  if (saveSettingsBtn) {
+    saveSettingsBtn.onclick = async () => {
+      const baseStyleValInput = parseInt(document.getElementById('setting-base-style-input').value, 10);
+      const styleVal = parseInt(document.getElementById('setting-style-step-input').value, 10);
+      const elementVal = parseInt(document.getElementById('setting-element-step-input').value, 10);
+      const testQCountVal = parseInt(document.getElementById('setting-test-q-count').value, 10);
+      const testTimeVal = parseInt(document.getElementById('setting-test-time').value, 10);
+      const pauseThresholdVal = parseInt(document.getElementById('setting-pause-threshold-sec').value, 10);
+
+      if (
+        isNaN(baseStyleValInput) || baseStyleValInput < 0 || baseStyleValInput > 100 ||
+        isNaN(styleVal) || styleVal < 1 ||
+        isNaN(elementVal) || elementVal < 1 ||
+        isNaN(testQCountVal) || testQCountVal < 1 ||
+        isNaN(testTimeVal) || testTimeVal < 10 ||
+        isNaN(pauseThresholdVal) || pauseThresholdVal < 5
+      ) {
+        alert("Введите корректные числовые значения (стартовый уровень стиля — 0..100, порог паузы — от 5 сек).");
+        return;
+      }
+
+      try {
+        await saveGameSettings({
+          baseStyleLevel: baseStyleValInput,
+          stepPerStyleLevel: styleVal,
+          stepPerElementLevel: elementVal,
+          testQuestionCount: testQCountVal,
+          testTimeSeconds: testTimeVal,
+          readinessPauseThresholdSeconds: pauseThresholdVal
+        });
+
+        alert("Настройки успешно сохранены!");
+      } catch (err) {
+        alert("Ошибка сохранения: " + (err?.message || err));
+      }
+    };
+  }
+}
+
+async function renderUsersTab() {
+  const contentContainer = document.getElementById('admin-tab-content');
+  if (!contentContainer) return;
+
+  contentContainer.innerHTML = `
+    <div style="margin-bottom: 20px;">
+      <input type="text" id="admin-user-search" placeholder="Поиск по Email или UID..." style="width: 100%; padding: 14px 18px; border-radius: 12px; border: 2px solid #0f172a; font-size: 15px; box-sizing: border-box; outline: none;" />
+    </div>
+    <div id="admin-users-container">
+      <p style="text-align: center; color: #64748b;">Загрузка списка пользователей...</p>
+    </div>
+  `;
+
+  const searchInput = contentContainer.querySelector('#admin-user-search');
+  if (searchInput) {
+    searchInput.addEventListener('input', (e) => {
+      filterAndRenderUsers(e.target.value);
+    });
+  }
+
+  try {
+    const usersQuery = query(collection(db, "users"), orderBy("lastLogin", "desc"));
+    const querySnapshot = await getDocs(usersQuery);
+
+    allUsers = [];
+    querySnapshot.forEach((docSnap) => {
+      allUsers.push({ id: docSnap.id, ...docSnap.data() });
+    });
+
+    filterAndRenderUsers('');
+  } catch (error) {
+    console.error("Ошибка при загрузке пользователей:", error);
+    const container = document.getElementById('admin-users-container');
+    if (container) {
+      container.innerHTML = `<p style="color: #ef4444; text-align: center;">Ошибка загрузки: ${escapeHtml(error?.message || error)}</p>`;
+    }
+  }
+}
+
+function filterAndRenderUsers(searchTerm) {
+  const container = document.getElementById('admin-users-container');
+  if (!container) return;
+
+  const term = String(searchTerm || '').toLowerCase().trim();
+  const filtered = allUsers.filter(u =>
+    (u.email && String(u.email).toLowerCase().includes(term)) ||
+    (u.uid && String(u.uid).toLowerCase().includes(term))
+  );
+
+  let html = `<h3 style="font-size: 18px; font-weight: 700; color: #1e293b; margin-bottom: 12px;">Список пользователей (${filtered.length})</h3>`;
+
+  if (filtered.length === 0) {
+    html += `<p style="color: #94a3b8; text-align: center; margin-top: 20px;">Пользователи не найдены.</p>`;
+    container.innerHTML = html;
+    return;
+  }
+
+  html += `<div style="display: flex; flex-direction: column; gap: 10px;">`;
+
+  filtered.forEach((user) => {
+    const m = formatUserMetricsSummary(user);
+    const statusText = user.isAdmin ? 'Администратор' : 'Активен';
+    const uidVal = String(user.uid || user.id || '');
+
+    html += `
+      <div class="user-card-item" data-uid="${escapeAttr(uidVal)}" style="border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; background: #ffffff; cursor: pointer; transition: all 0.2s ease;">
+        <div style="font-weight: 700; font-size: 16px; color: #0f172a; word-break: break-all;">${escapeHtml(user.email || 'Без email')}</div>
+        <div style="font-size: 12px; color: #94a3b8; margin: 4px 0;">UID: ${escapeHtml(uidVal)}</div>
+        <div style="font-size: 13px; color: #0284c7; font-weight: 600; margin: 4px 0;">
+          Ур. ${escapeHtml(m.level)} · Верно: ${escapeHtml(m.correct)} (${escapeHtml(m.accuracyPercent)}%) · Время: ${escapeHtml(m.timeFormatted)}
+        </div>
+        <div style="font-size: 12px; color: #64748b;">Активность: ${escapeHtml(m.lastActiveFormatted)} | ${escapeHtml(statusText)}</div>
+      </div>
+    `;
+  });
+
+  html += `</div>`;
+  container.innerHTML = html;
+
+  container.querySelectorAll('.user-card-item').forEach(card => {
+    card.addEventListener('click', () => {
+      const uid = card.getAttribute('data-uid');
+      if (uid) openUserProfileView(uid);
+    });
+  });
+}
+
+async function openUserProfileView(uid, { isRefresh = false } = {}) {
+  const modal = ensureAdminModalElement();
+  activeProfileUid = uid;
+  modal.scrollTop = 0;
+
+  // Регистрируем профиль как отдельный вложенный шаг только при новом входе в профиль
+  if (!isRefresh && isOverlayOpen(ADMIN_OVERLAY_KEY)) {
+    registerOverlayOpen(ADMIN_PROFILE_OVERLAY_KEY, handleProfileBackToList);
+  }
+
+  modal.innerHTML = `
+    <div style="max-width: 480px; margin: 0 auto; background: #ffffff; min-height: 100%; padding: 10px;">
+      
+      <div style="display: flex; justify-content: flex-end; align-items: center; padding: 10px 0 15px 0;">
+        <button type="button" id="admin-exit-red-btn-2" style="background: #ef4444; color: #ffffff; border: none; padding: 10px 22px; border-radius: 20px; font-size: 15px; font-weight: 700; cursor: pointer;">Выйти</button>
+      </div>
+
+      <div style="margin: 10px 0 20px 0;">
+        <button type="button" id="back-to-users-list" style="background: #22c55e; color: #ffffff; border: none; padding: 12px 24px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">← Назад к списку</button>
+      </div>
+
+      <div style="margin-bottom: 20px;">
+        <h2 style="font-size: 20px; font-weight: 700; margin: 0 0 5px 0; color: #0f172a;">Профиль:</h2>
+        <div style="font-size: 15px; color: #334155; word-break: break-all; font-weight: 600;">${escapeHtml(uid)}</div>
+      </div>
+
+      <div id="user-details-card" style="background: #f8fafc; border-radius: 16px; border: 1px solid #f1f5f9; padding: 18px; margin-bottom: 20px;">
+        <p style="text-align: center; color: #64748b;">Загрузка профиля...</p>
+      </div>
+
+      <div style="margin-top: 20px;">
+        <h4 style="font-size: 14px; color: #64748b; margin-bottom: 8px;">Данные Firestore (JSON):</h4>
+        <pre id="json-debug-view" style="background: #f1f5f9; padding: 14px; border-radius: 12px; font-size: 12px; color: #334155; overflow-x: auto; white-space: pre-wrap; font-family: monospace;"></pre>
+      </div>
+
+    </div>
+  `;
+
+  const exitBtn2 = modal.querySelector('#admin-exit-red-btn-2');
+  if (exitBtn2) {
+    exitBtn2.onclick = closeAdminModal;
+  }
+
+  const backBtn = modal.querySelector('#back-to-users-list');
+  if (backBtn) {
+    backBtn.onclick = closeUserProfileToList;
+  }
+
+  try {
+    const userDocRef = doc(db, "users", uid);
+    const docSnap = await getDoc(userDocRef);
+
+    if (activeProfileUid !== uid) return;
+
+    if (!docSnap.exists()) {
+      document.getElementById('user-details-card').innerHTML = `<p style="color: #ef4444;">Пользователь не найден.</p>`;
+      return;
+    }
+
+    const userData = docSnap.data();
+    const isAdmin = !!userData.isAdmin;
+    const m = formatUserMetricsSummary(userData);
+
+    const catErrorsHtml = m.categoryErrors.length > 0
+      ? m.categoryErrors.map(c => `<span style="display: inline-block; background: #fee2e2; color: #991b1b; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 600;">${escapeHtml(c.label)}: ${escapeHtml(c.count)}</span>`).join(' ')
+      : `<span style="font-size: 12px; color: #64748b;">Нет зафиксированных ошибок по категориям</span>`;
+
+    document.getElementById('user-details-card').innerHTML = `
+      <div style="font-size: 16px; font-weight: 600; color: #1e293b; margin-bottom: 12px;">
+        Статус: <span style="color: ${isAdmin ? '#16a34a' : '#475569'};">${isAdmin ? 'Администратор' : 'Обычный пользователь'}</span>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; font-size: 13px; color: #334155;">
+        <div><b>Уровень:</b> ${escapeHtml(m.level)}</div>
+        <div><b>Точность:</b> ${escapeHtml(m.accuracyPercent)}%</div>
+        <div><b>Верно:</b> ${escapeHtml(m.correct)}</div>
+        <div><b>Ошибок:</b> ${escapeHtml(m.incorrect)}</div>
+        <div><b>Время:</b> ${escapeHtml(m.timeFormatted)}</div>
+        <div><b>Регистрация:</b> ${escapeHtml(m.regDateFormatted)}</div>
+      </div>
+
+      <div style="margin-bottom: 16px; padding-top: 10px; border-top: 1px solid #e2e8f0;">
+        <div style="font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 6px;">Ошибки по типам заданий:</div>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">${catErrorsHtml}</div>
+        <div style="font-size: 12px; color: #64748b;">Направления ошибок: Рус→Англ (${escapeHtml(m.ruEnErrors)}), Англ→Рус (${escapeHtml(m.enRuErrors)})</div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 12px;">
+        <button type="button" id="toggle-admin-role-btn" style="background: #22c55e; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
+          ${isAdmin ? 'Снять права админа' : 'Назначить админом'}
+        </button>
+
+        <button type="button" id="reset-user-counter-btn" style="background: #f59e0b; color: #ffffff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%;">
+          Обнулить счётчик заданий
+        </button>
+
+        <button type="button" id="delete-user-data-btn" style="background: #ffffff; color: #ef4444; border: 2px solid #fca5a5; padding: 12px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;">
+          🗑 Удалить данные
+        </button>
+      </div>
+    `;
+
+    document.getElementById('json-debug-view').textContent = JSON.stringify({ id: uid, ...userData }, null, 2);
+
+    document.getElementById('toggle-admin-role-btn').onclick = async () => {
+      try {
+        await updateDoc(userDocRef, { isAdmin: !isAdmin });
+        alert(isAdmin ? "Права администратора сняты." : "Пользователь назначен администратором!");
+        openUserProfileView(uid, { isRefresh: true });
+      } catch (err) {
+        alert("Ошибка изменения роли: " + (err?.message || err));
+      }
+    };
+
+    document.getElementById('reset-user-counter-btn').onclick = async () => {
+      if (confirm("Вы действительно хотите обнулить счётчик пройденных заданий и сбросить уровень?")) {
+        try {
+          await updateDoc(userDocRef, {
+            totalCorrect: 0,
+            totalIncorrect: 0,
+            currentLessonLevel: 1,
+            totalTimeSpent: 0,
+            errorStats: {}
+          });
+          await resetUserStatsAndCounters(uid);
+          alert("Прогресс и статистика сброшены!");
+          openUserProfileView(uid, { isRefresh: true });
+        } catch (err) {
+          alert("Ошибка обнуления: " + (err?.message || err));
+        }
+      }
+    };
+
+    document.getElementById('delete-user-data-btn').onclick = async () => {
+      if (confirm("Вы уверены, что хотите полностью удалить этого пользователя из базы?")) {
+        try {
+          await resetUserStatsAndCounters(uid);
+          await deleteDoc(userDocRef);
+          alert("Пользователь успешно удален.");
+          closeUserProfileToList();
+        } catch (err) {
+          alert("Ошибка удаления: " + (err?.message || err));
+        }
+      }
+    };
+
+  } catch (error) {
+    console.error("Ошибка загрузки профиля:", error);
+  }
+}
+
+async function renderAnalyticsTab() {
+  const contentContainer = document.getElementById('admin-tab-content');
+  if (!contentContainer) return;
+
+  contentContainer.innerHTML = `
+    <p style="text-align: center; color: #64748b; padding: 20px 0;">Расчёт аналитики...</p>
+  `;
+
+  try {
+    const usersSnap = await getDocs(collection(db, "users"));
+    const usersList = [];
+    usersSnap.forEach((docSnap) => {
+      usersList.push({ id: docSnap.id, ...docSnap.data() });
+    });
+
+    const summary = computeAdminAnalytics(usersList, 12);
+
+    const levelsHtml = summary.levelsDistribution.length > 0
+      ? summary.levelsDistribution.map(item => `
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; font-size: 14px;">
+            <span style="font-weight: 600; color: #1e293b;">Уровень ${escapeHtml(item.level)}</span>
+            <span style="font-weight: 700; color: #0284c7;">${escapeHtml(item.count)} чел.</span>
+          </div>
+        `).join('')
+      : `<div style="font-size: 13px; color: #94a3b8;">Нет данных по уровням</div>`;
+
+    const errorCatsHtml = summary.topErrorCategories.length > 0
+      ? summary.topErrorCategories.map(item => `
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 10px; font-size: 14px;">
+            <span style="font-weight: 600; color: #881337;">${escapeHtml(item.label)}</span>
+            <span style="font-weight: 700; color: #e11d48;">${escapeHtml(item.count)} ошибок</span>
+          </div>
+        `).join('')
+      : `<div style="font-size: 13px; color: #94a3b8;">Ошибок по категориям пока не зафиксировано</div>`;
+
+    contentContainer.innerHTML = `
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;">
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
+          <div style="font-size: 22px; font-weight: 800; color: #0f172a;">${escapeHtml(summary.totalUsers)}</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Всего пользователей</div>
+        </div>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
+          <div style="font-size: 22px; font-weight: 800; color: #16a34a;">${escapeHtml(summary.active7dCount)}</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Активных за 7 дней</div>
+        </div>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
+          <div style="font-size: 22px; font-weight: 800; color: #0284c7;">${escapeHtml(summary.accuracyPercent)}%</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Точность ответов</div>
+        </div>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;">
+          <div style="font-size: 20px; font-weight: 800; color: #0f172a;">${escapeHtml(summary.totalTimeFormatted)}</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Суммарное время</div>
+        </div>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 16px;">
+        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Динамика за 12 дней</div>
+        <div style="display: flex; gap: 16px; justify-content: center; margin-bottom: 12px; font-size: 12px; font-weight: 600;">
+          <div style="display: flex; align-items: center; gap: 6px; color: #334155;">
+            <span style="display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #22c55e;"></span> Активные (DAU)
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px; color: #334155;">
+            <span style="display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #38bdf8;"></span> Новые пользователи
+          </div>
+        </div>
+        <canvas id="analytics-chart" style="width: 100%; height: 210px; display: block;"></canvas>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 16px;">
+        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Распределение по уровням</div>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          ${levelsHtml}
+        </div>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px;">
+        <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 10px;">Ошибки по типам заданий</div>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          ${errorCatsHtml}
+        </div>
+      </div>
+    `;
+
+    const canvas = document.getElementById('analytics-chart');
+    renderAnalyticsChart(canvas, summary.series);
+  } catch (err) {
+    console.error("Ошибка загрузки аналитики:", err);
+    contentContainer.innerHTML = `<p style="color: #ef4444; text-align: center;">Ошибка загрузки аналитики: ${escapeHtml(err?.message || err)}</p>`;
+  }
+}
+=== FILE: ./src/utils/adminStats.js ===
+// src/utils/adminStats.js
+import { formatStatsDuration, getLocalDateKey } from './statsTracker.js';
+
+const CATEGORY_LABELS = {
+  statement: 'Утверждения',
+  negative: 'Отрицания',
+  question: 'Вопросы',
+  unknown: 'Прочее'
+};
+
+function extractDate(rawVal) {
+  if (!rawVal) return null;
+  if (typeof rawVal.toDate === 'function') {
+    const d = rawVal.toDate();
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (rawVal instanceof Date) {
+    return Number.isNaN(rawVal.getTime()) ? null : rawVal;
+  }
+  if (typeof rawVal === 'number') {
+    const d = new Date(rawVal);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof rawVal === 'string') {
+    const d = new Date(rawVal);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
+export function formatUserMetricsSummary(userData = {}) {
+  const correct = Math.max(0, Number(userData.totalCorrect) || 0);
+  const incorrect = Math.max(0, Number(userData.totalIncorrect) || 0);
+  const totalAnswers = correct + incorrect;
+  const accuracyPercent = totalAnswers > 0
+    ? Math.round((correct / totalAnswers) * 100)
+    : 0;
+  const level = Math.max(1, Number(userData.currentLessonLevel) || 1);
+  const timeFormatted = formatStatsDuration(userData.totalTimeSpent || 0);
+
+  const byCategoryRaw = userData.errorStats?.byCategory || {};
+  const categoryErrors = Object.entries(byCategoryRaw)
+    .map(([key, count]) => ({
+      key,
+      label: CATEGORY_LABELS[key] || key,
+      count: Math.max(0, Number(count) || 0)
+    }))
+    .filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count);
+
+  const byDirectionRaw = userData.errorStats?.byDirection || {};
+  const ruEnErrors = Math.max(0, Number(byDirectionRaw.ruEn) || 0);
+  const enRuErrors = Math.max(0, Number(byDirectionRaw.enRu) || 0);
+
+  const regDateObj = extractDate(userData.createdAt);
+  const regDateFormatted = regDateObj ? regDateObj.toLocaleDateString('ru-RU') : '—';
+
+  const lastActiveObj = extractDate(userData.lastActive) || extractDate(userData.lastLogin);
+  const lastActiveFormatted = lastActiveObj ? lastActiveObj.toLocaleDateString('ru-RU') : '—';
+
+  return {
+    level,
+    correct,
+    incorrect,
+    accuracyPercent,
+    timeFormatted,
+    regDateFormatted,
+    lastActiveFormatted,
+    categoryErrors,
+    ruEnErrors,
+    enRuErrors
+  };
+}
+
+export function computeAdminAnalytics(usersList = [], daysCount = 12) {
+  const safeUsers = Array.isArray(usersList) ? usersList : [];
+  const totalUsers = safeUsers.length;
+
+  const now = new Date();
+  const todayKey = getLocalDateKey(now);
+  const sevenDaysAgo = new Date(now);
+  sevenDaysAgo.setHours(0, 0, 0, 0);
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+  const sevenDaysAgoKey = getLocalDateKey(sevenDaysAgo);
+
+  let totalCorrect = 0;
+  let totalIncorrect = 0;
+  let totalSeconds = 0;
+  let active7dCount = 0;
+
+  const dauByDay = {};
+  const regByDay = {};
+  const levelCounts = {};
+  const aggCategoryErrors = {};
+
+  safeUsers.forEach((user) => {
+    const correct = Math.max(0, Number(user.totalCorrect) || 0);
+    const incorrect = Math.max(0, Number(user.totalIncorrect) || 0);
+    const seconds = Math.max(0, Number(user.totalTimeSpent) || 0);
+    const level = Math.max(1, Number(user.currentLessonLevel) || 1);
+
+    totalCorrect += correct;
+    totalIncorrect += incorrect;
+    totalSeconds += seconds;
+    levelCounts[level] = (levelCounts[level] || 0) + 1;
+
+    const byCategoryRaw = user.errorStats?.byCategory || {};
+    Object.entries(byCategoryRaw).forEach(([cat, cnt]) => {
+      const n = Math.max(0, Number(cnt) || 0);
+      if (n > 0) {
+        aggCategoryErrors[cat] = (aggCategoryErrors[cat] || 0) + n;
+      }
+    });
+
+    const activityDate = extractDate(user.lastActive) || extractDate(user.lastLogin);
+    if (activityDate) {
+      const actKey = getLocalDateKey(activityDate);
+      dauByDay[actKey] = (dauByDay[actKey] || 0) + 1;
+      if (actKey >= sevenDaysAgoKey && actKey <= todayKey) {
+        active7dCount++;
+      }
+    }
+
+    const regDate = extractDate(user.createdAt) || extractDate(user.lastLogin);
+    if (regDate) {
+      const regKey = getLocalDateKey(regDate);
+      regByDay[regKey] = (regByDay[regKey] || 0) + 1;
+    }
+  });
+
+  const totalAnswers = totalCorrect + totalIncorrect;
+  const accuracyPercent = totalAnswers > 0
+    ? Math.round((totalCorrect / totalAnswers) * 100)
+    : 0;
+
+  const labels = [];
+  const dauSeries = [];
+  const regSeries = [];
+
+  const safeDays = Math.max(3, Math.min(60, Number(daysCount) || 12));
+  for (let i = safeDays - 1; i >= 0; i--) {
+    const d = new Date(now);
+    d.setDate(d.getDate() - i);
+    const mStr = String(d.getMonth() + 1).padStart(2, '0');
+    const dayStr = String(d.getDate()).padStart(2, '0');
+    const key = getLocalDateKey(d);
+
+    labels.push(`${mStr}-${dayStr}`);
+    dauSeries.push(dauByDay[key] || 0);
+    regSeries.push(regByDay[key] || 0);
+  }
+
+  const levelsDistribution = Object.keys(levelCounts)
+    .map((lvl) => ({
+      level: Number(lvl),
+      count: levelCounts[lvl]
+    }))
+    .sort((a, b) => a.level - b.level);
+
+  const topErrorCategories = Object.entries(aggCategoryErrors)
+    .map(([key, count]) => ({
+      key,
+      label: CATEGORY_LABELS[key] || key,
+      count
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  return {
+    totalUsers,
+    activeToday: dauByDay[todayKey] || 0,
+    active7dCount,
+    totalCorrect,
+    totalIncorrect,
+    accuracyPercent,
+    totalTimeFormatted: formatStatsDuration(totalSeconds),
+    levelsDistribution,
+    topErrorCategories,
+    series: {
+      labels,
+      dauSeries,
+      regSeries
+    }
+  };
+}
+
+function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
+  if (!Array.isArray(values) || values.length === 0) return;
+
+  const count = values.length;
+  const stepX = count > 1 ? plotWidth / (count - 1) : 0;
+
+  const getPoint = (idx, val) => {
+    const x = count > 1 ? plotLeft + idx * stepX : plotLeft + plotWidth / 2;
+    const ratio = maxY > 0 ? Math.max(0, Math.min(1, val / maxY)) : 0;
+    const y = plotTop + plotHeight - ratio * plotHeight;
+    return { x, y };
   };
 
-  const settingsRef = doc(db, "settings", "game");
-  await setDoc(settingsRef, normalized, { merge: true });
-  applyGameSettings(normalized);
-  return gameConfig;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+
+  values.forEach((val, idx) => {
+    const pt = getPoint(idx, val);
+    if (idx === 0) ctx.moveTo(pt.x, pt.y);
+    else ctx.lineTo(pt.x, pt.y);
+  });
+  ctx.stroke();
+
+  values.forEach((val, idx) => {
+    const pt = getPoint(idx, val);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
 }
 
-loadGameSettings();
+export function renderAnalyticsChart(canvas, series = {}) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
 
-export function calculateStyleLevel(totalCorrect) {
-  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
-  const base = sanitizeNonNegativeInt(gameConfig.baseStyleLevel, DEFAULT_GAME_CONFIG.baseStyleLevel, 0);
-  return base + Math.floor(safeCorrect / gameConfig.stepPerStyleLevel);
+  const labels = Array.isArray(series.labels) ? series.labels : [];
+  const dauSeries = Array.isArray(series.dauSeries) ? series.dauSeries : [];
+  const regSeries = Array.isArray(series.regSeries) ? series.regSeries : [];
+
+  const parentWidth = canvas.parentElement ? canvas.parentElement.clientWidth - 24 : 320;
+  const w = canvas.width = Math.max(260, parentWidth);
+  const h = canvas.height = 210;
+
+  ctx.clearRect(0, 0, w, h);
+
+  const padLeft = 34;
+  const padRight = 14;
+  const padTop = 16;
+  const padBottom = 34;
+  const plotWidth = Math.max(40, w - padLeft - padRight);
+  const plotHeight = Math.max(40, h - padTop - padBottom);
+
+  const rawMax = Math.max(0, ...dauSeries, ...regSeries);
+  const gridSteps = 4;
+  const stepUnit = rawMax <= gridSteps ? 1 : Math.ceil(rawMax / gridSteps);
+  const maxY = stepUnit * gridSteps;
+
+  ctx.font = '10px sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+
+  for (let s = 0; s <= gridSteps; s++) {
+    const val = s * stepUnit;
+    const y = padTop + plotHeight - (val / maxY) * plotHeight;
+
+    ctx.strokeStyle = '#f1f5f9';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padLeft, y);
+    ctx.lineTo(w - padRight, y);
+    ctx.stroke();
+
+    ctx.fillStyle = '#64748b';
+    ctx.fillText(String(val), padLeft - 6, y);
+  }
+
+  drawSeriesLine(ctx, dauSeries, '#22c55e', padLeft, padTop, plotWidth, plotHeight, maxY);
+  drawSeriesLine(ctx, regSeries, '#38bdf8', padLeft, padTop, plotWidth, plotHeight, maxY);
+
+  if (labels.length > 0) {
+    const stepX = labels.length > 1 ? plotWidth / (labels.length - 1) : 0;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+
+    labels.forEach((lbl, idx) => {
+      const x = labels.length > 1 ? padLeft + idx * stepX : padLeft + plotWidth / 2;
+      ctx.save();
+      ctx.translate(x, padTop + plotHeight + 8);
+      ctx.rotate(-Math.PI / 5);
+      ctx.fillStyle = '#64748b';
+      ctx.font = '9px sans-serif';
+      ctx.fillText(lbl, -8, 0);
+      ctx.restore();
+    });
+  }
+}
+=== FILE: ./src/utils/statsTracker.js ===
+// src/utils/statsTracker.js
+import { collection, doc, getDocs, setDoc, deleteDoc, increment, serverTimestamp } from "firebase/firestore";
+import { db } from "../firebase.js";
+
+const LOCAL_STATS_PREFIX = 'rkai_daily_stats_';
+const LOCAL_COUNTERS_PREFIX = 'rkai_counters_';
+
+// Накопленные в памяти дельты дневной статистики по ключу `${uid}_${dateKey}`
+const pendingDailyDeltas = new Map();
+// Кэш флага загрузки полной статистики из Firestore в рамках текущей сессии
+const loadedStatsUids = new Set();
+
+export function getScopeKey(user) {
+  return user && user.uid ? `user_${user.uid}` : 'guest';
+}
+
+function getLocalCountersKey(user) {
+  return `${LOCAL_COUNTERS_PREFIX}${getScopeKey(user)}`;
+}
+
+function getLocalStatsKey(user) {
+  return `${LOCAL_STATS_PREFIX}${getScopeKey(user)}`;
 }
 
 /**
- * Все 7 уровней элементов интерфейса объединены в один максимальный уровень,
- * чтобы элементы отображались сразу независимо от числа выполненных заданий.
+ * Возвращает ключ даты в локальном часовом поясе: YYYY-MM-DD
  */
-export function getUnifiedElementLevel(cfg = gameConfig) {
-  const safeCfg = cfg || gameConfig;
-  return sanitizePositiveInt(
-    safeCfg.maxElementLevel,
-    DEFAULT_GAME_CONFIG.maxElementLevel,
-    1
+export function getLocalDateKey(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Форматирует секунды в минуты или часы (без секунд)
+ */
+export function formatStatsDuration(totalSeconds) {
+  const secs = Math.max(0, Math.round(totalSeconds || 0));
+  if (secs === 0) return '0 мин';
+
+  const totalMinutes = Math.round(secs / 60);
+  if (totalMinutes < 1) return '< 1 мин';
+
+  if (totalMinutes < 60) {
+    return `${totalMinutes} мин`;
+  }
+
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return mins > 0 ? `${hours} ч ${mins} мин` : `${hours} ч`;
+}
+
+/**
+ * Загружает дневную статистику из localStorage для конкретного scope (user / guest)
+ */
+export function getLocalDailyStats(user = null) {
+  try {
+    const raw = localStorage.getItem(getLocalStatsKey(user));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    console.warn("Ошибка чтения локальной статистики:", e);
+    return {};
+  }
+}
+
+function saveLocalDailyStats(user, statsMap) {
+  try {
+    localStorage.setItem(getLocalStatsKey(user), JSON.stringify(statsMap));
+  } catch (e) {
+    console.warn("Ошибка сохранения локальной статистики:", e);
+  }
+}
+
+/**
+ * Единое хранилище счётчиков правильных и неправильных ответов (гость / пользователь)
+ */
+export function getLocalCounters(user) {
+  try {
+    const raw = localStorage.getItem(getLocalCountersKey(user));
+    if (!raw) return { correct: 0, incorrect: 0 };
+    const parsed = JSON.parse(raw);
+    return {
+      correct: Math.max(0, Number(parsed?.correct) || 0),
+      incorrect: Math.max(0, Number(parsed?.incorrect) || 0)
+    };
+  } catch (e) {
+    console.warn("Ошибка чтения счётчиков:", e);
+    return { correct: 0, incorrect: 0 };
+  }
+}
+
+export function saveLocalCounters(user, { correct = 0, incorrect = 0 }) {
+  try {
+    const normalized = {
+      correct: Math.max(0, Number(correct) || 0),
+      incorrect: Math.max(0, Number(incorrect) || 0)
+    };
+    localStorage.setItem(getLocalCountersKey(user), JSON.stringify(normalized));
+    return normalized;
+  } catch (e) {
+    console.warn("Ошибка сохранения счётчиков:", e);
+    return { correct: 0, incorrect: 0 };
+  }
+}
+
+function queueDailyCloudDelta(uid, dateKey, tasksDelta, secondsDelta) {
+  if (!uid) return;
+  const safeTasks = Math.max(0, Number(tasksDelta) || 0);
+  const safeSeconds = Math.max(0, Number(secondsDelta) || 0);
+  if (safeTasks <= 0 && safeSeconds <= 0) return;
+
+  const mapKey = `${uid}::${dateKey}`;
+  const existing = pendingDailyDeltas.get(mapKey) || { uid, dateKey, tasks: 0, seconds: 0 };
+  existing.tasks += safeTasks;
+  existing.seconds += safeSeconds;
+  pendingDailyDeltas.set(mapKey, existing);
+}
+
+/**
+ * Отправляет все накопленные в памяти дельты дневной статистики в Firestore одним пакетом.
+ */
+export async function flushPendingDailyStats(user) {
+  if (!user || !user.uid) return;
+
+  const entriesToFlush = [];
+  pendingDailyDeltas.forEach((item, mapKey) => {
+    if (item.uid === user.uid && (item.tasks > 0 || item.seconds > 0)) {
+      entriesToFlush.push({ mapKey, ...item });
+    }
+  });
+
+  if (entriesToFlush.length === 0) return;
+
+  for (const entry of entriesToFlush) {
+    pendingDailyDeltas.delete(entry.mapKey);
+    try {
+      const dayDocRef = doc(db, "users", user.uid, "dailyStats", entry.dateKey);
+      const payload = {
+        date: entry.dateKey,
+        updatedAt: serverTimestamp()
+      };
+      if (entry.tasks > 0) payload.tasks = increment(entry.tasks);
+      if (entry.seconds > 0) payload.seconds = increment(entry.seconds);
+
+      await setDoc(dayDocRef, payload, { merge: true });
+    } catch (err) {
+      queueDailyCloudDelta(user.uid, entry.dateKey, entry.tasks, entry.seconds);
+      console.warn("Не удалось синхронизировать дневную статистику с Firestore:", err.message);
+    }
+  }
+}
+
+/**
+ * Единая запись результата ответа:
+ * обновляет локальные счётчики и ставит дневную статистику в пакетную очередь синхронизации
+ */
+export async function recordAnswerAttempt({ user, isCorrect, countTowardCompletedTasks = true, flushNow = false }) {
+  const prev = getLocalCounters(user);
+  const nextCounters = isCorrect
+    ? { correct: prev.correct + 1, incorrect: prev.incorrect }
+    : { correct: prev.correct, incorrect: prev.incorrect + 1 };
+
+  saveLocalCounters(user, nextCounters);
+
+  if (isCorrect && countTowardCompletedTasks) {
+    await recordDailyProgress({ user, tasksDelta: 1, secondsDelta: 0, flushNow });
+  }
+
+  return nextCounters;
+}
+
+/**
+ * Записывает прогресс за текущий день локально сразу, а в Firestore — через очередь (или сразу при flushNow = true)
+ */
+export async function recordDailyProgress({ user, tasksDelta = 0, secondsDelta = 0, flushNow = false }) {
+  if (tasksDelta <= 0 && secondsDelta <= 0) return;
+
+  const dateKey = getLocalDateKey();
+  const localStats = getLocalDailyStats(user);
+  const currentDay = localStats[dateKey] || { tasks: 0, seconds: 0 };
+
+  localStats[dateKey] = {
+    tasks: (currentDay.tasks || 0) + Math.max(0, tasksDelta),
+    seconds: (currentDay.seconds || 0) + Math.max(0, secondsDelta)
+  };
+  saveLocalDailyStats(user, localStats);
+
+  if (!user) return;
+
+  queueDailyCloudDelta(user.uid, dateKey, tasksDelta, secondsDelta);
+
+  if (flushNow) {
+    await flushPendingDailyStats(user);
+  }
+}
+
+/**
+ * Загружает статистику пользователя из Firestore (1 раз за сессию) или из localStorage
+ */
+export async function loadFullUserStats(user, forceRefresh = false) {
+  if (!user) {
+    return { ...getLocalDailyStats(null) };
+  }
+
+  await flushPendingDailyStats(user);
+
+  if (!forceRefresh && loadedStatsUids.has(user.uid)) {
+    return { ...getLocalDailyStats(user) };
+  }
+
+  try {
+    const statsColRef = collection(db, "users", user.uid, "dailyStats");
+    const snapshot = await getDocs(statsColRef);
+
+    const cloudMap = {};
+    snapshot.forEach((docSnap) => {
+      const data = docSnap.data();
+      cloudMap[docSnap.id] = {
+        tasks: Math.max(0, Number(data.tasks) || 0),
+        seconds: Math.max(0, Number(data.seconds) || 0)
+      };
+    });
+
+    const localMap = getLocalDailyStats(user);
+    Object.entries(localMap).forEach(([dateKey, localVal]) => {
+      const cloudVal = cloudMap[dateKey] || { tasks: 0, seconds: 0 };
+      cloudMap[dateKey] = {
+        tasks: Math.max(cloudVal.tasks, Number(localVal?.tasks) || 0),
+        seconds: Math.max(cloudVal.seconds, Number(localVal?.seconds) || 0)
+      };
+    });
+
+    saveLocalDailyStats(user, cloudMap);
+    loadedStatsUids.add(user.uid);
+    return cloudMap;
+  } catch (err) {
+    console.warn("Ошибка загрузки статистики из Firestore, используются локальные данные:", err.message);
+    return { ...getLocalDailyStats(user) };
+  }
+}
+
+/**
+ * Полный сброс счётчиков и дневной статистики для указанного пользователя (например, из админки)
+ */
+export async function resetUserStatsAndCounters(uid) {
+  try {
+    localStorage.removeItem(`${LOCAL_COUNTERS_PREFIX}user_${uid}`);
+    localStorage.removeItem(`${LOCAL_STATS_PREFIX}user_${uid}`);
+    localStorage.removeItem('rkai_daily_stats');
+  } catch (e) {
+    console.warn("Ошибка очистки локальных данных при сбросе:", e);
+  }
+
+  if (!uid) return;
+
+  loadedStatsUids.delete(uid);
+  Array.from(pendingDailyDeltas.keys()).forEach((mapKey) => {
+    if (mapKey.startsWith(`${uid}::`)) {
+      pendingDailyDeltas.delete(mapKey);
+    }
+  });
+
+  try {
+    const statsColRef = collection(db, "users", uid, "dailyStats");
+    const snapshot = await getDocs(statsColRef);
+    const deletions = [];
+    snapshot.forEach((docSnap) => {
+      deletions.push(deleteDoc(docSnap.ref));
+    });
+    await Promise.all(deletions);
+  } catch (err) {
+    console.warn("Не удалось очистить dailyStats в Firestore:", err.message);
+  }
+}
+=== FILE: ./src/components/authModal.js ===
+// src/components/authModal.js
+import { escapeHtml, escapeAttr } from '../utils/security.js';
+import { readRememberedLogin } from '../auth/usernameAuth.js';
+
+const AUTH_MODAL_ID = 'rkai-auth-modal';
+const AUTH_STYLE_ID = 'rkai-auth-modal-styles';
+
+function ensureStyles() {
+  if (document.getElementById(AUTH_STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = AUTH_STYLE_ID;
+  style.textContent = `
+    #${AUTH_MODAL_ID} {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 2700;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(3px);
+      align-items: center;
+      justify-content: center;
+      padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+      box-sizing: border-box;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    #${AUTH_MODAL_ID}.open { display: flex; }
+    .am-card {
+      width: 100%;
+      max-width: 400px;
+      background: #ffffff;
+      color: #0f172a;
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 18px 40px rgba(15, 23, 42, 0.22);
+      box-sizing: border-box;
+      text-align: left;
+    }
+    .am-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .am-title { margin: 0; font-size: 19px; font-weight: 800; }
+    .am-close { border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 999px; width: 32px; height: 32px; cursor: pointer; font-weight: 700; }
+    .am-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #e2e8f0; padding: 4px; border-radius: 10px; margin-bottom: 14px; }
+    .am-tab { border: none; background: transparent; padding: 8px; border-radius: 8px; font-weight: 700; cursor: pointer; color: #475569; }
+    .am-tab.active { background: #0284c7; color: #fff; }
+    .am-field { margin-bottom: 12px; }
+    .am-label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; color: #334155; }
+    .am-input { width: 100%; padding: 11px 12px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 15px; box-sizing: border-box; }
+    .am-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #475569; margin-bottom: 14px; cursor: pointer; }
+    .am-error { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 10px; padding: 9px 12px; font-size: 13px; margin-bottom: 12px; display: none; }
+    .am-btn { width: 100%; padding: 12px; border-radius: 10px; font-size: 15px; font-weight: 700; cursor: pointer; border: none; }
+    .am-btn-primary { background: #0284c7; color: #fff; margin-bottom: 8px; }
+    .am-btn-google { background: #f8fafc; color: #0f172a; border: 1.5px solid #cbd5e1; }
+    .am-hint { font-size: 12px; color: #64748b; margin-top: 4px; }
+  `;
+  document.head.appendChild(style);
+}
+
+export function closeAuthModal() {
+  const modal = document.getElementById(AUTH_MODAL_ID);
+  if (modal) modal.classList.remove('open');
+}
+
+export function openAuthModal({
+  initialMode = 'login',
+  onSubmitCredentials,
+  onGoogleAuth
+} = {}) {
+  ensureStyles();
+  let modal = document.getElementById(AUTH_MODAL_ID);
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = AUTH_MODAL_ID;
+    document.body.appendChild(modal);
+  }
+
+  let mode = initialMode === 'register' ? 'register' : 'login';
+  const rememberedLogin = readRememberedLogin();
+
+  const render = () => {
+    modal.innerHTML = `
+      <div class="am-card" role="dialog" aria-modal="true">
+        <div class="am-top">
+          <h3 class="am-title">${mode === 'register' ? 'Регистрация' : 'Вход в аккаунт'}</h3>
+          <button type="button" class="am-close" id="am-close-btn" aria-label="Закрыть">✕</button>
+        </div>
+
+        <div class="am-tabs">
+          <button type="button" class="am-tab ${mode === 'login' ? 'active' : ''}" data-mode="login">Вход</button>
+          <button type="button" class="am-tab ${mode === 'register' ? 'active' : ''}" data-mode="register">Регистрация</button>
+        </div>
+
+        <div class="am-error" id="am-error-box"></div>
+
+        <form id="am-form">
+          <div class="am-field">
+            <label class="am-label" for="am-login">Логин</label>
+            <input class="am-input" id="am-login" type="text" autocomplete="username" value="${escapeAttr(rememberedLogin)}" placeholder="например, rusti_2026" required />
+            <div class="am-hint">3–24 символа: латиница, цифры, точка, _ или -</div>
+          </div>
+
+          <div class="am-field">
+            <label class="am-label" for="am-password">Пароль</label>
+            <input class="am-input" id="am-password" type="password" autocomplete="${mode === 'register' ? 'new-password' : 'current-password'}" placeholder="Минимум 6 символов" required />
+          </div>
+
+          <label class="am-check">
+            <input type="checkbox" id="am-remember" checked />
+            <span>Запомнить логин на этом устройстве</span>
+          </label>
+
+          <button type="submit" class="am-btn am-btn-primary" id="am-submit-btn">
+            ${mode === 'register' ? 'Создать аккаунт' : 'Войти'}
+          </button>
+        </form>
+
+        <button type="button" class="am-btn am-btn-google" id="am-google-btn">
+          Продолжить через Google
+        </button>
+      </div>
+    `;
+
+    modal.classList.add('open');
+
+    modal.querySelector('#am-close-btn').onclick = closeAuthModal;
+    modal.querySelectorAll('.am-tab').forEach((tab) => {
+      tab.onclick = () => {
+        mode = tab.getAttribute('data-mode');
+        render();
+      };
+    });
+
+    const errorBox = modal.querySelector('#am-error-box');
+    const showError = (msg) => {
+      errorBox.textContent = String(msg || 'Ошибка авторизации');
+      errorBox.style.display = 'block';
+    };
+
+    modal.querySelector('#am-form').onsubmit = async (e) => {
+      e.preventDefault();
+      errorBox.style.display = 'none';
+      const submitBtn = modal.querySelector('#am-submit-btn');
+      const loginVal = modal.querySelector('#am-login').value;
+      const passwordVal = modal.querySelector('#am-password').value;
+      const rememberLogin = modal.querySelector('#am-remember').checked;
+
+      submitBtn.disabled = true;
+      try {
+        if (typeof onSubmitCredentials === 'function') {
+          await onSubmitCredentials({
+            mode,
+            login: loginVal,
+            password: passwordVal,
+            rememberLogin
+          });
+        }
+        closeAuthModal();
+      } catch (err) {
+        showError(escapeHtml(err?.message || 'Ошибка авторизации'));
+      } finally {
+        submitBtn.disabled = false;
+      }
+    };
+
+    modal.querySelector('#am-google-btn').onclick = async () => {
+      errorBox.style.display = 'none';
+      const googleBtn = modal.querySelector('#am-google-btn');
+      googleBtn.disabled = true;
+      try {
+        if (typeof onGoogleAuth === 'function') {
+          await onGoogleAuth();
+        }
+        closeAuthModal();
+      } catch (err) {
+        showError(escapeHtml(err?.message || 'Ошибка входа через Google'));
+      } finally {
+        googleBtn.disabled = false;
+      }
+    };
+  };
+
+  render();
+}
+=== FILE: ./src/auth/usernameAuth.js ===
+// src/auth/usernameAuth.js
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  updateProfile,
+  setPersistence,
+  browserLocalPersistence
+} from 'firebase/auth';
+import {
+  doc,
+  runTransaction,
+  serverTimestamp
+} from 'firebase/firestore';
+import { auth, db } from '../firebase.js';
+
+const REMEMBERED_LOGIN_KEY = 'rkai_remembered_login';
+const LOGIN_EMAIL_DOMAIN = 'login.eng80.local';
+
+export function normalizeLogin(rawLogin) {
+  return String(rawLogin || '').trim().toLowerCase();
+}
+
+export function validateCredentials(rawLogin, password) {
+  const login = normalizeLogin(rawLogin);
+  const pwd = String(password || '');
+
+  // Разрешаем латиницу, цифры, точку, дефис и подчёркивание (3..24 символа)
+  if (!/^[a-z0-9._-]{3,24}$/.test(login)) {
+    return {
+      ok: false,
+      error: 'Логин: 3–24 символа (латиница, цифры, точка, _ или -).'
+    };
+  }
+
+  if (pwd.length < 6) {
+    return {
+      ok: false,
+      error: 'Пароль должен быть не короче 6 символов.'
+    };
+  }
+
+  return { ok: true, login, password: pwd };
+}
+
+export function loginToInternalEmail(login) {
+  return `${normalizeLogin(login)}@${LOGIN_EMAIL_DOMAIN}`;
+}
+
+export function readRememberedLogin() {
+  try {
+    return localStorage.getItem(REMEMBERED_LOGIN_KEY) || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+export function saveRememberedLogin(login) {
+  try {
+    const normalized = normalizeLogin(login);
+    if (normalized) {
+      localStorage.setItem(REMEMBERED_LOGIN_KEY, normalized);
+    } else {
+      localStorage.removeItem(REMEMBERED_LOGIN_KEY);
+    }
+  } catch (_) {}
+}
+
+export async function ensureLocalAuthPersistence() {
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+  } catch (_) {}
+}
+
+function extractAuthErrorCode(error) {
+  if (error?.code) {
+    return String(error.code).toLowerCase();
+  }
+  const msg = String(error?.message || '');
+  const match = msg.match(/\((auth\/[a-z0-9-]+)\)/i);
+  return match ? match[1].toLowerCase() : '';
+}
+
+export function mapAuthErrorMessage(error) {
+  const rawMessage = String(error?.message || '');
+  const code = extractAuthErrorCode(error);
+
+  if (code === 'auth/username-taken' || code === 'auth/email-already-in-use') {
+    return 'Этот логин уже занят. Выберите другой.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'Слишком простой пароль. Используйте минимум 6 символов.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'Некорректный формат логина.';
+  }
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/user-not-found' ||
+    code === 'auth/wrong-password'
+  ) {
+    return 'Неверный логин или пароль.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'Вход по логину и паролю отключён в настройках Firebase.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Слишком много попыток. Подождите немного и попробуйте снова.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Нет сети. Проверьте подключение к интернету.';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Браузер заблокировал окно входа через Google.';
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Вход через Google был отменён.';
+  }
+  if (code === 'permission-denied' || rawMessage.toLowerCase().includes('missing or insufficient permissions')) {
+    return 'Недостаточно прав доступа в базе данных. Проверьте правила Firestore.';
+  }
+
+  // Если пришло готовое русское сообщение из валидации или обёртки
+  if (/[а-яё]/i.test(rawMessage) && !rawMessage.includes('Firebase:')) {
+    return rawMessage;
+  }
+
+  return 'Ошибка авторизации. Попробуйте ещё раз.';
+}
+
+/**
+ * Регистрация по логину и паролю с атомарной проверкой уникальности в Firestore
+ * через коллекцию резервирования `usernames/{loginLower}`.
+ */
+export async function registerWithLoginPassword({ login, password, rememberLogin = true }) {
+  const check = validateCredentials(login, password);
+  if (!check.ok) {
+    throw new Error(check.error);
+  }
+
+  await ensureLocalAuthPersistence();
+
+  const usernameRef = doc(db, 'usernames', check.login);
+
+  let reservedUid = null;
+  const credential = await createUserWithEmailAndPassword(
+    auth,
+    loginToInternalEmail(check.login),
+    check.password
+  );
+
+  const user = credential.user;
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(usernameRef);
+      if (snap.exists()) {
+        const err = new Error('Username already taken');
+        err.code = 'auth/username-taken';
+        throw err;
+      }
+
+      reservedUid = user.uid;
+      tx.set(usernameRef, {
+        uid: user.uid,
+        login: check.login,
+        createdAt: serverTimestamp()
+      });
+
+      const userRef = doc(db, 'users', user.uid);
+      tx.set(
+        userRef,
+        {
+          uid: user.uid,
+          authProvider: 'password_login',
+          login: check.login,
+          displayName: check.login,
+          email: user.email || loginToInternalEmail(check.login),
+          updatedAt: serverTimestamp()
+        },
+        { merge: true }
+      );
+    });
+
+    await updateProfile(user, { displayName: check.login });
+    if (rememberLogin) {
+      saveRememberedLogin(check.login);
+    } else {
+      saveRememberedLogin('');
+    }
+    return user;
+  } catch (err) {
+    if (reservedUid === user.uid) {
+      try {
+        await user.delete();
+      } catch (_) {}
+    }
+    throw err;
+  }
+}
+
+export async function loginWithLoginPassword({ login, password, rememberLogin = true }) {
+  const check = validateCredentials(login, password);
+  if (!check.ok) {
+    throw new Error(check.error);
+  }
+
+  await ensureLocalAuthPersistence();
+
+  const credential = await signInWithEmailAndPassword(
+    auth,
+    loginToInternalEmail(check.login),
+    check.password
+  );
+
+  if (rememberLogin) {
+    saveRememberedLogin(check.login);
+  } else {
+    saveRememberedLogin('');
+  }
+
+  return credential.user;
+}
+=== FILE: ./src/utils/authPrompt.js ===
+// src/utils/authPrompt.js
+import { escapeHtml } from './security.js';
+
+const AUTH_PROMPT_DISMISSED_KEY = 'rkai_auth_prompt_dismissed';
+const AUTH_PROMPT_MODAL_ID = 'rkai-auth-prompt-modal';
+const AUTH_PROMPT_STYLE_ID = 'rkai-auth-prompt-styles';
+const DEFAULT_TRIGGER_ANSWER_COUNT = 3;
+
+let sessionPromptShown = false;
+let activePromptOnClose = null;
+
+function isPromptPermanentlyDismissed() {
+  try {
+    return localStorage.getItem(AUTH_PROMPT_DISMISSED_KEY) === 'true';
+  } catch (_) {
+    return false;
+  }
+}
+
+function setPromptPermanentlyDismissed(dismissed) {
+  try {
+    if (dismissed) {
+      localStorage.setItem(AUTH_PROMPT_DISMISSED_KEY, 'true');
+    } else {
+      localStorage.removeItem(AUTH_PROMPT_DISMISSED_KEY);
+    }
+  } catch (_) {}
+}
+
+export function resetAuthPromptSessionState() {
+  sessionPromptShown = false;
+}
+
+export function shouldTriggerAuthPrompt({
+  user,
+  isTestMode = false,
+  answeredCount = 0,
+  triggerCount = DEFAULT_TRIGGER_ANSWER_COUNT
+} = {}) {
+  if (user) return false;
+  if (isTestMode) return false;
+  if (sessionPromptShown) return false;
+  if (isPromptPermanentlyDismissed()) return false;
+
+  const safeAnswered = Math.max(0, Number(answeredCount) || 0);
+  const safeThreshold = Math.max(1, Number(triggerCount) || DEFAULT_TRIGGER_ANSWER_COUNT);
+  return safeAnswered >= safeThreshold;
+}
+
+function ensureAuthPromptStyles() {
+  if (document.getElementById(AUTH_PROMPT_STYLE_ID)) return;
+
+  const style = document.createElement('style');
+  style.id = AUTH_PROMPT_STYLE_ID;
+  style.textContent = `
+    #${AUTH_PROMPT_MODAL_ID} {
+      display: none;
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      min-height: 100dvh;
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(3px);
+      -webkit-backdrop-filter: blur(3px);
+      z-index: 2600;
+      padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+      box-sizing: border-box;
+      align-items: center;
+      justify-content: center;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    #${AUTH_PROMPT_MODAL_ID}.open { display: flex; }
+    .ap-card { width: 100%; max-width: 420px; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 16px; padding: 20px; box-sizing: border-box; box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16); text-align: left; }
+    .ap-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+    .ap-title { margin: 0; font-size: 19px; font-weight: 800; line-height: 1.3; color: #0f172a; }
+    .ap-close-btn { width: 32px; height: 32px; border-radius: 999px; border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a; font-size: 15px; font-weight: 700; cursor: pointer; flex-shrink: 0; }
+    .ap-desc { margin: 0 0 14px 0; font-size: 14px; line-height: 1.5; color: #475569; }
+    .ap-stats-pill { display: inline-flex; align-items: center; gap: 6px; background: #f0f9ff; border: 1px solid #bae6fd; color: #0369a1; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; margin-bottom: 14px; }
+    .ap-remember-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #475569; margin-bottom: 16px; cursor: pointer; }
+    .ap-actions { display: flex; flex-direction: column; gap: 8px; }
+    .ap-primary-btn { width: 100%; padding: 12px 14px; border-radius: 10px; border: none; background: #0284c7; color: #ffffff; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .ap-secondary-btn { width: 100%; padding: 10px 14px; border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a; font-size: 14px; font-weight: 600; cursor: pointer; }
+  `;
+  document.head.appendChild(style);
+}
+
+function getOrCreateModalElement() {
+  ensureAuthPromptStyles();
+  let el = document.getElementById(AUTH_PROMPT_MODAL_ID);
+  if (!el) {
+    el = document.createElement('div');
+    el.id = AUTH_PROMPT_MODAL_ID;
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-labelledby', 'ap-modal-title');
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
+export function closeAuthPromptModal() {
+  const modal = document.getElementById(AUTH_PROMPT_MODAL_ID);
+  if (!modal) return;
+  const checkbox = modal.querySelector('#ap-dont-show-again');
+  if (checkbox && checkbox.checked) {
+    setPromptPermanentlyDismissed(true);
+  }
+  modal.classList.remove('open');
+  const cb = activePromptOnClose;
+  activePromptOnClose = null;
+  if (typeof cb === 'function') cb();
+}
+
+export function openAuthPromptModal({
+  hasRegisteredBefore = false,
+  correctCount = 0,
+  answeredCount = 0,
+  onConfirmAuth,
+  onClose
+} = {}) {
+  sessionPromptShown = true;
+  activePromptOnClose = typeof onClose === 'function' ? onClose : null;
+
+  const modal = getOrCreateModalElement();
+  const actionTitle = hasRegisteredBefore
+    ? 'Войдите, чтобы сохранить прогресс'
+    : 'Сохраните свои результаты';
+  const primaryButtonText = hasRegisteredBefore
+    ? 'Войти (логин или Google)'
+    : 'Зарегистрироваться (логин или Google)';
+
+  const safeCorrect = Math.max(0, Number(correctCount) || 0);
+  const safeAnswered = Math.max(0, Number(answeredCount) || 0);
+
+  modal.innerHTML = `
+    <div class="ap-card">
+      <div class="ap-header">
+        <h3 id="ap-modal-title" class="ap-title">${escapeHtml(actionTitle)}</h3>
+        <button type="button" id="ap-close-btn" class="ap-close-btn" aria-label="Закрыть">✕</button>
+      </div>
+      <div class="ap-stats-pill">
+        <span>Отвечено вопросов: ${escapeHtml(safeAnswered)}</span>
+        <span>·</span>
+        <span>Верных: ${escapeHtml(safeCorrect)}</span>
+      </div>
+      <p class="ap-desc">
+        Вы уже начали тренировку в гостевом режиме. Создайте аккаунт по логину и паролю или подключите Google, чтобы сохранить прогресс и статистику.
+      </p>
+      <label class="ap-remember-row">
+        <input type="checkbox" id="ap-dont-show-again" />
+        <span>Больше не показывать это предложение</span>
+      </label>
+      <div class="ap-actions">
+        <button type="button" id="ap-confirm-btn" class="ap-primary-btn">${escapeHtml(primaryButtonText)}</button>
+        <button type="button" id="ap-continue-guest-btn" class="ap-secondary-btn">Продолжить без входа</button>
+      </div>
+    </div>
+  `;
+
+  modal.classList.add('open');
+  modal.querySelector('#ap-close-btn').onclick = () => closeAuthPromptModal();
+  modal.querySelector('#ap-continue-guest-btn').onclick = () => closeAuthPromptModal();
+  modal.querySelector('#ap-confirm-btn').onclick = async () => {
+    const checkbox = modal.querySelector('#ap-dont-show-again');
+    if (checkbox && checkbox.checked) setPromptPermanentlyDismissed(true);
+    modal.classList.remove('open');
+    activePromptOnClose = null;
+    if (typeof onConfirmAuth === 'function') await onConfirmAuth();
+  };
+}
+=== FILE: ./src/components/onboarding.js ===
+// src/components/onboarding.js
+import { openSimpleHint } from './simpleHint.js';
+import { shareProjectContent, buildProjectShareText, SHARE_APP_URL } from '../utils/share.js';
+import {
+  registerOverlayOpen,
+  closeOverlayByUi,
+  isOverlayOpen
+} from '../utils/overlayStack.js';
+
+const HIDE_INTRO_STORAGE_KEY = 'rkai_hide_intro';
+const INTRO_OVERLAY_KEY = 'intro-presentation';
+
+let activeIntroOnClose = null;
+
+export const projectPresentationHtml = `
+  <div style="font-size: 19px; color: #1e293b; display: flex; flex-direction: column; gap: 18px; line-height: 1.65;">
+    <p style="margin: 0;">Сейчас существует множество отличных приложений для изучения английского языка.</p>
+
+    <p style="margin: 0;">Но знаете ли вы, какой у них процент отсева? <b style="color: #0f172a;">Более 95% пользователей</b> бросают занятия в первые один-два месяца.</p>
+
+    <p style="margin: 0;">На это есть серьёзная причина. Именно она не позволяет вам заговорить по-английски, даже если вы учите язык уже не первый год.</p>
+
+    <div style="background: #ffffff; border-left: 4px solid #0284c7; padding: 14px 16px; border-radius: 0 10px 10px 0; border-top: 1px solid #cbd5e1; border-right: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1;">
+      <p style="margin: 0; font-size: 20px; color: #0f172a;"><b>Не стоит начинать обучение, пока вы не разберётесь в этой причине.</b></p>
+    </div>
+
+    <p style="margin: 0;">А причина в следующем.<br>В русском языке слова связываются между собой с помощью окончаний.<br>В английском эту роль берёт на себя глагол — практически вся грамматика строится вокруг его различных форм.</p>
+
+    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #0f172a; font-size: 21px; line-height: 1.35; margin: 0 0 12px 0;">Давайте посчитаем, сколько форм глагола нужно освоить, чтобы знать английский:</h3>
+      <p style="margin: 0 0 10px 0;">В английском языке существует 4 группы времён: <b style="color: #0f172a;">Simple, Continuous, Perfect, Perfect Continuous</b>.</p>
+      <ul style="margin: 0 0 12px 0; padding-left: 24px; display: flex; flex-direction: column; gap: 8px;">
+        <li>В каждой группе — 9 форм (настоящее, прошедшее и будущее время в утверждении, отрицании и вопросе).</li>
+        <li>Для каждой из этих ячеек используется 7 основных местоимений.</li>
+      </ul>
+      <p style="margin: 0 0 10px 0;">Получается <b style="color: #0f172a;">4 × 9 × 7 = 252 варианта</b>.<br>И это только активный залог. Если добавить пассивный залог, количество вариантов удваивается — до <b style="color: #0f172a;">504 форм</b>, которые приходится заучивать ученику, плюс хотя бы 1 000 базовых слов.</p>
+      <p style="margin: 0; color: #475569;">Неудивительно, что при таком объёме материала почти все учащиеся быстро бросают занятия.</p>
+    </div>
+
+    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #0f172a; font-size: 21px; line-height: 1.35; margin: 0 0 12px 0;">Мы же пойдём другим путём:</h3>
+      <p style="margin: 0 0 10px 0;">Применим <b style="color: #0284c7;">принцип Парето (80/20)</b>:</p>
+      <ul style="margin: 0 0 12px 0; padding-left: 24px; display: flex; flex-direction: column; gap: 10px;">
+        <li>Полностью отбрасываем пассивный залог, так как в живой речи на него приходится не более 10%. Остаётся <b style="color: #0f172a;">252 варианта</b>.</li>
+        <li>Берём только базовую группу времён — <b style="color: #0f172a;">Simple</b> (на неё приходится до 80% повседневной речи), а остальные 3 группы времён временно убираем. Остаётся <b style="color: #0f172a;">63 варианта</b>.</li>
+        <li>В группе Simple все местоимения делятся всего на 2 группы (вместо 7). Считаем: <code style="font-size: 17px; padding: 3px 8px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">63 ÷ 7 × 2 = <b>18 вариантов</b></code>.</li>
+      </ul>
+      <p style="margin: 0 0 10px 0; font-size: 20px; color: #0f172a;"><b>В итоге вместо 504 сложных форм остаётся всего 18, которые покрывают 80% разговорного языка.</b></p>
+      <p style="margin: 0; color: #475569;">Звучит невероятно, но мы действительно упрощаем старт обучения в 28 раз.</p>
+    </div>
+
+    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #0f172a; font-size: 21px; line-height: 1.35; margin: 0 0 12px 0;">Почему не нужно учить 1 000 слов на старте</h3>
+      <p style="margin: 0 0 10px 0;">При этом нам не нужно на старте учить 1 000 слов.</p>
+      <p style="margin: 0 0 10px 0;">Чтобы довести до автоматизма базу (Simple), достаточно 7 обычных местоимений и одного глагола — например, <code style="font-size: 17px; padding: 2px 7px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">work</code> («работать»). Сначала доводим до автоматизма базу, а потом уже можно спокойно добавлять новые слова. Это логично и, главное, интересно.</p>
+      <p style="margin: 0;">Когда вы сразу начинаете заучивать большое количество слов, вы пытаетесь решить задачу в обратном порядке. Выученные слова быстро забываются, если не применять их на практике, а применять их сложно, пока построение простых предложений не доведено до максимального автоматизма.</p>
+    </div>
+
+    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #0f172a; font-size: 21px; line-height: 1.35; margin: 0 0 12px 0;">Главный секрет успеха</h3>
+      <p style="margin: 0 0 10px 0;">Но эти 18 конструкций нужно не просто выучить, а довести их использование до полного автоматизма. Именно этого мы и добиваемся на наших тренажёрах.</p>
+      <p style="margin: 0 0 10px 0;">Английскому языку нужно не столько обучать, сколько тренировать его. Обычная зубрёжка правил бесполезна: вы не сможете свободно говорить, пока не доведёте грамматику до автоматизма — как в родном языке. И помочь в этом могут только регулярные тренировки.</p>
+      <p style="margin: 0;">Как только мы отработаем базу до автоматизма, мы добавим ещё пару правил и охватим до 95–96% языка.</p>
+    </div>
+
+    <div style="background: #f0f9ff; border: 2px solid #0284c7; padding: 18px; border-radius: 14px; text-align: center; margin-top: 4px;">
+      <p style="font-weight: bold; font-size: 20px; line-height: 1.45; color: #0369a1; margin: 0;">Добро пожаловать в Pareto English — эффективный тренажёр английского языка. Обучение полностью бесплатное.</p>
+    </div>
+  </div>
+`;
+
+export const helpGuideHtml = `
+  <div style="font-size: 18px; color: #1e293b; display: flex; flex-direction: column; gap: 16px; line-height: 1.6;">
+    <button id="open-simple-scheme-btn" style="width: 100%; padding: 14px 18px; background: #0284c7; color: #ffffff; border: none; border-radius: 12px; font-size: 17px; font-weight: 700; cursor: pointer;">
+      Открыть схему форм Simple
+    </button>
+
+    <div style="background: #ffffff; padding: 16px 18px; border-radius: 14px; border: 1px solid #cbd5e1;">
+      <h3 style="color: #0f172a; font-size: 20px; margin: 0 0 10px 0;">Как устроен тренажёр</h3>
+      <p style="margin: 0 0 10px 0;">Задания идут циклами: <b style="color: #0f172a;">7 переводов с русского на английский</b> (набор на встроенной клавиатуре) и <b style="color: #0f172a;">3 с английского на русский</b> (выбор варианта).</p>
+      <p style="margin: 0;">Клавиша <code style="font-size: 16px; padding: 2px 7px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">⇧</code> ставит заглавную букву (по умолчанию активна в начале строки), <code style="font-size: 16px; padding: 2px 7px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">⌫</code> удаляет символ (при удержании — непрерывно), <code style="font-size: 16px; padding: 2px 7px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">✓</code> проверяет ответ.</p>
+    </div>
+
+    <div style="background: #ffffff; padding: 16px 18px; border-radius: 14px; border: 1px solid #cbd5e1;">
+      <h3 style="color: #0f172a; font-size: 20px; margin: 0 0 10px 0;">Уровни, фильтры и тест</h3>
+      <p style="margin: 0 0 10px 0;">По мере прогресса открываются отрицания и вопросы, а также появляются кнопки фильтров категорий — можно тренировать нужный тип отдельно.</p>
+      <p style="margin: 0;">Когда откроется кнопка перехода на следующий уровень, нажмите её для запуска теста на время. Для перехода нужно набрать не менее 90% правильных ответов.</p>
+    </div>
+
+    <div style="background: #ffffff; padding: 16px 18px; border-radius: 14px; border: 1px solid #cbd5e1;">
+      <h3 style="color: #0f172a; font-size: 20px; margin: 0 0 10px 0;">Сохранение прогресса и PWA</h3>
+      <p style="margin: 0 0 10px 0;">Войдите через Google, чтобы сохранять прогресс и статистику в облаке. Без входа тренировка работает в гостевом режиме.</p>
+      <p style="margin: 0;">Сайт можно установить на экран смартфона как приложение через кнопку установки или меню браузера.</p>
+    </div>
+
+    <button id="reopen-intro-btn" style="width: 100%; padding: 14px 18px; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 12px; font-size: 17px; font-weight: 700; cursor: pointer;">
+      Показать презентацию «О проекте "Pareto English"»
+    </button>
+  </div>
+`;
+
+export function bindHelpGuideActions(onRequestCloseParentModal) {
+  const schemeBtn = document.getElementById('open-simple-scheme-btn');
+  if (schemeBtn) {
+    schemeBtn.onclick = () => {
+      if (typeof onRequestCloseParentModal === 'function') {
+        onRequestCloseParentModal();
+      }
+      openSimpleHint(1);
+    };
+  }
+}
+
+export function isIntroHidden() {
+  try {
+    return localStorage.getItem(HIDE_INTRO_STORAGE_KEY) === 'true';
+  } catch (_) {
+    return false;
+  }
+}
+
+export function setIntroHidden(hidden) {
+  try {
+    localStorage.setItem(HIDE_INTRO_STORAGE_KEY, hidden ? 'true' : 'false');
+  } catch (_) {}
+}
+
+function hideIntroModalDom() {
+  const introModal = document.getElementById('intro-presentation-modal');
+  const checkbox = document.getElementById('dont-show-intro-checkbox');
+  if (checkbox) {
+    setIntroHidden(checkbox.checked);
+  }
+  if (introModal) {
+    introModal.style.display = 'none';
+  }
+  const onCloseCallback = activeIntroOnClose;
+  activeIntroOnClose = null;
+  if (typeof onCloseCallback === 'function') {
+    onCloseCallback();
+  }
+}
+
+export function closeProjectPresentation() {
+  closeOverlayByUi(INTRO_OVERLAY_KEY, hideIntroModalDom);
+}
+
+export function showProjectPresentation({ onClose } = {}) {
+  let introModal = document.getElementById('intro-presentation-modal');
+  const wasAlreadyOpen =
+    Boolean(introModal && introModal.style.display === 'flex') ||
+    isOverlayOpen(INTRO_OVERLAY_KEY);
+
+  if (!introModal) {
+    introModal = document.createElement('div');
+    introModal.id = 'intro-presentation-modal';
+    introModal.style.cssText = [
+      'display: none;',
+      'position: fixed;',
+      'inset: 0;',
+      'width: 100%;',
+      'height: 100dvh;',
+      'background: #f8fafc;',
+      'color: #0f172a;',
+      'box-sizing: border-box;',
+      'z-index: 2500;',
+      'flex-direction: column;',
+      'font-family: system-ui, -apple-system, sans-serif;'
+    ].join(' ');
+
+    introModal.innerHTML = `
+      <div style="max-width: 680px; width: 100%; height: 100%; margin: 0 auto; display: flex; flex-direction: column; padding: max(18px, env(safe-area-inset-top)) 20px max(18px, env(safe-area-inset-bottom)); box-sizing: border-box;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #cbd5e1; flex-shrink: 0;">
+          <h2 id="intro-modal-title" style="margin: 0; font-size: 22px; font-weight: 700; color: #0f172a; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">О проекте "Pareto English"</h2>
+          <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+            <button id="intro-share-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 16px; color: inherit; padding: 4px 6px; line-height: 1;">📤</button>
+            <button id="intro-close-top-btn" style="padding: 9px 15px; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer;">✕</button>
+          </div>
+        </div>
+
+        <div id="intro-modal-body" style="flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 18px 2px; text-align: left;">
+          ${projectPresentationHtml}
+        </div>
+
+        <div style="flex-shrink: 0; padding-top: 12px; border-top: 1px solid #cbd5e1; display: flex; flex-direction: column; gap: 10px; background: #f8fafc;">
+          <label style="display: flex; align-items: center; gap: 10px; font-size: 17px; color: #1e293b; cursor: pointer; user-select: none;">
+            <input type="checkbox" id="dont-show-intro-checkbox" style="width: 20px; height: 20px; accent-color: #0284c7; cursor: pointer;" />
+            <span>Не показывать при следующем входе</span>
+          </label>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(introModal);
+  }
+
+  activeIntroOnClose = typeof onClose === 'function' ? onClose : null;
+
+  const checkbox = document.getElementById('dont-show-intro-checkbox');
+  if (checkbox) {
+    checkbox.checked = isIntroHidden();
+    checkbox.onchange = () => {
+      setIntroHidden(checkbox.checked);
+    };
+  }
+
+  const closeIntroByButton = () => {
+    closeOverlayByUi(INTRO_OVERLAY_KEY, hideIntroModalDom);
+  };
+
+  const closeTopBtn = document.getElementById('intro-close-top-btn');
+  const shareBtn = document.getElementById('intro-share-btn');
+
+  if (closeTopBtn) closeTopBtn.onclick = closeIntroByButton;
+  if (shareBtn) {
+    shareBtn.onclick = () => {
+      shareProjectContent({
+        title: "Pareto English — Тренажёр английского языка",
+        text: buildProjectShareText(),
+        url: SHARE_APP_URL
+      });
+    };
+  }
+
+  introModal.style.display = 'flex';
+  const bodyEl = document.getElementById('intro-modal-body');
+  if (bodyEl) bodyEl.scrollTop = 0;
+
+  if (!wasAlreadyOpen) {
+    registerOverlayOpen(INTRO_OVERLAY_KEY, hideIntroModalDom);
+  }
+}
+=== FILE: ./src/utils/externalAnalytics.js ===
+// src/utils/externalAnalytics.js
+import { isProductionHost } from '../firebase.js';
+
+export const GA4_MEASUREMENT_ID = 'G-9TRG4D0LNR';
+export const YANDEX_METRIKA_COUNTER_ID = '114915778'; // Замените на реальный ID счётчика Яндекс Метрики
+
+let isAnalyticsInitialized = false;
+
+function hasValidMetrikaId(counterId) {
+  const clean = String(counterId || '').trim();
+  return /^\d{5,}$/.test(clean) && clean !== '00000000';
+}
+
+function injectExternalScript(src, { async = true, defer = false, id = '' } = {}) {
+  if (typeof document === 'undefined') return;
+  if (id && document.getElementById(id)) return;
+
+  const existingBySrc = Array.from(document.scripts || []).find((s) => s.src === src);
+  if (existingBySrc) return;
+
+  const script = document.createElement('script');
+  if (id) script.id = id;
+  script.src = src;
+  script.async = async;
+  script.defer = defer;
+  document.head.appendChild(script);
+}
+
+function initGoogleAnalytics(measurementId) {
+  const cleanId = String(measurementId || '').trim();
+  if (!cleanId || typeof window === 'undefined') return;
+
+  window.dataLayer = window.dataLayer || [];
+  if (typeof window.gtag !== 'function') {
+    window.gtag = function gtag() {
+      window.dataLayer.push(arguments);
+    };
+  }
+
+  window.gtag('js', new Date());
+  window.gtag('config', cleanId, {
+    send_page_view: true,
+    anonymize_ip: true
+  });
+
+  injectExternalScript(
+    `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(cleanId)}`,
+    { async: true, id: 'ga4-gtag-script' }
   );
 }
 
-export function calculateElementLevel(_totalCorrect) {
-  return getUnifiedElementLevel(gameConfig);
-}
-=== FILE: ./src/components/wordBuilder.css ===
-/* src/components/wordBuilder.css */
-.mode-switch-bar {
-  display: inline-flex;
-  gap: 6px;
-  padding: 3px;
-  margin-bottom: clamp(6px, 1dvh, 10px);
-  border-radius: 10px;
-  background: var(--surface-60-elevated, rgba(148, 163, 184, 0.14));
-  border: 1px solid var(--border-30, var(--border));
+function initYandexMetrika(counterId) {
+  if (!hasValidMetrikaId(counterId) || typeof window === 'undefined') return;
+
+  const numericId = Number(counterId);
+
+  window.ym = window.ym || function ym() {
+    (window.ym.a = window.ym.a || []).push(arguments);
+  };
+  window.ym.l = 1 * new Date();
+
+  window.ym(numericId, 'init', {
+    clickmap: true,
+    trackLinks: true,
+    accurateTrackBounce: true,
+    webvisor: false
+  });
+
+  injectExternalScript('https://mc.yandex.ru/metrika/tag.js', {
+    async: true,
+    id: 'yandex-metrika-script'
+  });
 }
 
-.mode-switch-btn {
-  padding: 6px 14px;
-  border-radius: 7px;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font-size: clamp(14px, 2.2dvh, 16px);
-  font-weight: 600;
-  cursor: pointer;
-  touch-action: manipulation;
-  white-space: nowrap;
+/**
+ * Инициализирует GA4 и Яндекс Метрику на продакшен-хосте.
+ * Безопасно вызывается повторно (идемпотентно).
+ */
+export function initExternalAnalytics({
+  gaMeasurementId = GA4_MEASUREMENT_ID,
+  ymCounterId = YANDEX_METRIKA_COUNTER_ID
+} = {}) {
+  if (isAnalyticsInitialized) return;
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (!isProductionHost()) return;
+
+  isAnalyticsInitialized = true;
+
+  const start = () => {
+    try {
+      initGoogleAnalytics(gaMeasurementId);
+      initYandexMetrika(ymCounterId);
+    } catch (err) {
+      console.warn('Ошибка инициализации внешней аналитики:', err);
+    }
+  };
+
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(start, { timeout: 2500 });
+  } else {
+    setTimeout(start, 0);
+  }
 }
 
-.mode-switch-btn.is-active {
-  background: var(--accent, #0284c7);
-  color: #fff;
+/**
+ * Отправляет пользовательское событие в GA4 и при необходимости в Яндекс Метрику.
+ */
+export function trackAnalyticsEvent(eventName, params = {}) {
+  if (!eventName || typeof window === 'undefined' || !isProductionHost()) return;
+
+  const safeParams = params && typeof params === 'object' ? params : {};
+
+  try {
+    if (typeof window.gtag === 'function') {
+      window.gtag('event', eventName, safeParams);
+    }
+  } catch (_) {}
+
+  try {
+    if (hasValidMetrikaId(YANDEX_METRIKA_COUNTER_ID) && typeof window.ym === 'function') {
+      window.ym(Number(YANDEX_METRIKA_COUNTER_ID), 'reachGoal', eventName, safeParams);
+    }
+  } catch (_) {}
+}
+=== FILE: ./src/components/wordBuilder.js ===
+// src/components/wordBuilder.js
+
+const DEFAULT_WORD_BANK = Object.freeze({
+  pronounGroupLabel: 'Местоимения',
+  pronouns: ['I', 'you', 'we', 'they', 'he', 'she', 'it'],
+  words: ['work', 'worked', 'will', 'works']
+});
+
+export function normalizeWordBank(rawBank) {
+  if (!rawBank || typeof rawBank !== 'object') {
+    return {
+      pronounGroupLabel: DEFAULT_WORD_BANK.pronounGroupLabel,
+      pronouns: [...DEFAULT_WORD_BANK.pronouns],
+      words: [...DEFAULT_WORD_BANK.words]
+    };
+  }
+
+  const pronouns = Array.isArray(rawBank.pronouns) && rawBank.pronouns.length > 0
+    ? rawBank.pronouns.map((w) => String(w).trim()).filter(Boolean)
+    : [...DEFAULT_WORD_BANK.pronouns];
+
+  const words = Array.isArray(rawBank.words) && rawBank.words.length > 0
+    ? rawBank.words.map((w) => String(w).trim()).filter(Boolean)
+    : [...DEFAULT_WORD_BANK.words];
+
+  return {
+    pronounGroupLabel: String(rawBank.pronounGroupLabel || DEFAULT_WORD_BANK.pronounGroupLabel),
+    pronouns,
+    words
+  };
 }
 
-.word-builder-panel {
-  display: flex;
-  flex-direction: column;
-  gap: clamp(8px, 1.3dvh, 12px);
-  text-align: left;
+export function tokensToSentence(tokens) {
+  if (!Array.isArray(tokens) || tokens.length === 0) return '';
+  return tokens
+    .map((t) => String(t).trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+([?!.,:;])/g, '$1');
 }
 
-.word-builder-tray {
-  min-height: clamp(56px, 8dvh, 72px);
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1.5px solid var(--border-30, var(--border));
-  background: var(--surface-60-elevated, rgba(148, 163, 184, 0.08));
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  box-sizing: border-box;
-}
+export function setupWordBuilder({
+  containerId = 'word-builder',
+  wordBank,
+  tokens = [],
+  disabled = false,
+  onChange,
+  onSubmit
+}) {
+  const container = document.getElementById(containerId);
+  if (!container) {
+    return { destroy: () => {} };
+  }
 
-.word-builder-placeholder {
-  font-size: clamp(16px, 2.5dvh, 20px);
-  opacity: 0.65;
-  user-select: none;
-}
+  const bank = normalizeWordBank(wordBank);
+  let selectedTokens = Array.isArray(tokens) ? [...tokens] : [];
+  let isDropdownOpen = false;
+  let dropdownMenuEl = null;
 
-.word-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: clamp(42px, 6.2dvh, 52px);
-  padding: 9px 15px;
-  border-radius: 10px;
-  border: 1px solid var(--border-30, var(--border));
-  background: var(--bg);
-  color: var(--text-h);
-  font-size: clamp(18px, 2.8dvh, 22px);
-  font-weight: 700;
-  line-height: 1.15;
-  cursor: pointer;
-  touch-action: manipulation;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
+  const closeDropdown = () => {
+    isDropdownOpen = false;
+    if (dropdownMenuEl && dropdownMenuEl.parentNode) {
+      dropdownMenuEl.parentNode.removeChild(dropdownMenuEl);
+    }
+    dropdownMenuEl = null;
+  };
 
-.word-chip:active {
-  transform: scale(0.97);
-}
+  const notifyChange = () => {
+    if (typeof onChange === 'function') {
+      onChange([...selectedTokens], tokensToSentence(selectedTokens));
+    }
+  };
 
-.word-chip--selected::after {
-  content: '×';
-  font-size: clamp(18px, 2.6dvh, 22px);
-  opacity: 0.7;
-}
+  const appendToken = (token) => {
+    if (disabled) return;
+    selectedTokens.push(token);
+    closeDropdown();
+    notifyChange();
+    render();
+  };
 
-.word-builder-controls {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
+  const removeTokenAt = (index) => {
+    if (disabled) return;
+    selectedTokens.splice(index, 1);
+    notifyChange();
+    render();
+  };
 
-.pronouns-dropdown-wrap {
-  position: relative;
-}
+  const openDropdownAtButton = (anchorBtn) => {
+    closeDropdown();
+    if (disabled || !anchorBtn) return;
 
-.pronouns-dropdown-btn {
-  min-height: clamp(42px, 6.2dvh, 52px);
-  padding: 9px 15px;
-  border-radius: 10px;
-  border: 1px solid var(--accent-border, rgba(2, 132, 199, 0.5));
-  background: var(--accent-bg, rgba(2, 132, 199, 0.12));
-  color: var(--text-h);
-  font-size: clamp(16px, 2.5dvh, 20px);
-  font-weight: 700;
-  line-height: 1.15;
-  cursor: pointer;
-  touch-action: manipulation;
-}
+    const rect = anchorBtn.getBoundingClientRect();
+    const menu = document.createElement('div');
+    menu.className = 'pronouns-dropdown-menu';
+    menu.setAttribute('role', 'menu');
 
-.pronouns-dropdown-menu {
-  position: fixed;
-  z-index: 1200;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(92px, 1fr));
-  gap: 8px;
-  padding: 10px;
-  border-radius: 14px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow);
-}
+    bank.pronouns.forEach((pronoun) => {
+      const itemBtn = document.createElement('button');
+      itemBtn.type = 'button';
+      itemBtn.className = 'word-chip';
+      itemBtn.textContent = pronoun;
+      itemBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        appendToken(pronoun);
+      });
+      menu.appendChild(itemBtn);
+    });
 
-.pronouns-dropdown-menu .word-chip {
-  justify-content: center;
-  min-height: 46px;
-  padding: 10px 14px;
-  font-size: clamp(19px, 3dvh, 24px);
-}
+    document.body.appendChild(menu);
+    dropdownMenuEl = menu;
+    isDropdownOpen = true;
 
-.word-builder-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 2px;
-}
+    const menuRect = menu.getBoundingClientRect();
+    const viewportW = window.innerWidth || document.documentElement.clientWidth || 360;
+    const left = Math.max(8, Math.min(rect.left, viewportW - menuRect.width - 8));
+    const spaceAbove = rect.top;
+    const top = spaceAbove >= menuRect.height + 10
+      ? rect.top - menuRect.height - 6
+      : Math.min(window.innerHeight - menuRect.height - 8, rect.bottom + 6);
 
-.word-builder-action-btn {
-  flex: 1;
-  min-height: clamp(44px, 6.4dvh, 54px);
-  padding: 10px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  font-size: clamp(15px, 2.3dvh, 18px);
-  font-weight: 700;
-  cursor: pointer;
-  touch-action: manipulation;
-}
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+  };
 
-.word-builder-submit-btn {
-  flex: 2;
-  background: var(--accent, #0284c7);
-  color: #fff;
-  border-color: transparent;
+  const onDocumentClick = (e) => {
+    if (!isDropdownOpen) return;
+    const target = e.target;
+    if (dropdownMenuEl && dropdownMenuEl.contains(target)) return;
+    if (container.contains(target)) return;
+    closeDropdown();
+  };
+
+  function render() {
+    closeDropdown();
+    container.innerHTML = '';
+
+    const panel = document.createElement('div');
+    panel.className = 'word-builder-panel';
+
+    const tray = document.createElement('div');
+    tray.className = 'word-builder-tray';
+    tray.setAttribute('aria-label', 'Собранный ответ');
+
+    if (selectedTokens.length === 0) {
+      const ph = document.createElement('span');
+      ph.className = 'word-builder-placeholder';
+      ph.textContent = 'Нажимайте на слова ниже, чтобы собрать ответ';
+      tray.appendChild(ph);
+    } else {
+      selectedTokens.forEach((tok, idx) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'word-chip word-chip--selected';
+        chip.textContent = tok;
+        chip.title = 'Убрать слово';
+        chip.disabled = disabled;
+        chip.addEventListener('click', () => removeTokenAt(idx));
+        tray.appendChild(chip);
+      });
+    }
+
+    const controls = document.createElement('div');
+    controls.className = 'word-builder-controls';
+
+    const dropdownWrap = document.createElement('div');
+    dropdownWrap.className = 'pronouns-dropdown-wrap';
+
+    const pronounsBtn = document.createElement('button');
+    pronounsBtn.type = 'button';
+    pronounsBtn.className = 'pronouns-dropdown-btn';
+    pronounsBtn.textContent = `${bank.pronounGroupLabel} ▾`;
+    pronounsBtn.disabled = disabled;
+    pronounsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (isDropdownOpen) {
+        closeDropdown();
+      } else {
+        openDropdownAtButton(pronounsBtn);
+      }
+    });
+
+    dropdownWrap.appendChild(pronounsBtn);
+    controls.appendChild(dropdownWrap);
+
+    bank.words.forEach((word) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'word-chip';
+      btn.textContent = word;
+      btn.disabled = disabled;
+      btn.addEventListener('click', () => appendToken(word));
+      controls.appendChild(btn);
+    });
+
+    const actions = document.createElement('div');
+    actions.className = 'word-builder-actions';
+
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.className = 'word-builder-action-btn';
+    undoBtn.textContent = '⌫ Шаг назад';
+    undoBtn.disabled = disabled || selectedTokens.length === 0;
+    undoBtn.addEventListener('click', () => {
+      selectedTokens.pop();
+      notifyChange();
+      render();
+    });
+
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'word-builder-action-btn';
+    clearBtn.textContent = 'Очистить';
+    clearBtn.disabled = disabled || selectedTokens.length === 0;
+    clearBtn.addEventListener('click', () => {
+      selectedTokens = [];
+      notifyChange();
+      render();
+    });
+
+    const submitBtn = document.createElement('button');
+    submitBtn.type = 'button';
+    submitBtn.className = 'word-builder-action-btn word-builder-submit-btn';
+    submitBtn.textContent = '✓ Проверить';
+    submitBtn.disabled = disabled;
+    submitBtn.addEventListener('click', () => {
+      closeDropdown();
+      if (typeof onSubmit === 'function') {
+        onSubmit([...selectedTokens], tokensToSentence(selectedTokens));
+      }
+    });
+
+    actions.appendChild(undoBtn);
+    actions.appendChild(clearBtn);
+    actions.appendChild(submitBtn);
+
+    panel.appendChild(tray);
+    panel.appendChild(controls);
+    panel.appendChild(actions);
+    container.appendChild(panel);
+  }
+
+  document.addEventListener('click', onDocumentClick);
+  render();
+
+  return {
+    setTokens(nextTokens = []) {
+      selectedTokens = Array.isArray(nextTokens) ? [...nextTokens] : [];
+      render();
+    },
+    getTokens() {
+      return [...selectedTokens];
+    },
+    destroy() {
+      closeDropdown();
+      document.removeEventListener('click', onDocumentClick);
+      container.innerHTML = '';
+    }
+  };
+}
+=== FILE: ./src/utils/sessionReset.js ===
+// src/utils/sessionReset.js
+import { saveLocalCounters } from './statsTracker.js';
+import { resetTaskPools } from '../data/tasks.js';
+import { clearSavedCategories } from './categoryPreferences.js';
+
+/**
+ * Формирует чистое начальное состояние уровней, счётчиков и сессии
+ * при выходе из аккаунта (переходе в гостевой режим).
+ */
+export function buildGuestResetState({ defaultTestSeconds = 120, resetGuestStorage = true } = {}) {
+  if (resetGuestStorage) {
+    saveLocalCounters(null, { correct: 0, incorrect: 0 });
+    clearSavedCategories(null);
+  }
+
+  resetTaskPools();
+
+  return {
+    currentUser: null,
+    isAdminUser: false,
+    currentLevel: 1,
+    sessionCorrectAnswers: 0,
+    sessionIncorrectAnswers: 0,
+    totalCorrectAnswers: 0,
+    totalIncorrectAnswers: 0,
+    sessionIndex: 0,
+    consecutiveErrors: 0,
+    currentInput: '',
+    lastFeedback: '',
+    lastFeedbackColor: '',
+    secondsElapsed: 0,
+    lastSyncedSeconds: 0,
+    isTestMode: false,
+    testQuestionsAnswered: 0,
+    testCorrectCount: 0,
+    testSecondsLeft: Math.max(10, Number(defaultTestSeconds) || 120),
+    activeCategories: ['statement']
+  };
 }

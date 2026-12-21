@@ -1,6 +1,7 @@
 // src/components/onboarding.js
 import { openSimpleHint } from './simpleHint.js';
 import { shareProjectContent, buildProjectShareText, SHARE_APP_URL } from '../utils/share.js';
+import { trackFunnelStep } from '../utils/funnelTracker.js';
 import {
   registerOverlayOpen,
   closeOverlayByUi,
@@ -146,6 +147,8 @@ export function closeProjectPresentation() {
 }
 
 export function showProjectPresentation({ onClose } = {}) {
+  trackFunnelStep('intro_opened', { oncePerSession: true });
+
   let introModal = document.getElementById('intro-presentation-modal');
   const wasAlreadyOpen =
     Boolean(introModal && introModal.style.display === 'flex') ||

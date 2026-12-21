@@ -1,6 +1,7 @@
 // src/components/authModal.js
 import { escapeHtml, escapeAttr } from '../utils/security.js';
 import { readRememberedLogin } from '../auth/usernameAuth.js';
+import { trackFunnelStep } from '../utils/funnelTracker.js';
 
 const AUTH_MODAL_ID = 'rkai-auth-modal';
 const AUTH_STYLE_ID = 'rkai-auth-modal-styles';
@@ -75,6 +76,11 @@ export function openAuthModal({
   let mode = initialMode === 'register' ? 'register' : 'login';
   const rememberedLogin = readRememberedLogin();
 
+  trackFunnelStep('auth_modal_opened', {
+    oncePerSession: false,
+    meta: { dedupeSuffix: mode }
+  });
+
   const render = () => {
     modal.innerHTML = `
       <div class="am-card" role="dialog" aria-modal="true">
@@ -142,6 +148,11 @@ export function openAuthModal({
       const passwordVal = modal.querySelector('#am-password').value;
       const rememberLogin = modal.querySelector('#am-remember').checked;
 
+      trackFunnelStep('auth_method_selected', {
+        oncePerSession: false,
+        meta: { method: mode === 'register' ? 'password_register' : 'password_login' }
+      });
+
       submitBtn.disabled = true;
       try {
         if (typeof onSubmitCredentials === 'function') {
@@ -152,8 +163,16 @@ export function openAuthModal({
             rememberLogin
           });
         }
+        trackFunnelStep('auth_success', {
+          oncePerSession: true,
+          meta: { method: mode === 'register' ? 'password_register' : 'password_login' }
+        });
         closeAuthModal();
       } catch (err) {
+        trackFunnelStep('auth_submit_error', {
+          oncePerSession: false,
+          meta: { method: mode === 'register' ? 'password_register' : 'password_login' }
+        });
         showError(escapeHtml(err?.message || 'Ошибка авторизации'));
       } finally {
         submitBtn.disabled = false;
@@ -163,13 +182,27 @@ export function openAuthModal({
     modal.querySelector('#am-google-btn').onclick = async () => {
       errorBox.style.display = 'none';
       const googleBtn = modal.querySelector('#am-google-btn');
+
+      trackFunnelStep('auth_method_selected', {
+        oncePerSession: false,
+        meta: { method: 'google' }
+      });
+
       googleBtn.disabled = true;
       try {
         if (typeof onGoogleAuth === 'function') {
           await onGoogleAuth();
         }
+        trackFunnelStep('auth_success', {
+          oncePerSession: true,
+          meta: { method: 'google' }
+        });
         closeAuthModal();
       } catch (err) {
+        trackFunnelStep('auth_submit_error', {
+          oncePerSession: false,
+          meta: { method: 'google' }
+        });
         showError(escapeHtml(err?.message || 'Ошибка входа через Google'));
       } finally {
         googleBtn.disabled = false;
