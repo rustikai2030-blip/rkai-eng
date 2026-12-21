@@ -24,6 +24,8 @@ import { getWrongPhrases } from './data/wrongPhrases.js';
 import { setupKeyboard } from './components/keyboard.js';
 import { setupWordBuilder } from './components/wordBuilder.js';
 import { setupModals } from './components/modals.js';
+import { openSimpleHint } from './components/simpleHint.js';
+import { showHelpBubble, hideHelpBubble } from './components/helpBubble.js';
 import { openAdminPanel } from './components/admin.js';
 import { renderCategoryFilters, getCategoryButtonsForLevel } from './components/categoryFilters.js';
 import { renderTimerStatusBar } from './components/timerStatusBar.js';
@@ -209,6 +211,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentLevel = 1;
   let activeCategories = loadSavedCategoriesForLevel(null, 1, ['statement']);
   let consecutiveErrors = 0;
+  let taskErrorCount = 0;
+  let hasShownHelpBubbleForTask = false;
   let currentTask = null;
   let isEnglishToRussian = false;
   let preferredInputMode = readSavedInputMode();
@@ -354,6 +358,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function resetAllLevelsAndCountersForLogout() {
+    hideHelpBubble();
     clearPendingAdvance();
     stopErrorSpeech();
     stopTestTimerIfRunning();
@@ -496,6 +501,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function handleToggleCategory(cat) {
     if (isTestMode) return;
+    hideHelpBubble();
     clearPendingAdvance();
     stopErrorSpeech();
     const available = getAvailableCategoriesForLevel(currentLevel);
@@ -657,6 +663,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   window.addEventListener('beforeunload', () => {
+    hideHelpBubble();
     clearPendingAdvance();
     stopErrorSpeech();
     destroyActiveCaretHandle();
@@ -675,6 +682,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'hidden') {
+      hideHelpBubble();
       readinessTracker.handleAwayStart(Date.now());
       clearPendingAdvance();
       stopErrorSpeech();
@@ -707,6 +715,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const lvl = Math.min(Math.max(errorsCount, 1), 5);
     const list = phrases[lvl] || phrases[1];
     return list[Math.floor(Math.random() * list.length)];
+  }
+
+  function getExpectedAnswerForCurrentTask() {
+    if (!currentTask) return '';
+    return isEnglishToRussian
+      ? (currentTask.correct || currentTask.ru || '')
+      : (currentTask.en || '');
   }
 
   function recordCurrentTaskError() {
@@ -745,9 +760,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!currentTask) return;
 
     const questionText = isEnglishToRussian ? currentTask.en : currentTask.ru;
-    const expectedAnswer = isEnglishToRussian
-      ? (currentTask.correct || currentTask.ru || '')
-      : (currentTask.en || '');
+    const expectedAnswer = getExpectedAnswerForCurrentTask();
 
     recordCompletedTask({
       questionText,
@@ -929,6 +942,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function pickNewTask() {
+    hideHelpBubble();
+    taskErrorCount = 0;
+    hasShownHelpBubbleForTask = false;
     readinessTracker.setPauseThresholdMs(
       (gameConfig.readinessPauseThresholdSeconds || 25) * 1000
     );
@@ -960,6 +976,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function startTestMode() {
+    hideHelpBubble();
     clearPendingAdvance();
     stopErrorSpeech();
     stopTestTimerIfRunning();
@@ -1024,6 +1041,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    hideHelpBubble();
     clearPendingAdvance();
     stopErrorSpeech();
     stopTestTimerIfRunning();
@@ -1054,6 +1072,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function finishTest(passed) {
+    hideHelpBubble();
     clearPendingAdvance();
     stopErrorSpeech();
     stopTestTimerIfRunning();
@@ -1172,7 +1191,7 @@ document.addEventListener('DOMContentLoaded', () => {
         testCorrectCount++;
         sessionCorrectAnswers++;
         saveAcceptedTaskToSessionHistory(
-          acceptedAnswerText || (isEnglishToRussian ? currentTask?.correct : currentTask?.ru) || ""
+          acceptedAnswerText || getExpectedAnswerForCurrentTask()
         );
         const updatedCounters = await recordAnswerAttempt({
           user: currentUser,
@@ -1218,13 +1237,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (isCorrect) {
+      hideHelpBubble();
       stopErrorSpeech();
       sessionCorrectAnswers++;
       saveAcceptedTaskToSessionHistory(
-        acceptedAnswerText || (isEnglishToRussian ? currentTask?.correct : currentTask?.ru) || ""
+        acceptedAnswerText || getExpectedAnswerForCurrentTask()
       );
     } else {
       sessionIncorrectAnswers++;
+      taskErrorCount++;
       recordCurrentTaskError();
     }
 
@@ -1333,6 +1354,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
       await syncUserProgressToCloud(false);
       renderTrainer();
+
+      if (taskErrorCount === 1 && !hasShownHelpBubbleForTask) {
+        hasShownHelpBubbleForTask = true;
+        const expectedAnswer = getExpectedAnswerForCurrentTask();
+        showHelpBubble({
+          correctAnswer: expectedAnswer,
+          hintText: 'Все нужные варианты и правила уже здесь — загляните в подсказку.',
+          onOpenFullHint: () => openSimpleHint(currentLevel)
+        });
+      }
     }
   }
 
@@ -1532,6 +1563,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderTrainer();
       },
       onOpenSettings: () => {
+        hideHelpBubble();
         clearPendingAdvance();
         stopErrorSpeech();
         openSettingsModal({
@@ -1546,6 +1578,7 @@ document.addEventListener('DOMContentLoaded', () => {
       },
       onOpenPreviousTask: () => {
         if (!hasCompletedTasksHistory()) return;
+        hideHelpBubble();
         clearPendingAdvance();
         stopErrorSpeech();
         openPreviousTaskModal({
@@ -1766,6 +1799,7 @@ document.addEventListener('DOMContentLoaded', () => {
       applySoftUpdateBtn.onclick = async () => {
         const versionToApply = availableUpdateVersion;
         availableUpdateVersion = null;
+        hideHelpBubble();
         clearPendingAdvance();
         stopErrorSpeech();
         renderTrainer();
@@ -1817,6 +1851,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const adminBtn = document.getElementById('admin-panel-btn');
     if (adminBtn) {
       adminBtn.onclick = () => {
+        hideHelpBubble();
         clearPendingAdvance();
         stopErrorSpeech();
         openAdminPanel({

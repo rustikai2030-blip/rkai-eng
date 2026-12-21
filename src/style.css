@@ -57,6 +57,7 @@
 
 body {
   margin: 0;
+  overflow-x: clip;
 }
 
 h1,
@@ -171,6 +172,31 @@ code {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
+  overflow-x: clip;
+}
+
+/* Облачко-подсказка от кнопки «Помощь» */
+.help-bubble {
+  --bubble-arrow-x: 50%;
+  display: none;
+  position: fixed;
+  z-index: 2600;
+  width: min(300px, calc(100vw - 20px));
+  max-width: calc(100vw - 20px);
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1.5px solid #0284c7;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.28);
+  box-sizing: border-box;
+  text-align: left;
+  font-family: var(--sans);
+  touch-action: manipulation;
+}
+
+.help-bubble.is-open {
+  display: block;
 }
 
 /* Кнопка выхода из режима тестирования */
