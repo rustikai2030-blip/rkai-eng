@@ -2,7 +2,8 @@
 
 const BUBBLE_ID = 'pareto-help-bubble';
 const STYLE_ID = 'pareto-help-bubble-styles';
-const FIRST_VISIT_STORAGE_KEY = 'rkai_first_visit_bubbles_seen';
+const FIRST_HINT_STORAGE_KEY = 'rkai_first_visit_hint_seen';
+const FIRST_PRAISE_STORAGE_KEY = 'rkai_first_visit_praise_seen';
 const GRACE_PERIOD_MS = 350;
 const AUTO_HIDE_PRAISE_MS = 2400;
 
@@ -20,7 +21,11 @@ let openedAtMs = 0;
 let autoHideTimeoutId = null;
 let listenersAttached = false;
 let repositionRafId = null;
-let memoryFirstVisitSeen = false;
+
+const memorySeen = {
+  hint: false,
+  praise: false
+};
 
 function escapeText(value) {
   return String(value ?? '')
@@ -30,25 +35,32 @@ function escapeText(value) {
     .replace(/"/g, '&quot;');
 }
 
+function getStorageKey(kind) {
+  return kind === 'praise' ? FIRST_PRAISE_STORAGE_KEY : FIRST_HINT_STORAGE_KEY;
+}
+
 /**
- * Возвращает true, если облачка адаптации ещё не показывались при первом входе.
+ * Возвращает true, если облачко указанного типа (hint | praise)
+ * ещё не показывалось при первом входе.
  */
-export function isFirstVisitBubbleEligible() {
-  if (memoryFirstVisitSeen) return false;
+export function isFirstVisitBubbleEligible(kind = 'hint') {
+  const normalizedKind = kind === 'praise' ? 'praise' : 'hint';
+  if (memorySeen[normalizedKind]) return false;
   try {
-    return localStorage.getItem(FIRST_VISIT_STORAGE_KEY) !== 'true';
+    return localStorage.getItem(getStorageKey(normalizedKind)) !== 'true';
   } catch (_) {
     return true;
   }
 }
 
 /**
- * Фиксирует, что этап адаптации при первом входе пройден.
+ * Фиксирует, что облачко указанного типа (hint | praise) уже показано.
  */
-export function markFirstVisitBubblesSeen() {
-  memoryFirstVisitSeen = true;
+export function markFirstVisitBubbleSeen(kind = 'hint') {
+  const normalizedKind = kind === 'praise' ? 'praise' : 'hint';
+  memorySeen[normalizedKind] = true;
   try {
-    localStorage.setItem(FIRST_VISIT_STORAGE_KEY, 'true');
+    localStorage.setItem(getStorageKey(normalizedKind), 'true');
   } catch (_) {}
 }
 

@@ -31,7 +31,7 @@ import {
   pickPraisePhrase,
   isPraiseBubbleOpen,
   isFirstVisitBubbleEligible,
-  markFirstVisitBubblesSeen,
+  markFirstVisitBubbleSeen,
   hideHelpBubble
 } from './components/helpBubble.js';
 import { openAdminPanel } from './components/admin.js';
@@ -735,9 +735,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function triggerFirstCorrectPraiseIfNeeded() {
-    if (isTestMode || hasShownFirstCorrectPraise || !isFirstVisitBubbleEligible()) return;
+    if (isTestMode || hasShownFirstCorrectPraise || !isFirstVisitBubbleEligible('praise')) return;
     hasShownFirstCorrectPraise = true;
-    markFirstVisitBubblesSeen();
+    markFirstVisitBubbleSeen('praise');
     showPraiseBubble({
       praiseText: pickPraisePhrase(),
       subText: 'Отличное начало — двигаемся дальше.'
@@ -1380,9 +1380,9 @@ document.addEventListener('DOMContentLoaded', () => {
       await syncUserProgressToCloud(false);
       renderTrainer();
 
-      if (taskErrorCount === 1 && !hasShownHelpBubbleForTask && isFirstVisitBubbleEligible()) {
+      if (taskErrorCount === 1 && !hasShownHelpBubbleForTask && isFirstVisitBubbleEligible('hint')) {
         hasShownHelpBubbleForTask = true;
-        markFirstVisitBubblesSeen();
+        markFirstVisitBubbleSeen('hint');
         const expectedAnswer = getExpectedAnswerForCurrentTask();
         showHelpBubble({
           correctAnswer: expectedAnswer,
