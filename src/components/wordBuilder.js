@@ -39,6 +39,14 @@ export function tokensToSentence(tokens) {
     .replace(/\s+([?!.,:;])/g, '$1');
 }
 
+function textToTokens(text) {
+  const normalized = String(text ?? '')
+    .replace(/\s+([?!.,:;])/g, '$1')
+    .trim();
+  if (!normalized) return [];
+  return normalized.split(/\s+/);
+}
+
 export function setupWordBuilder({
   containerId = 'word-builder',
   wordBank,
@@ -53,26 +61,40 @@ export function setupWordBuilder({
   }
 
   const bank = normalizeWordBank(wordBank);
-  let selectedTokens = Array.isArray(tokens) ? [...tokens] : [];
+  let selectedTokens = Array.isArray(tokens)
+    ? tokens.map((t) => String(t).trim()).filter(Boolean)
+    : [];
+  let textValue = tokensToSentence(selectedTokens);
+
+  let inputEl = null;
+  let undoBtnEl = null;
+  let clearBtnEl = null;
+
+  const syncActionStates = () => {
+    const hasText = Boolean(textValue.trim());
+    if (undoBtnEl) undoBtnEl.disabled = disabled || !hasText;
+    if (clearBtnEl) clearBtnEl.disabled = disabled || !hasText;
+  };
 
   const notifyChange = () => {
+    selectedTokens = textToTokens(textValue);
+    syncActionStates();
     if (typeof onChange === 'function') {
-      onChange([...selectedTokens], tokensToSentence(selectedTokens));
+      onChange([...selectedTokens], textValue.trim());
     }
   };
 
   const appendToken = (token) => {
     if (disabled) return;
-    selectedTokens.push(token);
-    notifyChange();
-    render();
-  };
+    const cleanToken = String(token ?? '').trim();
+    if (!cleanToken) return;
 
-  const removeTokenAt = (index) => {
-    if (disabled) return;
-    selectedTokens.splice(index, 1);
+    const needsSpace = textValue.length > 0 && !/\s$/.test(textValue);
+    textValue = `${textValue}${needsSpace ? ' ' : ''}${cleanToken}`;
+    if (inputEl) {
+      inputEl.value = textValue;
+    }
     notifyChange();
-    render();
   };
 
   function render() {
@@ -81,27 +103,30 @@ export function setupWordBuilder({
     const panel = document.createElement('div');
     panel.className = 'word-builder-panel';
 
-    const tray = document.createElement('div');
-    tray.className = 'word-builder-tray';
-    tray.setAttribute('aria-label', 'Собранный ответ');
-
-    if (selectedTokens.length === 0) {
-      const ph = document.createElement('span');
-      ph.className = 'word-builder-placeholder';
-      ph.textContent = 'Нажимайте на слова ниже, чтобы собрать ответ';
-      tray.appendChild(ph);
-    } else {
-      selectedTokens.forEach((tok, idx) => {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'word-chip word-chip--selected';
-        chip.textContent = tok;
-        chip.title = 'Убрать слово';
-        chip.disabled = disabled;
-        chip.addEventListener('click', () => removeTokenAt(idx));
-        tray.appendChild(chip);
-      });
-    }
+    inputEl = document.createElement('input');
+    inputEl.type = 'text';
+    inputEl.className = 'word-builder-input';
+    inputEl.value = textValue;
+    inputEl.disabled = disabled;
+    inputEl.autocomplete = 'off';
+    inputEl.autocorrect = 'off';
+    inputEl.autocapitalize = 'off';
+    inputEl.spellcheck = false;
+    inputEl.setAttribute('aria-label', 'Собранный ответ');
+    inputEl.placeholder = 'Нажимайте на слова ниже, чтобы собрать ответ';
+    inputEl.addEventListener('input', () => {
+      textValue = inputEl.value;
+      notifyChange();
+    });
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !disabled) {
+        e.preventDefault();
+        const sentence = textValue.trim();
+        if (typeof onSubmit === 'function') {
+          onSubmit(textToTokens(sentence), sentence);
+        }
+      }
+    });
 
     const controls = document.createElement('div');
     controls.className = 'word-builder-controls';
@@ -142,26 +167,26 @@ export function setupWordBuilder({
     const actions = document.createElement('div');
     actions.className = 'word-builder-actions';
 
-    const undoBtn = document.createElement('button');
-    undoBtn.type = 'button';
-    undoBtn.className = 'word-builder-action-btn';
-    undoBtn.textContent = '⌫ Шаг назад';
-    undoBtn.disabled = disabled || selectedTokens.length === 0;
-    undoBtn.addEventListener('click', () => {
-      selectedTokens.pop();
+    undoBtnEl = document.createElement('button');
+    undoBtnEl.type = 'button';
+    undoBtnEl.className = 'word-builder-action-btn';
+    undoBtnEl.textContent = '⌫ Шаг назад';
+    undoBtnEl.addEventListener('click', () => {
+      const tokensNow = textToTokens(textValue);
+      tokensNow.pop();
+      textValue = tokensToSentence(tokensNow);
+      if (inputEl) inputEl.value = textValue;
       notifyChange();
-      render();
     });
 
-    const clearBtn = document.createElement('button');
-    clearBtn.type = 'button';
-    clearBtn.className = 'word-builder-action-btn';
-    clearBtn.textContent = 'Очистить';
-    clearBtn.disabled = disabled || selectedTokens.length === 0;
-    clearBtn.addEventListener('click', () => {
-      selectedTokens = [];
+    clearBtnEl = document.createElement('button');
+    clearBtnEl.type = 'button';
+    clearBtnEl.className = 'word-builder-action-btn';
+    clearBtnEl.textContent = 'Очистить';
+    clearBtnEl.addEventListener('click', () => {
+      textValue = '';
+      if (inputEl) inputEl.value = '';
       notifyChange();
-      render();
     });
 
     const submitBtn = document.createElement('button');
@@ -170,32 +195,42 @@ export function setupWordBuilder({
     submitBtn.textContent = '✓ Проверить';
     submitBtn.disabled = disabled;
     submitBtn.addEventListener('click', () => {
+      const sentence = textValue.trim();
       if (typeof onSubmit === 'function') {
-        onSubmit([...selectedTokens], tokensToSentence(selectedTokens));
+        onSubmit(textToTokens(sentence), sentence);
       }
     });
 
-    actions.appendChild(undoBtn);
-    actions.appendChild(clearBtn);
+    actions.appendChild(undoBtnEl);
+    actions.appendChild(clearBtnEl);
     actions.appendChild(submitBtn);
 
-    panel.appendChild(tray);
+    panel.appendChild(inputEl);
     panel.appendChild(controls);
     panel.appendChild(actions);
     container.appendChild(panel);
+
+    syncActionStates();
   }
 
   render();
 
   return {
     setTokens(nextTokens = []) {
-      selectedTokens = Array.isArray(nextTokens) ? [...nextTokens] : [];
-      render();
+      selectedTokens = Array.isArray(nextTokens)
+        ? nextTokens.map((t) => String(t).trim()).filter(Boolean)
+        : [];
+      textValue = tokensToSentence(selectedTokens);
+      if (inputEl) inputEl.value = textValue;
+      syncActionStates();
     },
     getTokens() {
-      return [...selectedTokens];
+      return textToTokens(textValue);
     },
     destroy() {
+      inputEl = null;
+      undoBtnEl = null;
+      clearBtnEl = null;
       container.innerHTML = '';
     }
   };

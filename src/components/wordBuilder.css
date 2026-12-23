@@ -34,23 +34,30 @@
   text-align: left;
 }
 
-.word-builder-tray {
-  min-height: clamp(56px, 8dvh, 72px);
-  padding: 10px 12px;
+.word-builder-input {
+  width: 100%;
+  min-height: clamp(52px, 7.6dvh, 66px);
+  padding: 10px 14px;
   border-radius: 12px;
   border: 1.5px solid var(--border-30, var(--border));
-  background: var(--surface-60-elevated, rgba(148, 163, 184, 0.08));
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  background: var(--bg);
+  color: var(--text-h);
+  font-size: clamp(18px, 2.8dvh, 23px);
+  font-weight: 600;
+  line-height: 1.25;
   box-sizing: border-box;
+  outline: none;
 }
 
-.word-builder-placeholder {
-  font-size: clamp(16px, 2.5dvh, 20px);
+.word-builder-input:focus {
+  border-color: var(--accent, #0284c7);
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.18);
+}
+
+.word-builder-input::placeholder {
+  font-size: clamp(15px, 2.3dvh, 19px);
+  font-weight: 400;
   opacity: 0.65;
-  user-select: none;
 }
 
 .word-chip {
@@ -76,12 +83,6 @@
 
 .word-chip:active:not(:disabled) {
   transform: scale(0.97);
-}
-
-.word-chip--selected::after {
-  content: '×';
-  font-size: clamp(18px, 2.6dvh, 22px);
-  opacity: 0.7;
 }
 
 .word-builder-controls {
