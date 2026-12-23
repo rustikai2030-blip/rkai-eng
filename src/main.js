@@ -1773,7 +1773,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
         ` : ''}
 
-        ${deferredPrompt && sessionAnsweredCount >= 1 ? `
+        ${deferredPrompt && hasPromptedLettersUpgrade && !isTestMode ? `
           <div style="margin-bottom: var(--ui-gap);">
             <button id="install-pwa-btn" style="width: 100%; padding: 8px; font-size: 14px; font-weight: bold; cursor: pointer; border-radius: 8px;">📲 Установить приложение</button>
           </div>

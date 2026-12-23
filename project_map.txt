@@ -184,6 +184,8 @@
 243: function hideFeedbackModalDom() {
 259: function buildDeviceInfoBlock(user) {
 273: function buildMailPayload({ topicLabel, messageText, includeDeviceInfo, user }) {
+--- ./src/components/wordBuilder.js ---
+42: function textToTokens(text) {
 --- ./src/components/previousTaskModal.js ---
 10: function escapeHtml(text) {
 19: function ensurePreviousTaskStyles() {
@@ -203,9 +205,11 @@
 141: function saveEntryStage(stage) {
 147: function readSavedInputMode() {
 155: function saveInputMode(mode) {
-161: function readHasRegisteredBefore() {
-169: function markHasRegisteredBefore() {
-175: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+161: function readModeTabsUnlocked() {
+169: function saveModeTabsUnlocked(unlocked) {
+175: function readHasRegisteredBefore() {
+183: function markHasRegisteredBefore() {
+189: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
 31: function extractDate(rawVal) {
 51: function addNestedNumericMap(target, source) {
@@ -244,7 +248,7 @@
 13: function isPromptPermanentlyDismissed() {
 21: function setPromptPermanentlyDismissed(dismissed) {
 51: function ensureAuthPromptStyles() {
-89: function getOrCreateModalElement() {
+93: function getOrCreateModalElement() {
 --- ./src/utils/funnelTracker.js ---
 33: function safeSessionGet(key) {
 41: function safeSessionSet(key, val) {
