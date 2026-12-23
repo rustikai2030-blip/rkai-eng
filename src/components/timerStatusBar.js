@@ -13,6 +13,7 @@ export function renderTimerStatusBar({
   showSoundToggle,
   isSoundEnabled,
   showSettingsButton,
+  showWordsButton = true,
   showPreviousTaskButton = false,
   hasPreviousTask = false,
   isTestMode = false,
@@ -40,7 +41,9 @@ export function renderTimerStatusBar({
     <div class="status-bar-stack">
       <div class="status-bar-row">
         <div class="status-bar-group">
-          <button id="words-btn" type="button" class="hud-action-btn">Слова</button>
+          ${showWordsButton ? `
+            <button id="words-btn" type="button" class="hud-action-btn">Слова</button>
+          ` : ''}
           ${showPreviousTaskButton ? `
             <button
               type="button"
