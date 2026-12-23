@@ -309,15 +309,6 @@ document.addEventListener('DOMContentLoaded', () => {
     renderTrainer();
   }
 
-  function switchToTenseMatchStage() {
-    entryStage = 'tense_match';
-    saveEntryStage('tense_match');
-    hideHelpBubble();
-    clearPendingAdvance();
-    stopErrorSpeech();
-    renderTrainer();
-  }
-
   function getActiveLevelTestConfig(lvl = currentLevel) {
     return getTestSettingsForLevel(lvl, gameConfig);
   }
@@ -1546,16 +1537,14 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
         ` : ''}
 
-        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: var(--ui-gap); gap: 6px; flex-wrap: wrap;">
-          <div class="header-nav-pills">
-            <button type="button" id="header-tense-btn" class="header-nav-pill ${isTenseMatchActive ? 'is-active' : ''}">Времена</button>
-            <button type="button" id="header-words-btn" class="header-nav-pill ${!isTenseMatchActive ? 'is-active' : ''}">Слова</button>
-            <button type="button" id="header-help-btn" class="header-nav-pill">Помощь</button>
-          </div>
-          <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0; min-width: 0;">
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: var(--ui-gap); gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+            <span style="font-weight: 800; color: var(--text-30-strong); background: var(--surface-60-elevated); padding: 2px 7px; border-radius: 6px; border: 1px solid var(--border-30); white-space: nowrap; font-size: 12px;">Pareto English</span>
             <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
               ${userLabelHtml} · Ур. ${escapeHtml(currentLevel)}
             </span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
             ${!isOnline ? `
               <span id="network-status-badge" title="Нет подключения к интернету. Прогресс сохраняется локально." style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #ca8a04; background: #fefce8; border: 1px solid #fde047; white-space: nowrap;">
                 <span style="width: 6px; height: 6px; border-radius: 50%; background: #ca8a04; display: inline-block;"></span>
@@ -1660,30 +1649,6 @@ document.addEventListener('DOMContentLoaded', () => {
         <div id="keyboard"></div>
       </div>
     `;
-
-    const headerTenseBtn = document.getElementById('header-tense-btn');
-    if (headerTenseBtn) {
-      headerTenseBtn.onclick = () => {
-        if (isTestMode) return;
-        switchToTenseMatchStage();
-      };
-    }
-
-    const headerWordsBtn = document.getElementById('header-words-btn');
-    if (headerWordsBtn) {
-      headerWordsBtn.onclick = () => {
-        if (isTestMode) return;
-        switchToWordsStage();
-      };
-    }
-
-    const headerHelpBtn = document.getElementById('header-help-btn');
-    if (headerHelpBtn) {
-      headerHelpBtn.onclick = () => {
-        hideHelpBubble();
-        openSimpleHint(currentLevel);
-      };
-    }
 
     renderTimerStatusBar({
       containerId: 'timer-status-bar-container',
