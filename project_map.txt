@@ -39,6 +39,7 @@
 ./src/components/settingsModal.js
 ./src/components/simpleHint.js
 ./src/components/teachersModal.js
+./src/components/tenseMatchInstruction.js
 ./src/components/tenseMatchLevel.js
 ./src/components/timerStatusBar.js
 ./src/components/wordBuilder.css
@@ -66,6 +67,7 @@
 ./src/utils/caretHandle.js
 ./src/utils/categoryPreferences.js
 ./src/utils/externalAnalytics.js
+./src/utils/funnelSchema.js
 ./src/utils/funnelTracker.js
 ./src/utils/hicksDisclosure.js
 ./src/utils/indexingControl.js
@@ -123,14 +125,14 @@
 997: function buildMonthsViewHtml() {
 1054: function buildYearsViewHtml() {
 --- ./src/components/admin.js ---
-32: function ensureAdminModalElement() {
-58: function hideAdminModalDom() {
-72: function handleProfileBackToList() {
-154: function getTabButtonStyle(tabName) {
-170: function renderAdminMainView() {
-224: function renderPhrasesTab() {
-605: function filterAndRenderUsers(searchTerm) {
-803: function renderFunnelCardHtml(funnel) {
+34: function ensureAdminModalElement() {
+60: function hideAdminModalDom() {
+74: function handleProfileBackToList() {
+156: function getTabButtonStyle(tabName) {
+172: function renderAdminMainView() {
+214: function renderPhrasesTab() {
+363: function filterAndRenderUsers(searchTerm) {
+403: function renderFunnelCardHtml(funnel, diag) {
 --- ./src/components/keyboard.js ---
 4: function shouldAutoCapitalize(getInputState) {
 --- ./src/components/howToLearnModal.js ---
@@ -139,8 +141,8 @@
 156: function getHowToLearnModalElement() {
 167: function hideHowToLearnModalDom() {
 --- ./src/components/tenseMatchLevel.js ---
-78: function escapeHtml(value) {
-86: function shuffleDistinct(items, expectedOrder) {
+79: function escapeHtml(value) {
+87: function shuffleDistinct(items, expectedOrder) {
 --- ./src/components/simpleHint.js ---
 107: function getHintConfigForLevel(level = 1) {
 130: function ensureHintStyles() {
@@ -212,10 +214,12 @@
 183: function markHasRegisteredBefore() {
 189: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
-31: function extractDate(rawVal) {
-51: function addNestedNumericMap(target, source) {
-61: function extractDottedBucket(docData, prefix) {
-388: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
+18: function extractDate(rawVal) {
+34: function addNestedNumericMap(target, source) {
+44: function extractDottedBucket(docData, prefix) {
+66: function buildRowsFromSteps(stepsTotals = {}) {
+120: function ingestSourceMap(targetMap, docItem, prefix) {
+407: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
 --- ./src/utils/speechFeedback.js ---
 29: function pickVoiceByLang(langPrefix, preferredKeywords = []) {
 --- ./src/utils/statsTracker.js ---
@@ -251,18 +255,19 @@
 51: function ensureAuthPromptStyles() {
 93: function getOrCreateModalElement() {
 --- ./src/utils/funnelTracker.js ---
-33: function safeSessionGet(key) {
-41: function safeSessionSet(key, val) {
-47: function getOrCreateSessionId() {
-56: function readSeenSteps() {
-66: function writeSeenSteps(setObj) {
-70: function sanitizeSourceKey(raw) {
-99: function readPendingDeltas() {
-109: function writePendingDeltas(mapObj) {
-120: function addPendingDelta(dateKey, fieldPath, delta = 1) {
-127: function getPlatformBucket() {
-135: function isStandalonePwa() {
-192: function scheduleFlush() {
+37: function safeSessionGet(key) {
+45: function safeSessionSet(key, val) {
+51: function getOrCreateSessionId() {
+60: function getOrCreateAttribution() {
+78: function readSeenSteps() {
+88: function writeSeenSteps(setObj) {
+92: function readPendingDeltas() {
+102: function writePendingDeltas(mapObj) {
+113: function addPendingDelta(dateKey, fieldPath, delta = 1) {
+120: function saveDiagnostic(patch) {
+152: function getPlatformBucket() {
+160: function isStandalonePwa() {
+230: function scheduleFlush() {
 --- ./src/utils/externalAnalytics.js ---
 9: function hasValidMetrikaId(counterId) {
 14: function injectExternalScript(src, { async = true, defer = false, id = '' } = {}) {

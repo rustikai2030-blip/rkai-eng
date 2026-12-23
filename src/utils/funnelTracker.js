@@ -2,28 +2,32 @@
 import { doc, setDoc, increment, serverTimestamp } from 'firebase/firestore';
 import { db, isProductionHost } from '../firebase.js';
 import { getLocalDateKey } from './statsTracker.js';
+import {
+  FUNNEL_CORE_STEP_KEYS,
+  extractAdAttribution,
+  sanitizeKeyPart
+} from './funnelSchema.js';
 
 const SESSION_STORAGE_KEY = 'rkai_funnel_sid_v1';
+const ATTRIBUTION_STORAGE_KEY = 'rkai_funnel_attr_v1';
 const SEEN_STEPS_KEY = 'rkai_funnel_seen_v1';
 const PENDING_DELTAS_KEY = 'rkai_funnel_pending_v1';
-const FLUSH_DEBOUNCE_MS = 4000;
-const MAX_BATCH_EVENTS = 25;
+const DIAGNOSTIC_STORAGE_KEY = 'rkai_funnel_diag_v1';
+const FLUSH_DEBOUNCE_MS = 3500;
+const MAX_BATCH_DATES = 25;
 
 export const FUNNEL_STEPS = Object.freeze([
-  'landing_open',
-  'first_task_shown',
-  'first_answer_submit',
-  'first_correct_answer',
-  'auth_prompt_shown',
-  'auth_prompt_dismissed',
-  'auth_modal_opened',
-  'auth_method_selected',
-  'auth_submit_error',
-  'auth_success',
+  ...FUNNEL_CORE_STEP_KEYS,
+  'words_stage_opened',
+  'letters_mode_opened',
   'intro_opened',
   'test_started',
   'test_aborted',
-  'test_passed'
+  'test_passed',
+  'auth_prompt_shown',
+  'auth_prompt_dismissed',
+  'auth_modal_cancelled',
+  'auth_submit_error'
 ]);
 
 let flushTimerId = null;
@@ -53,6 +57,24 @@ function getOrCreateSessionId() {
   return sid;
 }
 
+function getOrCreateAttribution() {
+  try {
+    const raw = safeSessionGet(ATTRIBUTION_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.source) return parsed;
+    }
+  } catch (_) {}
+
+  const attr = extractAdAttribution();
+  safeSessionSet(ATTRIBUTION_STORAGE_KEY, JSON.stringify(attr));
+  return attr;
+}
+
+export function detectTrafficSource() {
+  return getOrCreateAttribution().source || 'direct';
+}
+
 function readSeenSteps() {
   try {
     const raw = safeSessionGet(SEEN_STEPS_KEY);
@@ -64,36 +86,7 @@ function readSeenSteps() {
 }
 
 function writeSeenSteps(setObj) {
-  safeSessionSet(SEEN_STEPS_KEY, JSON.stringify(Array.from(setObj).slice(-120)));
-}
-
-function sanitizeSourceKey(raw) {
-  const cleaned = String(raw || 'direct')
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, '_')
-    .slice(0, 32);
-  return cleaned || 'direct';
-}
-
-export function detectTrafficSource() {
-  if (typeof window === 'undefined') return 'direct';
-  try {
-    const params = new URLSearchParams(window.location.search || '');
-    const utmSource = params.get('utm_source') || params.get('utm_medium') || params.get('src');
-    if (utmSource) return sanitizeSourceKey(utmSource);
-
-    const ref = document.referrer || '';
-    if (!ref) return 'direct';
-    const host = new URL(ref).hostname.toLowerCase();
-    if (host.includes('tiktok')) return 'tiktok';
-    if (host.includes('youtube') || host.includes('youtu.be')) return 'youtube';
-    if (host.includes('google')) return 'google';
-    if (host.includes('yandex') || host.includes('ya.ru')) return 'yandex';
-    if (host.includes('t.me') || host.includes('telegram')) return 'telegram';
-    return sanitizeSourceKey(host);
-  } catch (_) {
-    return 'direct';
-  }
+  safeSessionSet(SEEN_STEPS_KEY, JSON.stringify(Array.from(setObj).slice(-160)));
 }
 
 function readPendingDeltas() {
@@ -124,6 +117,38 @@ function addPendingDelta(dateKey, fieldPath, delta = 1) {
   writePendingDeltas(pending);
 }
 
+function saveDiagnostic(patch) {
+  try {
+    const prevRaw = localStorage.getItem(DIAGNOSTIC_STORAGE_KEY);
+    const prev = prevRaw ? JSON.parse(prevRaw) : {};
+    const next = {
+      ...prev,
+      ...patch,
+      updatedAtIso: new Date().toISOString()
+    };
+    localStorage.setItem(DIAGNOSTIC_STORAGE_KEY, JSON.stringify(next));
+  } catch (_) {}
+}
+
+export function getFunnelDiagnostics() {
+  try {
+    const raw = localStorage.getItem(DIAGNOSTIC_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const pending = readPendingDeltas();
+    const pendingCount = Object.values(pending).reduce(
+      (acc, fields) => acc + Object.values(fields || {}).reduce((s, n) => s + (Number(n) || 0), 0),
+      0
+    );
+    return {
+      lastFlushOkAt: parsed.lastFlushOkAt || null,
+      lastError: parsed.lastError || null,
+      pendingDeltasCount: pendingCount
+    };
+  } catch (_) {
+    return { lastFlushOkAt: null, lastError: null, pendingDeltasCount: 0 };
+  }
+}
+
 function getPlatformBucket() {
   if (typeof navigator === 'undefined') return 'other';
   const ua = navigator.userAgent || '';
@@ -140,10 +165,6 @@ function isStandalonePwa() {
   );
 }
 
-/**
- * Записывает шаг воронки (с дедупликацией за сессию по умолчанию).
- * Не блокирует UI и не делает мгновенных сетевых запросов на каждый клик.
- */
 export function trackFunnelStep(step, { oncePerSession = true, meta = {} } = {}) {
   if (!step || typeof window === 'undefined') return;
   if (!isProductionHost() && meta?.forceInDev !== true) return;
@@ -159,33 +180,50 @@ export function trackFunnelStep(step, { oncePerSession = true, meta = {} } = {})
   }
 
   const dateKey = getLocalDateKey();
-  const sourceKey = detectTrafficSource();
+  const attr = getOrCreateAttribution();
+  const sourceKey = sanitizeKeyPart(attr.source, 'direct', 32);
+  const campaignKey = sanitizeKeyPart(attr.campaign, 'none', 32);
+  const sourceCampaignKey = campaignKey !== 'none' ? `${sourceKey}__${campaignKey}` : sourceKey;
   const platform = getPlatformBucket();
 
   addPendingDelta(dateKey, `steps.${step}`, 1);
   addPendingDelta(dateKey, `sources.${sourceKey}.${step}`, 1);
+  addPendingDelta(dateKey, `sourceCampaigns.${sourceCampaignKey}.${step}`, 1);
   addPendingDelta(dateKey, `platforms.${platform}`, 1);
-  addPendingDelta(dateKey, `lastDropoff.${step}`, 1);
 
-  if (step === 'landing_open' && isStandalonePwa()) {
-    addPendingDelta(dateKey, 'pwaStandaloneOpens', 1);
+  if (step === 'landing_open') {
+    addPendingDelta(dateKey, `clickIds.${sanitizeKeyPart(attr.clickId, 'none', 16)}`, 1);
+    if (isStandalonePwa()) {
+      addPendingDelta(dateKey, 'pwaStandaloneOpens', 1);
+    }
   }
+
   if (meta?.method) {
-    const methodKey = sanitizeSourceKey(meta.method);
+    const methodKey = sanitizeKeyPart(meta.method, 'unknown', 24);
     addPendingDelta(dateKey, `authMethods.${methodKey}`, 1);
   }
 
   scheduleFlush();
 }
 
-/**
- * Фиксирует последний шаг сессии перед уходом (для оценки точки отвала).
- */
 export function trackFunnelExit(lastStep) {
   if (!lastStep || typeof window === 'undefined') return;
   if (!isProductionHost()) return;
+
+  const sid = getOrCreateSessionId();
+  const exitKey = `${sid}:exit:${lastStep}`;
+  const seen = readSeenSteps();
+  if (seen.has(exitKey)) return;
+  seen.add(exitKey);
+  writeSeenSteps(seen);
+
   const dateKey = getLocalDateKey();
-  addPendingDelta(dateKey, `exitAt.${sanitizeSourceKey(lastStep)}`, 1);
+  const attr = getOrCreateAttribution();
+  const sourceKey = sanitizeKeyPart(attr.source, 'direct', 32);
+  const stepKey = sanitizeKeyPart(lastStep, 'landing_open', 32);
+
+  addPendingDelta(dateKey, `exitAt.${stepKey}`, 1);
+  addPendingDelta(dateKey, `sourceExits.${sourceKey}.${stepKey}`, 1);
   flushFunnelNow();
 }
 
@@ -207,7 +245,7 @@ export async function flushFunnelNow() {
 
   isFlushing = true;
   try {
-    for (const dateKey of dateKeys.slice(0, MAX_BATCH_EVENTS)) {
+    for (const dateKey of dateKeys.slice(0, MAX_BATCH_DATES)) {
       const fields = pending[dateKey];
       if (!fields || typeof fields !== 'object') continue;
 
@@ -228,8 +266,9 @@ export async function flushFunnelNow() {
       delete pending[dateKey];
     }
     writePendingDeltas(pending);
-  } catch (_) {
-    // Оставляем в localStorage для следующей попытки при появлении сети
+    saveDiagnostic({ lastFlushOkAt: new Date().toISOString(), lastError: null });
+  } catch (err) {
+    saveDiagnostic({ lastError: String(err?.message || err || 'firestore_write_failed').slice(0, 180) });
   } finally {
     isFlushing = false;
   }
@@ -239,18 +278,19 @@ export function initFunnelLifecycle(getLastStepFn) {
   if (lifecycleBound || typeof window === 'undefined') return;
   lifecycleBound = true;
 
-  // Засчитываем вход по рекламе/ссылке один раз на сессию
+  getOrCreateAttribution();
   trackFunnelStep('landing_open', { oncePerSession: true });
+
+  const handleExit = () => {
+    const lastStep = typeof getLastStepFn === 'function' ? getLastStepFn() : 'landing_open';
+    trackFunnelExit(lastStep);
+  };
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
-      const lastStep = typeof getLastStepFn === 'function' ? getLastStepFn() : 'landing_open';
-      trackFunnelExit(lastStep);
+      handleExit();
     }
   });
 
-  window.addEventListener('pagehide', () => {
-    const lastStep = typeof getLastStepFn === 'function' ? getLastStepFn() : 'landing_open';
-    trackFunnelExit(lastStep);
-  });
+  window.addEventListener('pagehide', handleExit);
 }

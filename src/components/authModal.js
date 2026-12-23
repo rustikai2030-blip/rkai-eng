@@ -55,9 +55,14 @@ function ensureStyles() {
   document.head.appendChild(style);
 }
 
-export function closeAuthModal() {
+export function closeAuthModal({ cancelled = false } = {}) {
   const modal = document.getElementById(AUTH_MODAL_ID);
-  if (modal) modal.classList.remove('open');
+  if (modal && modal.classList.contains('open')) {
+    modal.classList.remove('open');
+    if (cancelled) {
+      trackFunnelStep('auth_modal_cancelled', { oncePerSession: false });
+    }
+  }
 }
 
 export function openAuthModal({
@@ -126,7 +131,7 @@ export function openAuthModal({
 
     modal.classList.add('open');
 
-    modal.querySelector('#am-close-btn').onclick = closeAuthModal;
+    modal.querySelector('#am-close-btn').onclick = () => closeAuthModal({ cancelled: true });
     modal.querySelectorAll('.am-tab').forEach((tab) => {
       tab.onclick = () => {
         mode = tab.getAttribute('data-mode');
@@ -167,7 +172,7 @@ export function openAuthModal({
           oncePerSession: true,
           meta: { method: mode === 'register' ? 'password_register' : 'password_login' }
         });
-        closeAuthModal();
+        closeAuthModal({ cancelled: false });
       } catch (err) {
         trackFunnelStep('auth_submit_error', {
           oncePerSession: false,
@@ -197,7 +202,7 @@ export function openAuthModal({
           oncePerSession: true,
           meta: { method: 'google' }
         });
-        closeAuthModal();
+        closeAuthModal({ cancelled: false });
       } catch (err) {
         trackFunnelStep('auth_submit_error', {
           oncePerSession: false,

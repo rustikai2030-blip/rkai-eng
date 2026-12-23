@@ -405,6 +405,7 @@ document.addEventListener('DOMContentLoaded', () => {
       unlockModeTabs();
       preferredInputMode = 'letters';
       saveInputMode('letters');
+      recordStep('letters_mode_opened', { oncePerSession: true });
       clearAnswerBuffers();
       lastFeedback = '';
       cleanup();
@@ -455,6 +456,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     entryStage = 'words';
     saveEntryStage('words');
+    recordStep('first_interaction', { oncePerSession: true });
+    recordStep('words_stage_opened', { oncePerSession: true });
     if (isWordBuilderAvailableForLevel(currentLevel)) {
       preferredInputMode = 'words';
       saveInputMode('words');
@@ -638,7 +641,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (credential && credential.user) {
         hasRegisteredBefore = true;
         markHasRegisteredBefore();
-        lastFunnelStep = 'auth_success';
+        recordStep('auth_success', { oncePerSession: true, meta: { method: 'google' } });
       }
     } catch (error) {
       if (error?.code !== 'auth/popup-closed-by-user' && error?.code !== 'auth/cancelled-popup-request') {
@@ -668,7 +671,10 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           hasRegisteredBefore = true;
           markHasRegisteredBefore();
-          lastFunnelStep = 'auth_success';
+          recordStep('auth_success', {
+            oncePerSession: true,
+            meta: { method: mode === 'register' ? 'password_register' : 'password_login' }
+          });
         } catch (error) {
           throw new Error(mapAuthErrorMessage(error));
         } finally {
@@ -711,7 +717,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     hasPromptedRegistrationAfterTest = true;
-    lastFunnelStep = 'auth_prompt_shown';
+    recordStep('auth_prompt_shown', { oncePerSession: true });
 
     openAuthPromptModal({
       hasRegisteredBefore,
@@ -732,6 +738,7 @@ document.addEventListener('DOMContentLoaded', () => {
     hideHelpBubble();
     clearPendingAdvance();
     stopErrorSpeech();
+    recordStep('first_interaction', { oncePerSession: true });
     const available = getAvailableCategoriesForLevel(currentLevel);
     if (!available.includes(cat)) return;
 
@@ -1171,7 +1178,6 @@ document.addEventListener('DOMContentLoaded', () => {
       currentUser = user;
       hasRegisteredBefore = true;
       markHasRegisteredBefore();
-      recordStep('auth_success', { oncePerSession: true });
       await initUserProfile(user);
 
       const userRef = doc(db, "users", user.uid);
@@ -1450,6 +1456,7 @@ document.addEventListener('DOMContentLoaded', () => {
   ) {
     if (isAdvancingAfterSpeech) return;
 
+    recordStep('first_interaction', { oncePerSession: true });
     recordStep('first_answer_submit', { oncePerSession: true });
     if (isCorrect) {
       recordStep('first_correct_answer', { oncePerSession: true });
@@ -1876,6 +1883,7 @@ document.addEventListener('DOMContentLoaded', () => {
         hideHelpBubble();
         clearPendingAdvance();
         stopErrorSpeech();
+        recordStep('first_interaction', { oncePerSession: true });
         openSettingsModal({
           user: currentUser,
           currentLevel,
@@ -1883,7 +1891,10 @@ document.addEventListener('DOMContentLoaded', () => {
           onToggleEnglishSpeech: (enabled) => {
             isEnglishPhraseSpeechActive = Boolean(enabled);
           },
-          onRequestAuth: () => openAuthDialog(hasRegisteredBefore ? 'login' : 'register')
+          onRequestAuth: () => {
+            recordStep('auth_entry_clicked', { oncePerSession: false, meta: { dedupeSuffix: 'settings' } });
+            openAuthDialog(hasRegisteredBefore ? 'login' : 'register');
+          }
         });
       },
       onOpenPreviousTask: () => {
@@ -1891,6 +1902,7 @@ document.addEventListener('DOMContentLoaded', () => {
         hideHelpBubble();
         clearPendingAdvance();
         stopErrorSpeech();
+        recordStep('first_interaction', { oncePerSession: true });
         openPreviousTaskModal({
           onClose: () => {
             const inputEl = document.getElementById('answer-display');
@@ -1920,6 +1932,7 @@ document.addEventListener('DOMContentLoaded', () => {
         containerId: 'tense-match-root',
         initialPronounIndex: tensePronounCursor,
         onPlaySuccessSound: () => {
+          recordStep('first_interaction', { oncePerSession: true });
           if (isSoundEnabled) playSound('success');
         },
         onSpeakPhrase: (phrase) => {
@@ -1931,7 +1944,10 @@ document.addEventListener('DOMContentLoaded', () => {
           tensePronounCursor = nextPronounIndex;
         },
         onGoToWords: switchToWordsStage,
-        onOpenHelp: () => openSimpleHint(currentLevel)
+        onOpenHelp: () => {
+          recordStep('first_interaction', { oncePerSession: true });
+          openSimpleHint(currentLevel);
+        }
       });
     } else if (!isEnglishToRussian) {
       const modeLettersBtn = document.getElementById('mode-letters-btn');
@@ -1943,6 +1959,8 @@ document.addEventListener('DOMContentLoaded', () => {
           unlockModeTabs();
           preferredInputMode = 'letters';
           saveInputMode('letters');
+          recordStep('first_interaction', { oncePerSession: true });
+          recordStep('letters_mode_opened', { oncePerSession: true });
           clearAnswerBuffers();
           lastFeedback = '';
           renderTrainer();
@@ -1956,6 +1974,8 @@ document.addEventListener('DOMContentLoaded', () => {
           unlockModeTabs();
           preferredInputMode = 'words';
           saveInputMode('words');
+          recordStep('first_interaction', { oncePerSession: true });
+          recordStep('words_stage_opened', { oncePerSession: true });
           clearAnswerBuffers();
           lastFeedback = '';
           renderTrainer();
@@ -1972,6 +1992,7 @@ document.addEventListener('DOMContentLoaded', () => {
           tokens: wordBuilderTokens,
           disabled: isAdvancingAfterSpeech,
           onChange: (nextTokens, sentence) => {
+            recordStep('first_interaction', { oncePerSession: true });
             wordBuilderTokens = nextTokens;
             currentInput = sentence;
           },
@@ -1999,6 +2020,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
           const placeCaretAtClientX = (clientX) => {
             if (isAdvancingAfterSpeech || typeof clientX !== 'number') return;
+            recordStep('first_interaction', { oncePerSession: true });
             currentInput = inputEl.value;
             const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
             setCustomInputValueWithCaret(inputEl, currentInput, targetCaret);
@@ -2040,6 +2062,7 @@ document.addEventListener('DOMContentLoaded', () => {
           },
           onInput: (char) => {
             if (isAdvancingAfterSpeech || !inputEl) return;
+            recordStep('first_interaction', { oncePerSession: true });
             const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
             const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
             const val = inputEl.value;
@@ -2057,6 +2080,7 @@ document.addEventListener('DOMContentLoaded', () => {
           },
           onBackspace: () => {
             if (isAdvancingAfterSpeech || !inputEl) return;
+            recordStep('first_interaction', { oncePerSession: true });
             const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
             const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
             const val = inputEl.value;
@@ -2089,6 +2113,7 @@ document.addEventListener('DOMContentLoaded', () => {
           },
           onSpace: () => {
             if (isAdvancingAfterSpeech || !inputEl) return;
+            recordStep('first_interaction', { oncePerSession: true });
             const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
             const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
             const val = inputEl.value;
@@ -2157,6 +2182,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const startTestBtn = document.getElementById('start-test-btn');
     if (startTestBtn) {
       startTestBtn.onclick = () => {
+        recordStep('first_interaction', { oncePerSession: true });
         const lvlTestCfg = getActiveLevelTestConfig(currentLevel);
         const testMins = Math.floor(lvlTestCfg.timeSeconds / 60);
         const testSecs = lvlTestCfg.timeSeconds % 60;
@@ -2199,7 +2225,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const loginTriggerBtn = document.getElementById('login-trigger-btn');
     if (loginTriggerBtn) {
-      loginTriggerBtn.onclick = () => openAuthDialog(hasRegisteredBefore ? 'login' : 'register');
+      loginTriggerBtn.onclick = () => {
+        recordStep('first_interaction', { oncePerSession: true });
+        recordStep('auth_entry_clicked', { oncePerSession: false, meta: { dedupeSuffix: 'header' } });
+        openAuthDialog(hasRegisteredBefore ? 'login' : 'register');
+      };
     }
 
     const logoutBtn = document.getElementById('logout-btn');

@@ -1,715 +1,4 @@
 
-=== FILE: src/components/tenseMatchLevel.js ===
-// src/components/tenseMatchLevel.js
-import { createDragSwapController } from './dragSwapController.js';
-
-const PRONOUN_CYCLES = Object.freeze([
-  {
-    key: 'I',
-    label: 'I',
-    rows: [
-      { id: 'future', ru: 'Я буду работать', en: 'I will work' },
-      { id: 'present', ru: 'Я работаю', en: 'I work' },
-      { id: 'past', ru: 'Я работал', en: 'I worked' }
-    ]
-  },
-  {
-    key: 'You',
-    label: 'You',
-    rows: [
-      { id: 'future', ru: 'Ты будешь работать', en: 'You will work' },
-      { id: 'present', ru: 'Ты работаешь', en: 'You work' },
-      { id: 'past', ru: 'Ты работал', en: 'You worked' }
-    ]
-  },
-  {
-    key: 'We',
-    label: 'We',
-    rows: [
-      { id: 'future', ru: 'Мы будем работать', en: 'We will work' },
-      { id: 'present', ru: 'Мы работаем', en: 'We work' },
-      { id: 'past', ru: 'Мы работали', en: 'We worked' }
-    ]
-  },
-  {
-    key: 'They',
-    label: 'They',
-    rows: [
-      { id: 'future', ru: 'Они будут работать', en: 'They will work' },
-      { id: 'present', ru: 'Они работают', en: 'They work' },
-      { id: 'past', ru: 'Они работали', en: 'They worked' }
-    ]
-  },
-  {
-    key: 'He',
-    label: 'He',
-    rows: [
-      { id: 'future', ru: 'Он будет работать', en: 'He will work' },
-      { id: 'present', ru: 'Он работает', en: 'He works' },
-      { id: 'past', ru: 'Он работал', en: 'He worked' }
-    ]
-  },
-  {
-    key: 'She',
-    label: 'She',
-    rows: [
-      { id: 'future', ru: 'Она будет работать', en: 'She will work' },
-      { id: 'present', ru: 'Она работает', en: 'She works' },
-      { id: 'past', ru: 'Она работала', en: 'She worked' }
-    ]
-  },
-  {
-    key: 'It',
-    label: 'It',
-    rows: [
-      { id: 'future', ru: 'Оно будет работать', en: 'It will work' },
-      { id: 'present', ru: 'Оно работает', en: 'It works' },
-      { id: 'past', ru: 'Оно работало', en: 'It worked' }
-    ]
-  }
-]);
-
-const TASKS_PER_ROUND = 3;
-
-const COMPLETION_COPY = Object.freeze({
-  badge: `Раунд завершён (${TASKS_PER_ROUND}/${TASKS_PER_ROUND})`,
-  title: 'Отлично! Выберите следующий шаг',
-  subtitle: 'Можно закрепить 3 времени Simple на следующих местоимениях или перейти к сборке фраз из слов.'
-});
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function shuffleDistinct(items, expectedOrder) {
-  const arr = [...items];
-  if (arr.length < 2) return arr;
-
-  for (let attempt = 0; attempt < 8; attempt++) {
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [arr[i], arr[j]] = [arr[j], arr[i]];
-    }
-    const isSameAsExpected = arr.every((item, idx) => item.id === expectedOrder[idx]);
-    if (!isSameAsExpected) {
-      return arr;
-    }
-  }
-
-  return [arr[1], arr[2], arr[0]];
-}
-
-export function setupTenseMatchLevel({
-  containerId = 'tense-match-root',
-  initialPronounIndex = 0,
-  onPlaySuccessSound = null,
-  onSpeakPhrase = null,
-  onRoundComplete = null,
-  onGoToWords = null,
-  onOpenHelp = null
-}) {
-  const container = document.getElementById(containerId);
-  if (!container) {
-    return { destroy: () => {} };
-  }
-
-  let pronounCursor = Math.abs(Number(initialPronounIndex) || 0) % PRONOUN_CYCLES.length;
-  let roundTaskNumber = 1; // 1..3
-  let selectedRightIndex = null;
-  let isSolved = false;
-  let isRoundFinished = false;
-  let rightTiles = [];
-  let currentCycle = PRONOUN_CYCLES[pronounCursor];
-  let dragController = null;
-
-  function destroyDragController() {
-    if (dragController) {
-      dragController.destroy();
-      dragController = null;
-    }
-  }
-
-  function buildTaskForCurrentCursor() {
-    currentCycle = PRONOUN_CYCLES[pronounCursor];
-    const expectedOrder = currentCycle.rows.map((r) => r.id);
-    const pool = currentCycle.rows.map((r) => ({ id: r.id, en: r.en }));
-    rightTiles = shuffleDistinct(pool, expectedOrder);
-    selectedRightIndex = null;
-    isSolved = false;
-  }
-
-  function checkSolvedState() {
-    const solved = currentCycle.rows.every((row, idx) => rightTiles[idx]?.id === row.id);
-    if (solved && !isSolved) {
-      isSolved = true;
-      selectedRightIndex = null;
-      if (typeof onPlaySuccessSound === 'function') {
-        onPlaySuccessSound();
-      }
-      if (typeof onSpeakPhrase === 'function') {
-        onSpeakPhrase(currentCycle.rows[1]?.en || currentCycle.rows[0]?.en || '');
-      }
-    }
-  }
-
-  function runFlipSwapAnimation(fromIndex, toIndex, rectsBefore = null) {
-    const gridEl = container.querySelector('.tense-match-grid');
-    if (!gridEl) return;
-
-    const tiles = Array.from(gridEl.querySelectorAll('[data-right-index]'));
-    const fromEl = tiles[fromIndex];
-    const toEl = tiles[toIndex];
-    if (!fromEl || !toEl) return;
-
-    const rectFromAfter = fromEl.getBoundingClientRect();
-    const rectToAfter = toEl.getBoundingClientRect();
-
-    const rectFromBefore = rectsBefore?.get(fromIndex) || rectToAfter;
-    const rectToBefore = rectsBefore?.get(toIndex) || rectFromAfter;
-
-    const deltaFromY = rectFromBefore.top - rectFromAfter.top;
-    const deltaToY = rectToBefore.top - rectToAfter.top;
-
-    [
-      { el: fromEl, dy: deltaFromY },
-      { el: toEl, dy: deltaToY }
-    ].forEach(({ el, dy }) => {
-      if (!dy) return;
-      el.style.transition = 'none';
-      el.style.transform = `translate3d(0, ${dy}px, 0)`;
-      el.style.zIndex = '2';
-
-      requestAnimationFrame(() => {
-        el.style.transition = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
-        el.style.transform = 'translate3d(0, 0, 0)';
-        setTimeout(() => {
-          el.style.transition = '';
-          el.style.transform = '';
-          el.style.zIndex = '';
-        }, 280);
-      });
-    });
-  }
-
-  function swapTiles(fromIndex, toIndex, rectsBefore = null) {
-    if (isSolved || isRoundFinished) return;
-    if (
-      fromIndex === toIndex ||
-      fromIndex < 0 ||
-      toIndex < 0 ||
-      fromIndex >= rightTiles.length ||
-      toIndex >= rightTiles.length
-    ) {
-      return;
-    }
-
-    const temp = rightTiles[fromIndex];
-    rightTiles[fromIndex] = rightTiles[toIndex];
-    rightTiles[toIndex] = temp;
-    selectedRightIndex = null;
-
-    checkSolvedState();
-    render();
-    runFlipSwapAnimation(fromIndex, toIndex, rectsBefore);
-  }
-
-  function advanceToNextTask() {
-    pronounCursor = (pronounCursor + 1) % PRONOUN_CYCLES.length;
-    if (roundTaskNumber >= TASKS_PER_ROUND) {
-      isRoundFinished = true;
-      if (typeof onRoundComplete === 'function') {
-        onRoundComplete({ completedTasks: TASKS_PER_ROUND, nextPronounIndex: pronounCursor });
-      }
-      render();
-      return;
-    }
-    roundTaskNumber += 1;
-    buildTaskForCurrentCursor();
-    render();
-  }
-
-  function startAnotherRound() {
-    isRoundFinished = false;
-    roundTaskNumber = 1;
-    buildTaskForCurrentCursor();
-    render();
-  }
-
-  function handleRightTileTap(index) {
-    if (isSolved || isRoundFinished) return;
-
-    if (selectedRightIndex === null) {
-      selectedRightIndex = index;
-      render();
-      return;
-    }
-
-    if (selectedRightIndex === index) {
-      selectedRightIndex = null;
-      render();
-      return;
-    }
-
-    const gridEl = container.querySelector('.tense-match-grid');
-    const rectsBefore = new Map();
-    if (gridEl) {
-      gridEl.querySelectorAll('[data-right-index]').forEach((el) => {
-        const idx = Number(el.getAttribute('data-right-index'));
-        rectsBefore.set(idx, el.getBoundingClientRect());
-      });
-    }
-
-    swapTiles(selectedRightIndex, index, rectsBefore);
-  }
-
-  function render() {
-    destroyDragController();
-
-    if (isRoundFinished) {
-      container.innerHTML = `
-        <div class="tense-match-panel tense-match-panel--complete">
-          <div class="tense-match-complete-badge">${escapeHtml(COMPLETION_COPY.badge)}</div>
-          <h2 class="tense-match-complete-title">${escapeHtml(COMPLETION_COPY.title)}</h2>
-          <p class="tense-match-complete-sub">
-            ${escapeHtml(COMPLETION_COPY.subtitle)}
-          </p>
-          <div class="tense-match-complete-actions">
-            <button type="button" id="tense-go-words-btn" class="tense-match-btn tense-match-btn--primary">
-              Перейти к словам
-            </button>
-            <button type="button" id="tense-next-round-btn" class="tense-match-btn tense-match-btn--secondary">
-              Еще раунд
-            </button>
-          </div>
-        </div>
-      `;
-
-      const wordsBtn = container.querySelector('#tense-go-words-btn');
-      if (wordsBtn) {
-        wordsBtn.addEventListener('click', () => {
-          if (typeof onGoToWords === 'function') {
-            onGoToWords();
-          }
-        });
-      }
-
-      const nextRoundBtn = container.querySelector('#tense-next-round-btn');
-      if (nextRoundBtn) {
-        nextRoundBtn.addEventListener('click', startAnotherRound);
-      }
-      return;
-    }
-
-    const rowsHtml = currentCycle.rows.map((row, idx) => {
-      const tile = rightTiles[idx];
-      const isSelected = selectedRightIndex === idx;
-      const isRowMatched = tile && tile.id === row.id;
-      const rightStateClass = isSolved
-        ? 'is-solved'
-        : isSelected
-          ? 'is-selected'
-          : isRowMatched
-            ? 'is-matched-hint'
-            : '';
-
-      return `
-        <div class="tense-match-row">
-          <div class="tense-tile tense-tile--ru ${isSolved ? 'is-solved' : ''}">
-            ${escapeHtml(row.ru)}
-          </div>
-          <button
-            type="button"
-            class="tense-tile tense-tile--en tense-tile--draggable ${rightStateClass}"
-            data-right-index="${idx}"
-            ${isSolved ? 'disabled' : ''}
-            aria-pressed="${isSelected ? 'true' : 'false'}"
-            aria-label="Перетащите плашку ${escapeHtml(tile?.en || '')} в нужную строку"
-          >
-            <span class="tense-tile__grip" aria-hidden="true">⋮⋮</span>
-            <span class="tense-tile__text">${escapeHtml(tile?.en || '')}</span>
-          </button>
-        </div>
-      `;
-    }).join('');
-
-    container.innerHTML = `
-      <div class="tense-match-panel ${isSolved ? 'is-solved' : ''}">
-        <div class="tense-match-meta">
-          <span class="tense-match-pronoun">Местоимение: <strong>${escapeHtml(currentCycle.label)}</strong></span>
-          <span class="tense-match-progress">Задание ${roundTaskNumber} / ${TASKS_PER_ROUND}</span>
-        </div>
-
-        <div class="tense-match-grid" role="group" aria-label="Сопоставление времён Simple">
-          ${rowsHtml}
-        </div>
-
-        <div class="tense-match-footer">
-          ${isSolved ? `
-            <div class="tense-match-status is-ok">Собрано верно — Simple (Future / Present / Past)</div>
-            <button type="button" id="tense-next-btn" class="tense-match-btn tense-match-btn--primary">
-              Дальше
-            </button>
-          ` : `
-            <div class="tense-match-status">
-              ${selectedRightIndex === null
-                ? 'Удерживайте и перетащите английскую плашку в нужную строку (или выберите две по очереди)'
-                : 'Перетащите плашку или нажмите на вторую для обмена'}
-            </div>
-            <button type="button" id="tense-skip-to-words-btn" class="tense-match-link-btn">
-              Открыть подсказку
-            </button>
-          `}
-        </div>
-      </div>
-    `;
-
-    const gridEl = container.querySelector('.tense-match-grid');
-    if (gridEl && !isSolved) {
-      dragController = createDragSwapController({
-        container: gridEl,
-        itemSelector: '[data-right-index]',
-        getIndex: (el) => Number(el.getAttribute('data-right-index')),
-        canDrag: () => !isSolved && !isRoundFinished,
-        onSwap: swapTiles,
-        onTap: handleRightTileTap
-      });
-    }
-
-    const nextBtn = container.querySelector('#tense-next-btn');
-    if (nextBtn) {
-      nextBtn.addEventListener('click', advanceToNextTask);
-    }
-
-    const helpBtn = container.querySelector('#tense-skip-to-words-btn');
-    if (helpBtn) {
-      helpBtn.addEventListener('click', () => {
-        if (typeof onOpenHelp === 'function') {
-          onOpenHelp();
-        }
-      });
-    }
-  }
-
-  buildTaskForCurrentCursor();
-  render();
-
-  return {
-    getPronounIndex() {
-      return pronounCursor;
-    },
-    resetToWordsStage() {
-      isRoundFinished = false;
-      roundTaskNumber = 1;
-      selectedRightIndex = null;
-      isSolved = false;
-    },
-    destroy() {
-      destroyDragController();
-      container.innerHTML = '';
-    }
-  };
-}
-=== FILE: src/components/dragSwapController.js ===
-// src/components/dragSwapController.js
-
-const DRAG_THRESHOLD_PX = 8;
-const SETTLE_DURATION_MS = 240;
-
-/**
- * Кроссплатформенный контроллер перетаскивания плашек с обменом местами (Pointer Events).
- * Поддерживает touch, мышь, плавный полёт призрака в целевую ячейку и подсветку зоны сброса.
- */
-export function createDragSwapController({
-  container,
-  itemSelector = '[data-drag-index]',
-  getIndex = (el) => Number(el?.getAttribute('data-drag-index')),
-  canDrag = () => true,
-  onSwap = null,
-  onTap = null
-}) {
-  if (!container) {
-    return { destroy: () => {} };
-  }
-
-  let activePointerId = null;
-  let sourceEl = null;
-  let sourceIndex = null;
-  let startX = 0;
-  let startY = 0;
-  let offsetX = 0;
-  let offsetY = 0;
-  let isDragging = false;
-  let isSettling = false;
-  let settleTimerId = null;
-  let ghostEl = null;
-  let hoveredIndex = null;
-  let isDestroyed = false;
-
-  function clearSettleTimer() {
-    if (settleTimerId) {
-      clearTimeout(settleTimerId);
-      settleTimerId = null;
-    }
-  }
-
-  function clearHoverHighlights() {
-    container.querySelectorAll('.is-drag-over').forEach((el) => {
-      el.classList.remove('is-drag-over');
-    });
-    hoveredIndex = null;
-  }
-
-  function removeGhost() {
-    if (ghostEl && ghostEl.parentNode) {
-      ghostEl.parentNode.removeChild(ghostEl);
-    }
-    ghostEl = null;
-  }
-
-  function resetSourceStyles() {
-    if (sourceEl) {
-      sourceEl.classList.remove('is-dragging', 'is-drag-source');
-      sourceEl.style.removeProperty('opacity');
-    }
-  }
-
-  function findTargetElementAt(clientX, clientY) {
-    if (ghostEl) {
-      ghostEl.style.visibility = 'hidden';
-    }
-    const hitEl = document.elementFromPoint(clientX, clientY);
-    if (ghostEl) {
-      ghostEl.style.visibility = '';
-    }
-
-    const candidate = hitEl ? hitEl.closest(itemSelector) : null;
-    if (!candidate || !container.contains(candidate)) {
-      return null;
-    }
-
-    const idx = getIndex(candidate);
-    if (!Number.isInteger(idx) || idx < 0 || idx === sourceIndex) {
-      return null;
-    }
-    return { el: candidate, index: idx };
-  }
-
-  function createGhost(source, clientX, clientY) {
-    const rect = source.getBoundingClientRect();
-    offsetX = clientX - rect.left;
-    offsetY = clientY - rect.top;
-
-    const ghost = document.createElement('div');
-    ghost.className = 'drag-swap-ghost';
-    const textNode = source.querySelector('.tense-tile__text');
-    ghost.textContent = (textNode ? textNode.textContent : source.textContent || '').trim();
-    ghost.style.width = `${rect.width}px`;
-    ghost.style.height = `${rect.height}px`;
-    ghost.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0)`;
-
-    document.body.appendChild(ghost);
-    ghostEl = ghost;
-  }
-
-  function moveGhost(clientX, clientY) {
-    if (!ghostEl) return;
-    const x = clientX - offsetX;
-    const y = clientY - offsetY;
-    ghostEl.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-  }
-
-  function cleanupDragState() {
-    clearSettleTimer();
-    clearHoverHighlights();
-    removeGhost();
-    resetSourceStyles();
-    activePointerId = null;
-    sourceEl = null;
-    sourceIndex = null;
-    isDragging = false;
-    isSettling = false;
-  }
-
-  function animateGhostToTarget(targetEl, onComplete) {
-    if (!ghostEl || !targetEl) {
-      if (typeof onComplete === 'function') onComplete();
-      return;
-    }
-
-    const rect = targetEl.getBoundingClientRect();
-    const activeGhost = ghostEl;
-    ghostEl = null;
-    isSettling = true;
-
-    activeGhost.classList.add('is-settling');
-    activeGhost.style.width = `${rect.width}px`;
-    activeGhost.style.height = `${rect.height}px`;
-
-    requestAnimationFrame(() => {
-      activeGhost.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0) scale(1)`;
-    });
-
-    settleTimerId = setTimeout(() => {
-      settleTimerId = null;
-      if (activeGhost.parentNode) {
-        activeGhost.parentNode.removeChild(activeGhost);
-      }
-      isSettling = false;
-      if (typeof onComplete === 'function') {
-        onComplete();
-      }
-    }, SETTLE_DURATION_MS);
-  }
-
-  function handlePointerDown(event) {
-    if (isDestroyed || isSettling || !canDrag()) return;
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-
-    const itemEl = event.target.closest(itemSelector);
-    if (!itemEl || !container.contains(itemEl)) return;
-
-    const idx = getIndex(itemEl);
-    if (!Number.isInteger(idx) || idx < 0) return;
-
-    activePointerId = event.pointerId;
-    sourceEl = itemEl;
-    sourceIndex = idx;
-    startX = event.clientX;
-    startY = event.clientY;
-    isDragging = false;
-
-    try {
-      itemEl.setPointerCapture(event.pointerId);
-    } catch (_) {}
-  }
-
-  function handlePointerMove(event) {
-    if (isDestroyed || isSettling || activePointerId !== event.pointerId || !sourceEl) return;
-
-    const dx = event.clientX - startX;
-    const dy = event.clientY - startY;
-
-    if (!isDragging) {
-      if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) {
-        return;
-      }
-      isDragging = true;
-      sourceEl.classList.add('is-dragging', 'is-drag-source');
-      createGhost(sourceEl, event.clientX, event.clientY);
-    }
-
-    if (event.cancelable) {
-      event.preventDefault();
-    }
-
-    moveGhost(event.clientX, event.clientY);
-
-    const target = findTargetElementAt(event.clientX, event.clientY);
-    clearHoverHighlights();
-    if (target) {
-      target.el.classList.add('is-drag-over');
-      hoveredIndex = target.index;
-    }
-  }
-
-  function finishPointerInteraction(event, allowCommit) {
-    if (isDestroyed || activePointerId !== event.pointerId) return;
-    if (isSettling) return;
-
-    const capturedSourceIndex = sourceIndex;
-    const capturedSourceEl = sourceEl;
-    const wasDragging = isDragging;
-    const targetIndex = hoveredIndex;
-    const targetEl = targetIndex !== null
-      ? container.querySelector(`${itemSelector}[data-right-index="${targetIndex}"]`) ||
-        Array.from(container.querySelectorAll(itemSelector)).find((el) => getIndex(el) === targetIndex)
-      : null;
-
-    if (capturedSourceEl) {
-      try {
-        if (capturedSourceEl.hasPointerCapture?.(event.pointerId)) {
-          capturedSourceEl.releasePointerCapture(event.pointerId);
-        }
-      } catch (_) {}
-    }
-
-    activePointerId = null;
-    sourceEl = null;
-    sourceIndex = null;
-    isDragging = false;
-    clearHoverHighlights();
-
-    if (!allowCommit || capturedSourceIndex === null) {
-      cleanupDragState();
-      return;
-    }
-
-    if (wasDragging) {
-      if (targetIndex !== null && targetIndex !== capturedSourceIndex && targetEl && typeof onSwap === 'function') {
-        const rectsBefore = new Map();
-        container.querySelectorAll(itemSelector).forEach((el) => {
-          rectsBefore.set(getIndex(el), el.getBoundingClientRect());
-        });
-
-        // Скрываем обе участвующие плашки на время плавного обмена
-        capturedSourceEl.style.opacity = '0';
-        targetEl.style.opacity = '0';
-
-        animateGhostToTarget(targetEl, () => {
-          resetSourceStyles();
-          onSwap(capturedSourceIndex, targetIndex, rectsBefore);
-        });
-      } else {
-        cleanupDragState();
-      }
-    } else {
-      resetSourceStyles();
-      removeGhost();
-      if (typeof onTap === 'function') {
-        onTap(capturedSourceIndex);
-      }
-    }
-  }
-
-  function handlePointerUp(event) {
-    finishPointerInteraction(event, true);
-  }
-
-  function handlePointerCancel(event) {
-    finishPointerInteraction(event, false);
-  }
-
-  function handleKeyDown(event) {
-    if (event.key === 'Escape' && (isDragging || isSettling)) {
-      cleanupDragState();
-    }
-  }
-
-  container.addEventListener('pointerdown', handlePointerDown);
-  container.addEventListener('pointermove', handlePointerMove, { passive: false });
-  container.addEventListener('pointerup', handlePointerUp);
-  container.addEventListener('pointercancel', handlePointerCancel);
-  window.addEventListener('keydown', handleKeyDown);
-
-  return {
-    cancel() {
-      cleanupDragState();
-    },
-    destroy() {
-      isDestroyed = true;
-      cleanupDragState();
-      container.removeEventListener('pointerdown', handlePointerDown);
-      container.removeEventListener('pointermove', handlePointerMove);
-      container.removeEventListener('pointerup', handlePointerUp);
-      container.removeEventListener('pointercancel', handlePointerCancel);
-      window.removeEventListener('keydown', handleKeyDown);
-    }
-  };
-}
 === FILE: src/main.js ===
 // src/main.js
 import './styles/evolution.css';
@@ -1118,6 +407,7 @@ document.addEventListener('DOMContentLoaded', () => {
       unlockModeTabs();
       preferredInputMode = 'letters';
       saveInputMode('letters');
+      recordStep('letters_mode_opened', { oncePerSession: true });
       clearAnswerBuffers();
       lastFeedback = '';
       cleanup();
@@ -1168,6 +458,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     entryStage = 'words';
     saveEntryStage('words');
+    recordStep('first_interaction', { oncePerSession: true });
+    recordStep('words_stage_opened', { oncePerSession: true });
     if (isWordBuilderAvailableForLevel(currentLevel)) {
       preferredInputMode = 'words';
       saveInputMode('words');
@@ -1351,7 +643,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (credential && credential.user) {
         hasRegisteredBefore = true;
         markHasRegisteredBefore();
-        lastFunnelStep = 'auth_success';
+        recordStep('auth_success', { oncePerSession: true, meta: { method: 'google' } });
       }
     } catch (error) {
       if (error?.code !== 'auth/popup-closed-by-user' && error?.code !== 'auth/cancelled-popup-request') {
@@ -1381,7 +673,10 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           hasRegisteredBefore = true;
           markHasRegisteredBefore();
-          lastFunnelStep = 'auth_success';
+          recordStep('auth_success', {
+            oncePerSession: true,
+            meta: { method: mode === 'register' ? 'password_register' : 'password_login' }
+          });
         } catch (error) {
           throw new Error(mapAuthErrorMessage(error));
         } finally {
@@ -1424,7 +719,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     hasPromptedRegistrationAfterTest = true;
-    lastFunnelStep = 'auth_prompt_shown';
+    recordStep('auth_prompt_shown', { oncePerSession: true });
 
     openAuthPromptModal({
       hasRegisteredBefore,
@@ -1445,6 +740,7 @@ document.addEventListener('DOMContentLoaded', () => {
     hideHelpBubble();
     clearPendingAdvance();
     stopErrorSpeech();
+    recordStep('first_interaction', { oncePerSession: true });
     const available = getAvailableCategoriesForLevel(currentLevel);
     if (!available.includes(cat)) return;
 
@@ -2163,6 +1459,7 @@ document.addEventListener('DOMContentLoaded', () => {
   ) {
     if (isAdvancingAfterSpeech) return;
 
+    recordStep('first_interaction', { oncePerSession: true });
     recordStep('first_answer_submit', { oncePerSession: true });
     if (isCorrect) {
       recordStep('first_correct_answer', { oncePerSession: true });
@@ -2589,6 +1886,7 @@ document.addEventListener('DOMContentLoaded', () => {
         hideHelpBubble();
         clearPendingAdvance();
         stopErrorSpeech();
+        recordStep('first_interaction', { oncePerSession: true });
         openSettingsModal({
           user: currentUser,
           currentLevel,
@@ -2596,7 +1894,10 @@ document.addEventListener('DOMContentLoaded', () => {
           onToggleEnglishSpeech: (enabled) => {
             isEnglishPhraseSpeechActive = Boolean(enabled);
           },
-          onRequestAuth: () => openAuthDialog(hasRegisteredBefore ? 'login' : 'register')
+          onRequestAuth: () => {
+            recordStep('auth_entry_clicked', { oncePerSession: false, meta: { dedupeSuffix: 'settings' } });
+            openAuthDialog(hasRegisteredBefore ? 'login' : 'register');
+          }
         });
       },
       onOpenPreviousTask: () => {
@@ -2604,6 +1905,7 @@ document.addEventListener('DOMContentLoaded', () => {
         hideHelpBubble();
         clearPendingAdvance();
         stopErrorSpeech();
+        recordStep('first_interaction', { oncePerSession: true });
         openPreviousTaskModal({
           onClose: () => {
             const inputEl = document.getElementById('answer-display');
@@ -2633,6 +1935,7 @@ document.addEventListener('DOMContentLoaded', () => {
         containerId: 'tense-match-root',
         initialPronounIndex: tensePronounCursor,
         onPlaySuccessSound: () => {
+          recordStep('first_interaction', { oncePerSession: true });
           if (isSoundEnabled) playSound('success');
         },
         onSpeakPhrase: (phrase) => {
@@ -2644,7 +1947,10 @@ document.addEventListener('DOMContentLoaded', () => {
           tensePronounCursor = nextPronounIndex;
         },
         onGoToWords: switchToWordsStage,
-        onOpenHelp: () => openSimpleHint(currentLevel)
+        onOpenHelp: () => {
+          recordStep('first_interaction', { oncePerSession: true });
+          openSimpleHint(currentLevel);
+        }
       });
     } else if (!isEnglishToRussian) {
       const modeLettersBtn = document.getElementById('mode-letters-btn');
@@ -2656,6 +1962,8 @@ document.addEventListener('DOMContentLoaded', () => {
           unlockModeTabs();
           preferredInputMode = 'letters';
           saveInputMode('letters');
+          recordStep('first_interaction', { oncePerSession: true });
+          recordStep('letters_mode_opened', { oncePerSession: true });
           clearAnswerBuffers();
           lastFeedback = '';
           renderTrainer();
@@ -2669,6 +1977,8 @@ document.addEventListener('DOMContentLoaded', () => {
           unlockModeTabs();
           preferredInputMode = 'words';
           saveInputMode('words');
+          recordStep('first_interaction', { oncePerSession: true });
+          recordStep('words_stage_opened', { oncePerSession: true });
           clearAnswerBuffers();
           lastFeedback = '';
           renderTrainer();
@@ -2685,6 +1995,7 @@ document.addEventListener('DOMContentLoaded', () => {
           tokens: wordBuilderTokens,
           disabled: isAdvancingAfterSpeech,
           onChange: (nextTokens, sentence) => {
+            recordStep('first_interaction', { oncePerSession: true });
             wordBuilderTokens = nextTokens;
             currentInput = sentence;
           },
@@ -2712,6 +2023,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
           const placeCaretAtClientX = (clientX) => {
             if (isAdvancingAfterSpeech || typeof clientX !== 'number') return;
+            recordStep('first_interaction', { oncePerSession: true });
             currentInput = inputEl.value;
             const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
             setCustomInputValueWithCaret(inputEl, currentInput, targetCaret);
@@ -2753,6 +2065,7 @@ document.addEventListener('DOMContentLoaded', () => {
           },
           onInput: (char) => {
             if (isAdvancingAfterSpeech || !inputEl) return;
+            recordStep('first_interaction', { oncePerSession: true });
             const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
             const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
             const val = inputEl.value;
@@ -2770,6 +2083,7 @@ document.addEventListener('DOMContentLoaded', () => {
           },
           onBackspace: () => {
             if (isAdvancingAfterSpeech || !inputEl) return;
+            recordStep('first_interaction', { oncePerSession: true });
             const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
             const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
             const val = inputEl.value;
@@ -2802,6 +2116,7 @@ document.addEventListener('DOMContentLoaded', () => {
           },
           onSpace: () => {
             if (isAdvancingAfterSpeech || !inputEl) return;
+            recordStep('first_interaction', { oncePerSession: true });
             const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
             const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
             const val = inputEl.value;
@@ -2870,6 +2185,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const startTestBtn = document.getElementById('start-test-btn');
     if (startTestBtn) {
       startTestBtn.onclick = () => {
+        recordStep('first_interaction', { oncePerSession: true });
         const lvlTestCfg = getActiveLevelTestConfig(currentLevel);
         const testMins = Math.floor(lvlTestCfg.timeSeconds / 60);
         const testSecs = lvlTestCfg.timeSeconds % 60;
@@ -2912,7 +2228,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const loginTriggerBtn = document.getElementById('login-trigger-btn');
     if (loginTriggerBtn) {
-      loginTriggerBtn.onclick = () => openAuthDialog(hasRegisteredBefore ? 'login' : 'register');
+      loginTriggerBtn.onclick = () => {
+        recordStep('first_interaction', { oncePerSession: true });
+        recordStep('auth_entry_clicked', { oncePerSession: false, meta: { dedupeSuffix: 'header' } });
+        openAuthDialog(hasRegisteredBefore ? 'login' : 'register');
+      };
     }
 
     const logoutBtn = document.getElementById('logout-btn');
@@ -2933,606 +2253,507 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
-=== FILE: src/style.css ===
-:root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+=== FILE: src/utils/adminStats.js ===
+// src/utils/adminStats.js
+import { formatStatsDuration, getLocalDateKey } from './statsTracker.js';
+import {
+  FUNNEL_STEP_DEFINITIONS,
+  FUNNEL_SIGNAL_LABELS,
+  FUNNEL_STEP_LABEL_MAP
+} from './funnelSchema.js';
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+const CATEGORY_LABELS = {
+  statement: 'Утверждения',
+  negative: 'Отрицания',
+  question: 'Вопросы',
+  unknown: 'Прочее'
+};
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+export const FUNNEL_STEP_META = FUNNEL_STEP_DEFINITIONS;
 
-  @media (max-width: 1024px) {
-    font-size: 16px;
+function extractDate(rawVal) {
+  if (!rawVal) return null;
+  if (typeof rawVal.toDate === 'function') {
+    const d = rawVal.toDate();
+    return Number.isNaN(d.getTime()) ? null : d;
   }
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+  if (rawVal instanceof Date) {
+    return Number.isNaN(rawVal.getTime()) ? null : rawVal;
   }
-
-  #social .button-icon {
-    filter: invert(1) brightness(2);
+  if (typeof rawVal === 'number' || typeof rawVal === 'string') {
+    const d = new Date(rawVal);
+    return Number.isNaN(d.getTime()) ? null : d;
   }
+  return null;
 }
 
-/* Плавное переключение видимости полоски курсора при мигании */
-.caret-handle-overlay .caret-blink-bar {
-  transition: opacity 0.07s linear;
-}
-
-body {
-  margin: 0;
-  overflow-x: clip;
-}
-
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
-}
-
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
-p {
-  margin: 0;
-}
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
-
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
-}
-
-.counter {
-  font-size: 16px;
-  padding: 5px 10px;
-  border-radius: 5px;
-  color: var(--accent);
-  background: var(--accent-bg);
-  border: 2px solid transparent;
-  transition: border-color 0.3s;
-  margin-bottom: 24px;
-
-  &:hover {
-    border-color: var(--accent-border);
-  }
-  &:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-}
-
-.hero {
-  position: relative;
-
-  .base,
-  .framework,
-  .vite {
-    inset-inline: 0;
-    margin: 0 auto;
-  }
-
-  .base {
-    width: 170px;
-    position: relative;
-    z-index: 0;
-  }
-
-  .framework,
-  .vite {
-    position: absolute;
-  }
-
-  .framework {
-    z-index: 1;
-    top: 34px;
-    height: 28px;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
-      scale(1.4);
-  }
-
-  .vite {
-    z-index: 0;
-    top: 107px;
-    height: 26px;
-    width: auto;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
-      scale(0.8);
-  }
-}
-
-#app {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  overflow-x: clip;
-}
-
-/* Облачко-подсказка от кнопки «Помощь» */
-.help-bubble {
-  --bubble-arrow-x: 50%;
-  display: none;
-  position: fixed;
-  z-index: 2600;
-  width: min(300px, calc(100vw - 20px));
-  max-width: calc(100vw - 20px);
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: #ffffff;
-  color: #0f172a;
-  border: 1.5px solid #0284c7;
-  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.28);
-  box-sizing: border-box;
-  text-align: left;
-  font-family: var(--sans);
-  touch-action: manipulation;
-}
-
-.help-bubble.is-open {
-  display: block;
-}
-
-/* Кнопка выхода из режима тестирования */
-.exit-test-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  border-radius: 8px;
-  border: 1px solid rgba(239, 68, 68, 0.55);
-  background: rgba(239, 68, 68, 0.14);
-  color: #fca5a5;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-  touch-action: manipulation;
-  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
-}
-
-.exit-test-btn:hover {
-  background: rgba(239, 68, 68, 0.24);
-  border-color: rgba(248, 113, 113, 0.85);
-}
-
-.exit-test-btn:active {
-  transform: scale(0.98);
-}
-
-.exit-test-btn--compact {
-  padding: clamp(5px, 0.9dvh, 7px) 8px;
-  font-size: 12px;
-  line-height: 1.1;
-}
-
-/* Индикатор готовности к тесту */
-.readiness-box {
-  --rd-color: #38bdf8;
-  --rd-bg: rgba(56, 189, 248, 0.1);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 5px 8px;
-  border-radius: 8px;
-  background: var(--rd-bg);
-  border: 1px solid color-mix(in srgb, var(--rd-color) 40%, transparent);
-  box-sizing: border-box;
-  text-align: left;
-}
-
-.readiness-box.readiness-ready {
-  --rd-color: #22c55e;
-  --rd-bg: rgba(34, 197, 94, 0.12);
-}
-
-.readiness-box.readiness-almost {
-  --rd-color: #eab308;
-  --rd-bg: rgba(234, 179, 8, 0.12);
-}
-
-.readiness-box.readiness-low {
-  --rd-color: #ef4444;
-  --rd-bg: rgba(239, 68, 68, 0.12);
-}
-
-.readiness-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  line-height: 1.2;
-}
-
-.readiness-label {
-  color: var(--text-h);
-  white-space: nowrap;
-}
-
-.readiness-hint {
-  color: var(--rd-color);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.readiness-track {
-  width: 100%;
-  height: 5px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.25);
-  overflow: hidden;
-}
-
-.readiness-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--rd-color);
-  transition: width 0.25s ease-out;
-}
-
-#center {
-  display: flex;
-  flex-direction: column;
-  gap: 25px;
-  place-content: center;
-  place-items: center;
-  flex-grow: 1;
-
-  @media (max-width: 1024px) {
-    padding: 32px 20px 24px;
-    gap: 18px;
-  }
-}
-
-#next-steps {
-  display: flex;
-  border-top: 1px solid var(--border);
-  text-align: left;
-
-  & > div {
-    flex: 1 1 0;
-    padding: 32px;
-    @media (max-width: 1024px) {
-      padding: 24px 20px;
+function addNestedNumericMap(target, source) {
+  if (!source || typeof source !== 'object') return;
+  Object.entries(source).forEach(([k, v]) => {
+    const num = Math.max(0, Number(v) || 0);
+    if (num > 0) {
+      target[k] = (target[k] || 0) + num;
     }
-  }
-
-  .icon {
-    margin-bottom: 16px;
-    width: 22px;
-    height: 22px;
-  }
-
-  @media (max-width: 1024px) {
-    flex-direction: column;
-    text-align: center;
-  }
+  });
 }
 
-#docs {
-  border-right: 1px solid var(--border);
+function extractDottedBucket(docData, prefix) {
+  const result = {};
+  if (!docData || typeof docData !== 'object') return result;
 
-  @media (max-width: 1024px) {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
+  if (docData[prefix] && typeof docData[prefix] === 'object') {
+    addNestedNumericMap(result, docData[prefix]);
   }
+
+  const dottedPrefix = `${prefix}.`;
+  Object.entries(docData).forEach(([key, val]) => {
+    if (key.startsWith(dottedPrefix)) {
+      const rest = key.slice(dottedPrefix.length);
+      const num = Math.max(0, Number(val) || 0);
+      if (num > 0) {
+        result[rest] = (result[rest] || 0) + num;
+      }
+    }
+  });
+
+  return result;
 }
 
-#next-steps ul {
-  list-style: none;
-  padding: 0;
-  display: flex;
-  gap: 8px;
-  margin: 32px 0 0;
+function buildRowsFromSteps(stepsTotals = {}) {
+  const baseOpens = Math.max(0, stepsTotals.landing_open || 0);
+  let prevCount = null;
+  let biggestDropoff = null;
 
-  .logo {
-    height: 18px;
-  }
+  const rows = FUNNEL_STEP_DEFINITIONS.map((meta) => {
+    const count = Math.max(0, stepsTotals[meta.key] || 0);
+    const fromStartPct = baseOpens > 0 ? Math.round((count / baseOpens) * 1000) / 10 : 0;
 
-  a {
-    color: var(--text-h);
-    font-size: 16px;
-    border-radius: 6px;
-    background: var(--social-bg);
-    display: flex;
-    padding: 6px 12px;
-    align-items: center;
-    gap: 8px;
-    text-decoration: none;
-    transition: box-shadow 0.3s;
+    let stepConversionPct = 100;
+    let droppedCount = 0;
+    let dropoffPct = 0;
 
-    &:hover {
-      box-shadow: var(--shadow);
-    }
-    .button-icon {
-      height: 18px;
-      width: 18px;
-    }
-  }
+    if (prevCount !== null) {
+      stepConversionPct = prevCount > 0 ? Math.round((count / prevCount) * 1000) / 10 : 0;
+      droppedCount = Math.max(0, prevCount - count);
+      dropoffPct = prevCount > 0 ? Math.round((droppedCount / prevCount) * 1000) / 10 : 0;
 
-  @media (max-width: 1024px) {
-    margin-top: 20px;
-    flex-wrap: wrap;
-    justify-content: center;
-
-    li {
-      flex: 1 1 calc(50% - 8px);
+      if (prevCount >= 3 && (!biggestDropoff || droppedCount > biggestDropoff.droppedCount)) {
+        biggestDropoff = {
+          stepKey: meta.key,
+          label: meta.label,
+          droppedCount,
+          dropoffPct
+        };
+      }
     }
 
-    a {
-      width: 100%;
-      justify-content: center;
-      box-sizing: border-box;
+    prevCount = count;
+    return {
+      key: meta.key,
+      label: meta.label,
+      count,
+      fromStartPct,
+      stepConversionPct,
+      droppedCount,
+      dropoffPct
+    };
+  });
+
+  const authSuccessCount = Math.max(0, stepsTotals.auth_success || 0);
+  const overallConversionPct = baseOpens > 0
+    ? Math.round((authSuccessCount / baseOpens) * 1000) / 10
+    : 0;
+
+  return {
+    opens: baseOpens,
+    authSuccessCount,
+    overallConversionPct,
+    biggestDropoff,
+    rows
+  };
+}
+
+function ingestSourceMap(targetMap, docItem, prefix) {
+  if (docItem?.[prefix] && typeof docItem[prefix] === 'object') {
+    Object.entries(docItem[prefix]).forEach(([src, stepMap]) => {
+      if (!targetMap[src]) targetMap[src] = {};
+      addNestedNumericMap(targetMap[src], stepMap);
+    });
+  }
+  const dottedPrefix = `${prefix}.`;
+  Object.entries(docItem || {}).forEach(([key, val]) => {
+    if (!key.startsWith(dottedPrefix)) return;
+    const rest = key.slice(dottedPrefix.length);
+    const dotIdx = rest.indexOf('.');
+    if (dotIdx <= 0) return;
+    const src = rest.slice(0, dotIdx);
+    const step = rest.slice(dotIdx + 1);
+    const num = Math.max(0, Number(val) || 0);
+    if (num <= 0) return;
+    if (!targetMap[src]) targetMap[src] = {};
+    targetMap[src][step] = (targetMap[src][step] || 0) + num;
+  });
+}
+
+export function computeFunnelReport(funnelDocs = [], daysCount = 14, selectedSource = 'all') {
+  const safeDays = Math.max(1, Math.min(90, Number(daysCount) || 14));
+  const now = new Date();
+  const cutoff = new Date(now);
+  cutoff.setHours(0, 0, 0, 0);
+  cutoff.setDate(cutoff.getDate() - (safeDays - 1));
+  const cutoffKey = getLocalDateKey(cutoff);
+
+  const stepsTotals = {};
+  const exitTotals = {};
+  const platformsTotals = {};
+  const authMethodsTotals = {};
+  const clickIdsTotals = {};
+  const sourcesStepsMap = {};
+  const campaignsStepsMap = {};
+  const sourceExitsMap = {};
+
+  let pwaStandaloneOpens = 0;
+  let docsCount = 0;
+
+  (Array.isArray(funnelDocs) ? funnelDocs : []).forEach((docItem) => {
+    const dateKey = String(docItem?.date || docItem?.id || '');
+    if (dateKey && dateKey < cutoffKey) return;
+    docsCount++;
+
+    pwaStandaloneOpens += Math.max(0, Number(docItem?.pwaStandaloneOpens) || 0);
+
+    addNestedNumericMap(stepsTotals, extractDottedBucket(docItem, 'steps'));
+    addNestedNumericMap(exitTotals, extractDottedBucket(docItem, 'exitAt'));
+    addNestedNumericMap(platformsTotals, extractDottedBucket(docItem, 'platforms'));
+    addNestedNumericMap(authMethodsTotals, extractDottedBucket(docItem, 'authMethods'));
+    addNestedNumericMap(clickIdsTotals, extractDottedBucket(docItem, 'clickIds'));
+
+    ingestSourceMap(sourcesStepsMap, docItem, 'sources');
+    ingestSourceMap(campaignsStepsMap, docItem, 'sourceCampaigns');
+    ingestSourceMap(sourceExitsMap, docItem, 'sourceExits');
+  });
+
+  const activeSourceKey = selectedSource && selectedSource !== 'all' ? selectedSource : null;
+  const effectiveSteps = activeSourceKey
+    ? (sourcesStepsMap[activeSourceKey] || {})
+    : stepsTotals;
+
+  const coreFunnel = buildRowsFromSteps(effectiveSteps);
+
+  const sources = Object.entries(sourcesStepsMap)
+    .map(([source, sMap]) => {
+      const opens = Math.max(0, Number(sMap.landing_open) || 0);
+      const authSuccess = Math.max(0, Number(sMap.auth_success) || 0);
+      const firstSubmit = Math.max(0, Number(sMap.first_answer_submit) || 0);
+      const modalOpened = Math.max(0, Number(sMap.auth_modal_opened) || 0);
+      const conversionPct = opens > 0 ? Math.round((authSuccess / opens) * 1000) / 10 : 0;
+
+      const srcCore = buildRowsFromSteps(sMap);
+      return {
+        source,
+        opens,
+        firstSubmit,
+        modalOpened,
+        authSuccess,
+        conversionPct,
+        biggestDropoff: srcCore.biggestDropoff
+      };
+    })
+    .sort((a, b) => b.opens - a.opens)
+    .slice(0, 12);
+
+  const campaigns = Object.entries(campaignsStepsMap)
+    .map(([key, cMap]) => {
+      const opens = Math.max(0, Number(cMap.landing_open) || 0);
+      const authSuccess = Math.max(0, Number(cMap.auth_success) || 0);
+      const conversionPct = opens > 0 ? Math.round((authSuccess / opens) * 1000) / 10 : 0;
+      return { key, label: key.replace('__', ' / '), opens, authSuccess, conversionPct };
+    })
+    .filter((c) => c.opens > 0)
+    .sort((a, b) => b.opens - a.opens)
+    .slice(0, 8);
+
+  const sourceExitSource = activeSourceKey ? (sourceExitsMap[activeSourceKey] || {}) : exitTotals;
+  const exits = Object.entries(sourceExitSource)
+    .map(([key, count]) => ({
+      key,
+      label: FUNNEL_STEP_LABEL_MAP[key] || key,
+      count: Math.max(0, Number(count) || 0)
+    }))
+    .filter((x) => x.count > 0)
+    .sort((a, b) => b.count - a.count);
+
+  const signals = Object.entries(FUNNEL_SIGNAL_LABELS)
+    .map(([key, label]) => ({
+      key,
+      label,
+      count: Math.max(0, Number(effectiveSteps[key]) || 0)
+    }))
+    .filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count);
+
+  const platforms = Object.entries(platformsTotals)
+    .map(([platform, count]) => ({ platform, count }))
+    .sort((a, b) => b.count - a.count);
+
+  const authMethods = Object.entries(authMethodsTotals)
+    .map(([method, count]) => ({ method, count }))
+    .sort((a, b) => b.count - a.count);
+
+  const clickIds = Object.entries(clickIdsTotals)
+    .filter(([k]) => k !== 'none')
+    .map(([clickId, count]) => ({ clickId, count }))
+    .sort((a, b) => b.count - a.count);
+
+  return {
+    daysCount: safeDays,
+    selectedSource: activeSourceKey || 'all',
+    docsCount,
+    opens: coreFunnel.opens,
+    authSuccessCount: coreFunnel.authSuccessCount,
+    overallConversionPct: coreFunnel.overallConversionPct,
+    pwaStandaloneOpens,
+    biggestDropoff: coreFunnel.biggestDropoff,
+    funnelRows: coreFunnel.rows,
+    signals,
+    exits,
+    sources,
+    campaigns,
+    platforms,
+    authMethods,
+    clickIds
+  };
+}
+
+export function formatUserMetricsSummary(userData = {}) {
+  const correct = Math.max(0, Number(userData.totalCorrect) || 0);
+  const incorrect = Math.max(0, Number(userData.totalIncorrect) || 0);
+  const totalAnswers = correct + incorrect;
+  const accuracyPercent = totalAnswers > 0 ? Math.round((correct / totalAnswers) * 100) : 0;
+  const level = Math.max(1, Number(userData.currentLessonLevel) || 1);
+  const timeFormatted = formatStatsDuration(userData.totalTimeSpent || 0);
+
+  const byCategoryRaw = userData.errorStats?.byCategory || {};
+  const categoryErrors = Object.entries(byCategoryRaw)
+    .map(([key, count]) => ({
+      key,
+      label: CATEGORY_LABELS[key] || key,
+      count: Math.max(0, Number(count) || 0)
+    }))
+    .filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count);
+
+  const byDirectionRaw = userData.errorStats?.byDirection || {};
+  const ruEnErrors = Math.max(0, Number(byDirectionRaw.ruEn) || 0);
+  const enRuErrors = Math.max(0, Number(byDirectionRaw.enRu) || 0);
+
+  const regDateObj = extractDate(userData.createdAt);
+  const regDateFormatted = regDateObj ? regDateObj.toLocaleDateString('ru-RU') : '—';
+
+  const lastActiveObj = extractDate(userData.lastActive) || extractDate(userData.lastLogin);
+  const lastActiveFormatted = lastActiveObj ? lastActiveObj.toLocaleDateString('ru-RU') : '—';
+
+  return {
+    level,
+    correct,
+    incorrect,
+    accuracyPercent,
+    timeFormatted,
+    regDateFormatted,
+    lastActiveFormatted,
+    categoryErrors,
+    ruEnErrors,
+    enRuErrors
+  };
+}
+
+export function computeAdminAnalytics(usersList = [], daysCount = 12) {
+  const safeUsers = Array.isArray(usersList) ? usersList : [];
+  const totalUsers = safeUsers.length;
+
+  const now = new Date();
+  const todayKey = getLocalDateKey(now);
+  const sevenDaysAgo = new Date(now);
+  sevenDaysAgo.setHours(0, 0, 0, 0);
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+  const sevenDaysAgoKey = getLocalDateKey(sevenDaysAgo);
+
+  let totalCorrect = 0;
+  let totalIncorrect = 0;
+  let totalSeconds = 0;
+  let active7dCount = 0;
+
+  const dauByDay = {};
+  const regByDay = {};
+  const levelCounts = {};
+  const aggCategoryErrors = {};
+
+  safeUsers.forEach((user) => {
+    const correct = Math.max(0, Number(user.totalCorrect) || 0);
+    const incorrect = Math.max(0, Number(user.totalIncorrect) || 0);
+    const seconds = Math.max(0, Number(user.totalTimeSpent) || 0);
+    const level = Math.max(1, Number(user.currentLessonLevel) || 1);
+
+    totalCorrect += correct;
+    totalIncorrect += incorrect;
+    totalSeconds += seconds;
+    levelCounts[level] = (levelCounts[level] || 0) + 1;
+
+    const byCategoryRaw = user.errorStats?.byCategory || {};
+    Object.entries(byCategoryRaw).forEach(([cat, cnt]) => {
+      const n = Math.max(0, Number(cnt) || 0);
+      if (n > 0) aggCategoryErrors[cat] = (aggCategoryErrors[cat] || 0) + n;
+    });
+
+    const activityDate = extractDate(user.lastActive) || extractDate(user.lastLogin);
+    if (activityDate) {
+      const actKey = getLocalDateKey(activityDate);
+      dauByDay[actKey] = (dauByDay[actKey] || 0) + 1;
+      if (actKey >= sevenDaysAgoKey && actKey <= todayKey) active7dCount++;
     }
+
+    const regDate = extractDate(user.createdAt) || extractDate(user.lastLogin);
+    if (regDate) {
+      const regKey = getLocalDateKey(regDate);
+      regByDay[regKey] = (regByDay[regKey] || 0) + 1;
+    }
+  });
+
+  const totalAnswers = totalCorrect + totalIncorrect;
+  const accuracyPercent = totalAnswers > 0 ? Math.round((totalCorrect / totalAnswers) * 100) : 0;
+
+  const labels = [];
+  const dauSeries = [];
+  const regSeries = [];
+
+  const safeDays = Math.max(3, Math.min(60, Number(daysCount) || 12));
+  for (let i = safeDays - 1; i >= 0; i--) {
+    const d = new Date(now);
+    d.setDate(d.getDate() - i);
+    const mStr = String(d.getMonth() + 1).padStart(2, '0');
+    const dayStr = String(d.getDate()).padStart(2, '0');
+    const key = getLocalDateKey(d);
+    labels.push(`${mStr}-${dayStr}`);
+    dauSeries.push(dauByDay[key] || 0);
+    regSeries.push(regByDay[key] || 0);
   }
+
+  const levelsDistribution = Object.keys(levelCounts)
+    .map((lvl) => ({ level: Number(lvl), count: levelCounts[lvl] }))
+    .sort((a, b) => a.level - b.level);
+
+  const topErrorCategories = Object.entries(aggCategoryErrors)
+    .map(([key, count]) => ({ key, label: CATEGORY_LABELS[key] || key, count }))
+    .sort((a, b) => b.count - a.count);
+
+  return {
+    totalUsers,
+    activeToday: dauByDay[todayKey] || 0,
+    active7dCount,
+    totalCorrect,
+    totalIncorrect,
+    accuracyPercent,
+    totalTimeFormatted: formatStatsDuration(totalSeconds),
+    levelsDistribution,
+    topErrorCategories,
+    series: { labels, dauSeries, regSeries }
+  };
 }
 
-#spacer {
-  height: 88px;
-  border-top: 1px solid var(--border);
-  @media (max-width: 1024px) {
-    height: 48px;
+function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
+  if (!Array.isArray(values) || values.length === 0) return;
+  const count = values.length;
+  const stepX = count > 1 ? plotWidth / (count - 1) : 0;
+
+  const getPoint = (idx, val) => {
+    const x = count > 1 ? plotLeft + idx * stepX : plotLeft + plotWidth / 2;
+    const ratio = maxY > 0 ? Math.max(0, Math.min(1, val / maxY)) : 0;
+    const y = plotTop + plotHeight - ratio * plotHeight;
+    return { x, y };
+  };
+
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  values.forEach((val, idx) => {
+    const pt = getPoint(idx, val);
+    if (idx === 0) ctx.moveTo(pt.x, pt.y);
+    else ctx.lineTo(pt.x, pt.y);
+  });
+  ctx.stroke();
+
+  values.forEach((val, idx) => {
+    const pt = getPoint(idx, val);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+export function renderAnalyticsChart(canvas, series = {}) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const labels = Array.isArray(series.labels) ? series.labels : [];
+  const dauSeries = Array.isArray(series.dauSeries) ? series.dauSeries : [];
+  const regSeries = Array.isArray(series.regSeries) ? series.regSeries : [];
+
+  const parentWidth = canvas.parentElement ? canvas.parentElement.clientWidth - 24 : 320;
+  const w = canvas.width = Math.max(260, parentWidth);
+  const h = canvas.height = 210;
+
+  ctx.clearRect(0, 0, w, h);
+
+  const padLeft = 34;
+  const padRight = 14;
+  const padTop = 16;
+  const padBottom = 34;
+  const plotWidth = Math.max(40, w - padLeft - padRight);
+  const plotHeight = Math.max(40, h - padTop - padBottom);
+
+  const rawMax = Math.max(0, ...dauSeries, ...regSeries);
+  const gridSteps = 4;
+  const stepUnit = rawMax <= gridSteps ? 1 : Math.ceil(rawMax / gridSteps);
+  const maxY = stepUnit * gridSteps;
+
+  ctx.font = '10px sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+
+  for (let s = 0; s <= gridSteps; s++) {
+    const val = s * stepUnit;
+    const y = padTop + plotHeight - (val / maxY) * plotHeight;
+    ctx.strokeStyle = '#f1f5f9';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padLeft, y);
+    ctx.lineTo(w - padRight, y);
+    ctx.stroke();
+
+    ctx.fillStyle = '#64748b';
+    ctx.fillText(String(val), padLeft - 6, y);
   }
-}
 
-.ticks {
-  position: relative;
-  width: 100%;
+  drawSeriesLine(ctx, dauSeries, '#22c55e', padLeft, padTop, plotWidth, plotHeight, maxY);
+  drawSeriesLine(ctx, regSeries, '#38bdf8', padLeft, padTop, plotWidth, plotHeight, maxY);
 
-  &::before,
-  &::after {
-    content: '';
-    position: absolute;
-    top: -4.5px;
-    border: 5px solid transparent;
+  if (labels.length > 0) {
+    const stepX = labels.length > 1 ? plotWidth / (labels.length - 1) : 0;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    labels.forEach((lbl, idx) => {
+      const x = labels.length > 1 ? padLeft + idx * stepX : padLeft + plotWidth / 2;
+      ctx.save();
+      ctx.translate(x, padTop + plotHeight + 8);
+      ctx.rotate(-Math.PI / 5);
+      ctx.fillStyle = '#64748b';
+      ctx.font = '9px sans-serif';
+      ctx.fillText(lbl, -8, 0);
+      ctx.restore();
+    });
   }
-
-  &::before {
-    left: 0;
-    border-left-color: var(--border);
-  }
-  &::after {
-    right: 0;
-    border-right-color: var(--border);
-  }
-}
-=== FILE: index.html ===
-<!DOCTYPE html>
-<html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Pareto English — Тренажер английского языка</title>
-    <meta name="description" content="Бесплатный онлайн-тренажёр английского языка по принципу Парето: доводите базовые грамматические конструкции и перевод до автоматизма." />
-
-    <!-- Управление индексацией (синхронизируется по хосту в src/utils/indexingControl.js и при сборке) -->
-    <meta id="pareto-robots-meta" name="robots" content="noindex, nofollow, noarchive, nosnippet" />
-    <link id="pareto-canonical-link" rel="canonical" href="https://eng80.com/" />
-
-    <!-- OpenGraph метатеги для корректных превью -->
-    <meta property="og:type" content="website" />
-    <meta property="og:locale" content="ru_RU" />
-    <meta property="og:site_name" content="Pareto English" />
-    <meta property="og:title" content="Pareto English — Тренажер английского языка" />
-    <meta property="og:description" content="Бесплатный онлайн-тренажёр английского языка по принципу Парето: доводите базовые грамматические конструкции и перевод до автоматизма." />
-    <meta property="og:url" content="https://eng80.com/" />
-    <meta property="og:image" content="https://eng80.com/icon-512.png" />
-
-    <!-- Подключение PWA манифеста -->
-    <link rel="manifest" href="/manifest.json" />
-
-    <!-- Настройка цвета темы для браузера -->
-    <meta name="theme-color" content="#0284c7" />
-
-    <!-- Настройки для iOS (Apple) -->
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Pareto English" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
-  </head>
-  <body data-level="0">
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
-</html>
-=== FILE: src/styles/calm-hud.css ===
-/* src/styles/calm-hud.css */
-/* Спокойный визуальный слой главного экрана: минимум выбора на первом входе */
-
-.status-bar-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: var(--ui-gap, 8px);
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.status-bar-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.status-bar-group {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.status-bar-center {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.hud-action-btn {
-  padding: clamp(6px, 1.1dvh, 10px) 12px;
-  font-size: clamp(13px, 2dvh, 15px);
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.hud-icon-btn {
-  padding: clamp(6px, 1.1dvh, 9px) 8px;
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  border-radius: 6px;
-  white-space: nowrap;
-}
-
-.hud-icon-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.hud-icon-btn--ghost {
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  padding: 2px;
-}
-
-.hud-timer {
-  font-size: 13px;
-  font-weight: 700;
-  min-width: 36px;
-  text-align: center;
-}
-
-.category-filters-bar {
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-  margin-bottom: var(--ui-gap, 8px);
-}
-
-/* Кнопка перехода на тест: из яркого CTA в сдержанную вторичную кнопку */
-#start-test-btn {
-  background: color-mix(in srgb, var(--btn-bg, transparent) 82%, transparent) !important;
-  color: var(--text, currentColor) !important;
-  border: 1px solid color-mix(in srgb, var(--btn-border, currentColor) 45%, transparent) !important;
-  box-shadow: none !important;
-  font-weight: 600 !important;
-  opacity: 0.78;
-  transition: opacity 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
-}
-
-#start-test-btn:hover,
-#start-test-btn:focus-visible {
-  opacity: 1;
-  border-color: color-mix(in srgb, var(--accent, currentColor) 55%, transparent) !important;
-}
-
-/* Фильтры форм («Утверждение», «Отрицание», «Вопрос») */
-#category-filters-container button,
-#category-filters-container .cat-filter-btn {
-  flex: 1;
-  padding: clamp(6px, 1.1dvh, 9px) 4px;
-  font-size: clamp(12px, 1.9dvh, 14px);
-  border-radius: var(--border-radius, 8px);
-  background: transparent !important;
-  color: var(--text, currentColor) !important;
-  border: 1px solid color-mix(in srgb, var(--btn-border, currentColor) 32%, transparent) !important;
-  box-shadow: none !important;
-  font-weight: 500 !important;
-  opacity: 0.62;
-  cursor: pointer;
-}
-
-#category-filters-container button[aria-pressed="true"],
-#category-filters-container button.active,
-#category-filters-container .cat-filter-btn.active,
-#category-filters-container .cat-filter-btn--active {
-  opacity: 0.92;
-  border-color: color-mix(in srgb, var(--accent, currentColor) 48%, transparent) !important;
-  background: color-mix(in srgb, var(--accent-bg, transparent) 55%, transparent) !important;
-}
-
-/* Клавиша Shift: деликатный сигнал без неоновой заливки */
-#keyboard .kb-shift-btn {
-  font-weight: 600;
-  opacity: 0.72;
-  border-color: color-mix(in srgb, var(--btn-border, currentColor) 40%, transparent);
-}
-
-#keyboard .kb-shift-btn[data-shift-active="true"] {
-  opacity: 0.95;
-  border-color: color-mix(in srgb, var(--accent, currentColor) 65%, transparent);
-  box-shadow: inset 0 -2px 0 var(--accent, currentColor);
 }

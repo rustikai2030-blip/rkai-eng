@@ -1,5 +1,10 @@
 // src/utils/adminStats.js
 import { formatStatsDuration, getLocalDateKey } from './statsTracker.js';
+import {
+  FUNNEL_STEP_DEFINITIONS,
+  FUNNEL_SIGNAL_LABELS,
+  FUNNEL_STEP_LABEL_MAP
+} from './funnelSchema.js';
 
 const CATEGORY_LABELS = {
   statement: 'Утверждения',
@@ -8,25 +13,7 @@ const CATEGORY_LABELS = {
   unknown: 'Прочее'
 };
 
-export const FUNNEL_STEP_META = Object.freeze([
-  { key: 'landing_open', label: '1. Заход на сайт (реклама)' },
-  { key: 'first_task_shown', label: '2. Показано 1-е задание' },
-  { key: 'first_answer_submit', label: '3. Первая попытка ответа' },
-  { key: 'first_correct_answer', label: '4. Первый верный ответ' },
-  { key: 'auth_prompt_shown', label: '5. Показан попап регистрации' },
-  { key: 'auth_modal_opened', label: '6. Открыто окно входа/рег.' },
-  { key: 'auth_success', label: '7. Успешная регистрация/вход' }
-]);
-
-const FUNNEL_SIGNAL_LABELS = Object.freeze({
-  auth_prompt_dismissed: 'Закрыли попап регистрации',
-  auth_method_selected: 'Выбрали способ входа',
-  auth_submit_error: 'Ошибка / отказ при отправке',
-  intro_opened: 'Открыли презентацию',
-  test_started: 'Начали тест уровня',
-  test_aborted: 'Прервали тест',
-  test_passed: 'Прошли тест уровня'
-});
+export const FUNNEL_STEP_META = FUNNEL_STEP_DEFINITIONS;
 
 function extractDate(rawVal) {
   if (!rawVal) return null;
@@ -37,11 +24,7 @@ function extractDate(rawVal) {
   if (rawVal instanceof Date) {
     return Number.isNaN(rawVal.getTime()) ? null : rawVal;
   }
-  if (typeof rawVal === 'number') {
-    const d = new Date(rawVal);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
-  if (typeof rawVal === 'string') {
+  if (typeof rawVal === 'number' || typeof rawVal === 'string') {
     const d = new Date(rawVal);
     return Number.isNaN(d.getTime()) ? null : d;
   }
@@ -80,7 +63,99 @@ function extractDottedBucket(docData, prefix) {
   return result;
 }
 
-export function computeFunnelReport(funnelDocs = [], daysCount = 14) {
+function buildRowsFromSteps(stepsTotals = {}) {
+  const baseOpens = Math.max(0, stepsTotals.landing_open || 0);
+  let prevRawCount = null;
+  let prevMonotonicCount = null;
+  let biggestDropoff = null;
+
+  const rows = FUNNEL_STEP_DEFINITIONS.map((meta) => {
+    const rawCount = Math.max(0, stepsTotals[meta.key] || 0);
+    const fromStartPct = baseOpens > 0 ? Math.round((rawCount / baseOpens) * 1000) / 10 : 0;
+
+    let stepConversionPct = 100;
+    let droppedCount = 0;
+    let dropoffPct = 0;
+    let hasAnomaly = false;
+
+    if (prevRawCount !== null) {
+      if (rawCount > prevRawCount) {
+        hasAnomaly = true;
+      }
+
+      const effectivePrev = prevMonotonicCount !== null ? prevMonotonicCount : prevRawCount;
+      const effectiveCurr = Math.min(rawCount, effectivePrev);
+
+      stepConversionPct = effectivePrev > 0 ? Math.round((effectiveCurr / effectivePrev) * 1000) / 10 : 0;
+      droppedCount = Math.max(0, effectivePrev - effectiveCurr);
+      dropoffPct = effectivePrev > 0 ? Math.round((droppedCount / effectivePrev) * 1000) / 10 : 0;
+
+      if (effectivePrev >= 3 && (!biggestDropoff || droppedCount > biggestDropoff.droppedCount)) {
+        biggestDropoff = {
+          stepKey: meta.key,
+          label: meta.label,
+          droppedCount,
+          dropoffPct
+        };
+      }
+
+      prevMonotonicCount = effectiveCurr;
+    } else {
+      prevMonotonicCount = rawCount;
+    }
+
+    prevRawCount = rawCount;
+    return {
+      key: meta.key,
+      label: meta.label,
+      count: rawCount,
+      fromStartPct,
+      stepConversionPct,
+      droppedCount,
+      dropoffPct,
+      hasAnomaly
+    };
+  });
+
+  const rawAuthSuccess = Math.max(0, stepsTotals.auth_success || 0);
+  const authSuccessCount = baseOpens > 0 ? Math.min(rawAuthSuccess, baseOpens) : rawAuthSuccess;
+  const overallConversionPct = baseOpens > 0
+    ? Math.round((authSuccessCount / baseOpens) * 1000) / 10
+    : 0;
+
+  return {
+    opens: baseOpens,
+    authSuccessCount,
+    rawAuthSuccessCount: rawAuthSuccess,
+    overallConversionPct,
+    biggestDropoff,
+    rows
+  };
+}
+
+function ingestSourceMap(targetMap, docItem, prefix) {
+  if (docItem?.[prefix] && typeof docItem[prefix] === 'object') {
+    Object.entries(docItem[prefix]).forEach(([src, stepMap]) => {
+      if (!targetMap[src]) targetMap[src] = {};
+      addNestedNumericMap(targetMap[src], stepMap);
+    });
+  }
+  const dottedPrefix = `${prefix}.`;
+  Object.entries(docItem || {}).forEach(([key, val]) => {
+    if (!key.startsWith(dottedPrefix)) return;
+    const rest = key.slice(dottedPrefix.length);
+    const dotIdx = rest.indexOf('.');
+    if (dotIdx <= 0) return;
+    const src = rest.slice(0, dotIdx);
+    const step = rest.slice(dotIdx + 1);
+    const num = Math.max(0, Number(val) || 0);
+    if (num <= 0) return;
+    if (!targetMap[src]) targetMap[src] = {};
+    targetMap[src][step] = (targetMap[src][step] || 0) + num;
+  });
+}
+
+export function computeFunnelReport(funnelDocs = [], daysCount = 14, selectedSource = 'all') {
   const safeDays = Math.max(1, Math.min(90, Number(daysCount) || 14));
   const now = new Date();
   const cutoff = new Date(now);
@@ -92,7 +167,11 @@ export function computeFunnelReport(funnelDocs = [], daysCount = 14) {
   const exitTotals = {};
   const platformsTotals = {};
   const authMethodsTotals = {};
-  const sourcesMap = {};
+  const clickIdsTotals = {};
+  const sourcesStepsMap = {};
+  const campaignsStepsMap = {};
+  const sourceExitsMap = {};
+
   let pwaStandaloneOpens = 0;
   let docsCount = 0;
 
@@ -103,102 +182,75 @@ export function computeFunnelReport(funnelDocs = [], daysCount = 14) {
 
     pwaStandaloneOpens += Math.max(0, Number(docItem?.pwaStandaloneOpens) || 0);
 
-    const stepsBucket = extractDottedBucket(docItem, 'steps');
-    addNestedNumericMap(stepsTotals, stepsBucket);
+    addNestedNumericMap(stepsTotals, extractDottedBucket(docItem, 'steps'));
+    addNestedNumericMap(exitTotals, extractDottedBucket(docItem, 'exitAt'));
+    addNestedNumericMap(platformsTotals, extractDottedBucket(docItem, 'platforms'));
+    addNestedNumericMap(authMethodsTotals, extractDottedBucket(docItem, 'authMethods'));
+    addNestedNumericMap(clickIdsTotals, extractDottedBucket(docItem, 'clickIds'));
 
-    const exitBucket = extractDottedBucket(docItem, 'exitAt');
-    addNestedNumericMap(exitTotals, exitBucket);
-
-    const platformsBucket = extractDottedBucket(docItem, 'platforms');
-    addNestedNumericMap(platformsTotals, platformsBucket);
-
-    const methodsBucket = extractDottedBucket(docItem, 'authMethods');
-    addNestedNumericMap(authMethodsTotals, methodsBucket);
-
-    // Поддержка как вложенного sources.{src}.{step}, так и плоского sources.{src}.{step}
-    if (docItem?.sources && typeof docItem.sources === 'object') {
-      Object.entries(docItem.sources).forEach(([src, stepMap]) => {
-        if (!sourcesMap[src]) sourcesMap[src] = { source: src, opens: 0, authSuccess: 0 };
-        sourcesMap[src].opens += Math.max(0, Number(stepMap?.landing_open) || 0);
-        sourcesMap[src].authSuccess += Math.max(0, Number(stepMap?.auth_success) || 0);
-      });
-    }
-    Object.entries(docItem || {}).forEach(([key, val]) => {
-      if (!key.startsWith('sources.')) return;
-      const parts = key.split('.');
-      if (parts.length < 3) return;
-      const src = parts[1];
-      const stepName = parts.slice(2).join('.');
-      if (!sourcesMap[src]) sourcesMap[src] = { source: src, opens: 0, authSuccess: 0 };
-      const num = Math.max(0, Number(val) || 0);
-      if (stepName === 'landing_open') sourcesMap[src].opens += num;
-      if (stepName === 'auth_success') sourcesMap[src].authSuccess += num;
-    });
+    ingestSourceMap(sourcesStepsMap, docItem, 'sources');
+    ingestSourceMap(campaignsStepsMap, docItem, 'sourceCampaigns');
+    ingestSourceMap(sourceExitsMap, docItem, 'sourceExits');
   });
 
-  const baseOpens = Math.max(0, stepsTotals.landing_open || 0);
-  let prevCount = null;
-  let biggestDropoff = null;
+  const activeSourceKey = selectedSource && selectedSource !== 'all' ? selectedSource : null;
+  const effectiveSteps = activeSourceKey
+    ? (sourcesStepsMap[activeSourceKey] || {})
+    : stepsTotals;
 
-  const funnelRows = FUNNEL_STEP_META.map((meta) => {
-    const count = Math.max(0, stepsTotals[meta.key] || 0);
-    const fromStartPct = baseOpens > 0 ? Math.round((count / baseOpens) * 1000) / 10 : 0;
+  const coreFunnel = buildRowsFromSteps(effectiveSteps);
 
-    let stepConversionPct = 100;
-    let dropoffPct = 0;
-    let droppedCount = 0;
+  const sources = Object.entries(sourcesStepsMap)
+    .map(([source, sMap]) => {
+      const opens = Math.max(0, Number(sMap.landing_open) || 0);
+      const authSuccess = Math.max(0, Number(sMap.auth_success) || 0);
+      const firstSubmit = Math.max(0, Number(sMap.first_answer_submit) || 0);
+      const modalOpened = Math.max(0, Number(sMap.auth_modal_opened) || 0);
+      const conversionPct = opens > 0 ? Math.round((authSuccess / opens) * 1000) / 10 : 0;
 
-    if (prevCount !== null) {
-      stepConversionPct = prevCount > 0 ? Math.round((count / prevCount) * 1000) / 10 : 0;
-      droppedCount = Math.max(0, prevCount - count);
-      dropoffPct = prevCount > 0 ? Math.round((droppedCount / prevCount) * 1000) / 10 : 0;
+      const srcCore = buildRowsFromSteps(sMap);
+      return {
+        source,
+        opens,
+        firstSubmit,
+        modalOpened,
+        authSuccess,
+        conversionPct,
+        biggestDropoff: srcCore.biggestDropoff
+      };
+    })
+    .sort((a, b) => b.opens - a.opens)
+    .slice(0, 12);
 
-      if (prevCount >= 5 && (!biggestDropoff || droppedCount > biggestDropoff.droppedCount)) {
-        biggestDropoff = {
-          stepKey: meta.key,
-          label: meta.label,
-          droppedCount,
-          dropoffPct
-        };
-      }
-    }
+  const campaigns = Object.entries(campaignsStepsMap)
+    .map(([key, cMap]) => {
+      const opens = Math.max(0, Number(cMap.landing_open) || 0);
+      const authSuccess = Math.max(0, Number(cMap.auth_success) || 0);
+      const conversionPct = opens > 0 ? Math.round((authSuccess / opens) * 1000) / 10 : 0;
+      return { key, label: key.replace('__', ' / '), opens, authSuccess, conversionPct };
+    })
+    .filter((c) => c.opens > 0)
+    .sort((a, b) => b.opens - a.opens)
+    .slice(0, 8);
 
-    prevCount = count;
-    return {
-      key: meta.key,
-      label: meta.label,
-      count,
-      fromStartPct,
-      stepConversionPct,
-      droppedCount,
-      dropoffPct
-    };
-  });
+  const sourceExitSource = activeSourceKey ? (sourceExitsMap[activeSourceKey] || {}) : exitTotals;
+  const exits = Object.entries(sourceExitSource)
+    .map(([key, count]) => ({
+      key,
+      label: FUNNEL_STEP_LABEL_MAP[key] || key,
+      count: Math.max(0, Number(count) || 0)
+    }))
+    .filter((x) => x.count > 0)
+    .sort((a, b) => b.count - a.count);
 
   const signals = Object.entries(FUNNEL_SIGNAL_LABELS)
     .map(([key, label]) => ({
       key,
       label,
-      count: Math.max(0, stepsTotals[key] || 0)
+      count: Math.max(0, Number(effectiveSteps[key]) || 0)
     }))
     .filter((item) => item.count > 0)
     .sort((a, b) => b.count - a.count);
-
-  const exits = Object.entries(exitTotals)
-    .map(([key, count]) => ({
-      key,
-      label: FUNNEL_SIGNAL_LABELS[key] || FUNNEL_STEP_META.find((s) => s.key === key)?.label || key,
-      count
-    }))
-    .sort((a, b) => b.count - a.count);
-
-  const sources = Object.values(sourcesMap)
-    .map((s) => ({
-      ...s,
-      conversionPct: s.opens > 0 ? Math.round((s.authSuccess / s.opens) * 1000) / 10 : 0
-    }))
-    .sort((a, b) => b.opens - a.opens)
-    .slice(0, 8);
 
   const platforms = Object.entries(platformsTotals)
     .map(([platform, count]) => ({ platform, count }))
@@ -208,25 +260,28 @@ export function computeFunnelReport(funnelDocs = [], daysCount = 14) {
     .map(([method, count]) => ({ method, count }))
     .sort((a, b) => b.count - a.count);
 
-  const authSuccessCount = Math.max(0, stepsTotals.auth_success || 0);
-  const overallConversionPct = baseOpens > 0
-    ? Math.round((authSuccessCount / baseOpens) * 1000) / 10
-    : 0;
+  const clickIds = Object.entries(clickIdsTotals)
+    .filter(([k]) => k !== 'none')
+    .map(([clickId, count]) => ({ clickId, count }))
+    .sort((a, b) => b.count - a.count);
 
   return {
     daysCount: safeDays,
+    selectedSource: activeSourceKey || 'all',
     docsCount,
-    opens: baseOpens,
-    authSuccessCount,
-    overallConversionPct,
+    opens: coreFunnel.opens,
+    authSuccessCount: coreFunnel.authSuccessCount,
+    overallConversionPct: coreFunnel.overallConversionPct,
     pwaStandaloneOpens,
-    biggestDropoff,
-    funnelRows,
+    biggestDropoff: coreFunnel.biggestDropoff,
+    funnelRows: coreFunnel.rows,
     signals,
     exits,
     sources,
+    campaigns,
     platforms,
-    authMethods
+    authMethods,
+    clickIds
   };
 }
 
@@ -234,9 +289,7 @@ export function formatUserMetricsSummary(userData = {}) {
   const correct = Math.max(0, Number(userData.totalCorrect) || 0);
   const incorrect = Math.max(0, Number(userData.totalIncorrect) || 0);
   const totalAnswers = correct + incorrect;
-  const accuracyPercent = totalAnswers > 0
-    ? Math.round((correct / totalAnswers) * 100)
-    : 0;
+  const accuracyPercent = totalAnswers > 0 ? Math.round((correct / totalAnswers) * 100) : 0;
   const level = Math.max(1, Number(userData.currentLessonLevel) || 1);
   const timeFormatted = formatStatsDuration(userData.totalTimeSpent || 0);
 
@@ -309,18 +362,14 @@ export function computeAdminAnalytics(usersList = [], daysCount = 12) {
     const byCategoryRaw = user.errorStats?.byCategory || {};
     Object.entries(byCategoryRaw).forEach(([cat, cnt]) => {
       const n = Math.max(0, Number(cnt) || 0);
-      if (n > 0) {
-        aggCategoryErrors[cat] = (aggCategoryErrors[cat] || 0) + n;
-      }
+      if (n > 0) aggCategoryErrors[cat] = (aggCategoryErrors[cat] || 0) + n;
     });
 
     const activityDate = extractDate(user.lastActive) || extractDate(user.lastLogin);
     if (activityDate) {
       const actKey = getLocalDateKey(activityDate);
       dauByDay[actKey] = (dauByDay[actKey] || 0) + 1;
-      if (actKey >= sevenDaysAgoKey && actKey <= todayKey) {
-        active7dCount++;
-      }
+      if (actKey >= sevenDaysAgoKey && actKey <= todayKey) active7dCount++;
     }
 
     const regDate = extractDate(user.createdAt) || extractDate(user.lastLogin);
@@ -331,9 +380,7 @@ export function computeAdminAnalytics(usersList = [], daysCount = 12) {
   });
 
   const totalAnswers = totalCorrect + totalIncorrect;
-  const accuracyPercent = totalAnswers > 0
-    ? Math.round((totalCorrect / totalAnswers) * 100)
-    : 0;
+  const accuracyPercent = totalAnswers > 0 ? Math.round((totalCorrect / totalAnswers) * 100) : 0;
 
   const labels = [];
   const dauSeries = [];
@@ -346,25 +393,17 @@ export function computeAdminAnalytics(usersList = [], daysCount = 12) {
     const mStr = String(d.getMonth() + 1).padStart(2, '0');
     const dayStr = String(d.getDate()).padStart(2, '0');
     const key = getLocalDateKey(d);
-
     labels.push(`${mStr}-${dayStr}`);
     dauSeries.push(dauByDay[key] || 0);
     regSeries.push(regByDay[key] || 0);
   }
 
   const levelsDistribution = Object.keys(levelCounts)
-    .map((lvl) => ({
-      level: Number(lvl),
-      count: levelCounts[lvl]
-    }))
+    .map((lvl) => ({ level: Number(lvl), count: levelCounts[lvl] }))
     .sort((a, b) => a.level - b.level);
 
   const topErrorCategories = Object.entries(aggCategoryErrors)
-    .map(([key, count]) => ({
-      key,
-      label: CATEGORY_LABELS[key] || key,
-      count
-    }))
+    .map(([key, count]) => ({ key, label: CATEGORY_LABELS[key] || key, count }))
     .sort((a, b) => b.count - a.count);
 
   return {
@@ -377,17 +416,12 @@ export function computeAdminAnalytics(usersList = [], daysCount = 12) {
     totalTimeFormatted: formatStatsDuration(totalSeconds),
     levelsDistribution,
     topErrorCategories,
-    series: {
-      labels,
-      dauSeries,
-      regSeries
-    }
+    series: { labels, dauSeries, regSeries }
   };
 }
 
 function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
   if (!Array.isArray(values) || values.length === 0) return;
-
   const count = values.length;
   const stepX = count > 1 ? plotWidth / (count - 1) : 0;
 
@@ -402,7 +436,6 @@ function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHe
   ctx.strokeStyle = color;
   ctx.lineWidth = 2;
   ctx.beginPath();
-
   values.forEach((val, idx) => {
     const pt = getPoint(idx, val);
     if (idx === 0) ctx.moveTo(pt.x, pt.y);
@@ -454,7 +487,6 @@ export function renderAnalyticsChart(canvas, series = {}) {
   for (let s = 0; s <= gridSteps; s++) {
     const val = s * stepUnit;
     const y = padTop + plotHeight - (val / maxY) * plotHeight;
-
     ctx.strokeStyle = '#f1f5f9';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -473,7 +505,6 @@ export function renderAnalyticsChart(canvas, series = {}) {
     const stepX = labels.length > 1 ? plotWidth / (labels.length - 1) : 0;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-
     labels.forEach((lbl, idx) => {
       const x = labels.length > 1 ? padLeft + idx * stepX : padLeft + plotWidth / 2;
       ctx.save();
