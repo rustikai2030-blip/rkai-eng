@@ -138,8 +138,8 @@
 156: function getHowToLearnModalElement() {
 167: function hideHowToLearnModalDom() {
 --- ./src/components/tenseMatchLevel.js ---
-71: function escapeHtml(value) {
-79: function shuffleDistinct(items, expectedOrder) {
+77: function escapeHtml(value) {
+85: function shuffleDistinct(items, expectedOrder) {
 --- ./src/components/simpleHint.js ---
 107: function getHintConfigForLevel(level = 1) {
 130: function ensureHintStyles() {

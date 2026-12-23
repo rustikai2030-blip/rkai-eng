@@ -1,330 +1,5 @@
 
-=== FILE: ./src/components/tenseMatchLevel.js ===
-// src/components/tenseMatchLevel.js
-
-const PRONOUN_CYCLES = Object.freeze([
-  {
-    key: 'I',
-    label: 'I',
-    rows: [
-      { id: 'future', ru: 'Я буду работать', en: 'I will work' },
-      { id: 'present', ru: 'Я работаю', en: 'I work' },
-      { id: 'past', ru: 'Я работал', en: 'I worked' }
-    ]
-  },
-  {
-    key: 'You',
-    label: 'You',
-    rows: [
-      { id: 'future', ru: 'Ты будешь работать', en: 'You will work' },
-      { id: 'present', ru: 'Ты работаешь', en: 'You work' },
-      { id: 'past', ru: 'Ты работал', en: 'You worked' }
-    ]
-  },
-  {
-    key: 'We',
-    label: 'We',
-    rows: [
-      { id: 'future', ru: 'Мы будем работать', en: 'We will work' },
-      { id: 'present', ru: 'Мы работаем', en: 'We work' },
-      { id: 'past', ru: 'Мы работали', en: 'We worked' }
-    ]
-  },
-  {
-    key: 'They',
-    label: 'They',
-    rows: [
-      { id: 'future', ru: 'Они будут работать', en: 'They will work' },
-      { id: 'present', ru: 'Они работают', en: 'They work' },
-      { id: 'past', ru: 'Они работали', en: 'They worked' }
-    ]
-  },
-  {
-    key: 'He',
-    label: 'He',
-    rows: [
-      { id: 'future', ru: 'Он будет работать', en: 'He will work' },
-      { id: 'present', ru: 'Он работает', en: 'He works' },
-      { id: 'past', ru: 'Он работал', en: 'He worked' }
-    ]
-  },
-  {
-    key: 'She',
-    label: 'She',
-    rows: [
-      { id: 'future', ru: 'Она будет работать', en: 'She will work' },
-      { id: 'present', ru: 'Она работает', en: 'She works' },
-      { id: 'past', ru: 'Она работала', en: 'She worked' }
-    ]
-  },
-  {
-    key: 'It',
-    label: 'It',
-    rows: [
-      { id: 'future', ru: 'Оно будет работать', en: 'It will work' },
-      { id: 'present', ru: 'Оно работает', en: 'It works' },
-      { id: 'past', ru: 'Оно работало', en: 'It worked' }
-    ]
-  }
-]);
-
-const TASKS_PER_ROUND = 3;
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function shuffleDistinct(items, expectedOrder) {
-  const arr = [...items];
-  if (arr.length < 2) return arr;
-
-  for (let attempt = 0; attempt < 8; attempt++) {
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [arr[i], arr[j]] = [arr[j], arr[i]];
-    }
-    const isSameAsExpected = arr.every((item, idx) => item.id === expectedOrder[idx]);
-    if (!isSameAsExpected) {
-      return arr;
-    }
-  }
-
-  return [arr[1], arr[2], arr[0]];
-}
-
-export function setupTenseMatchLevel({
-  containerId = 'tense-match-root',
-  initialPronounIndex = 0,
-  onPlaySuccessSound = null,
-  onSpeakPhrase = null,
-  onRoundComplete = null,
-  onGoToWords = null,
-  onOpenHelp = null
-}) {
-  const container = document.getElementById(containerId);
-  if (!container) {
-    return { destroy: () => {} };
-  }
-
-  let pronounCursor = Math.abs(Number(initialPronounIndex) || 0) % PRONOUN_CYCLES.length;
-  let roundTaskNumber = 1; // 1..3
-  let selectedRightIndex = null;
-  let isSolved = false;
-  let isRoundFinished = false;
-  let rightTiles = [];
-  let currentCycle = PRONOUN_CYCLES[pronounCursor];
-
-  function buildTaskForCurrentCursor() {
-    currentCycle = PRONOUN_CYCLES[pronounCursor];
-    const expectedOrder = currentCycle.rows.map((r) => r.id);
-    const pool = currentCycle.rows.map((r) => ({ id: r.id, en: r.en }));
-    rightTiles = shuffleDistinct(pool, expectedOrder);
-    selectedRightIndex = null;
-    isSolved = false;
-  }
-
-  function checkSolvedState() {
-    const solved = currentCycle.rows.every((row, idx) => rightTiles[idx]?.id === row.id);
-    if (solved && !isSolved) {
-      isSolved = true;
-      selectedRightIndex = null;
-      if (typeof onPlaySuccessSound === 'function') {
-        onPlaySuccessSound();
-      }
-      if (typeof onSpeakPhrase === 'function') {
-        onSpeakPhrase(currentCycle.rows[1]?.en || currentCycle.rows[0]?.en || '');
-      }
-    }
-  }
-
-  function advanceToNextTask() {
-    pronounCursor = (pronounCursor + 1) % PRONOUN_CYCLES.length;
-    if (roundTaskNumber >= TASKS_PER_ROUND) {
-      isRoundFinished = true;
-      if (typeof onRoundComplete === 'function') {
-        onRoundComplete({ completedTasks: TASKS_PER_ROUND, nextPronounIndex: pronounCursor });
-      }
-      render();
-      return;
-    }
-    roundTaskNumber += 1;
-    buildTaskForCurrentCursor();
-    render();
-  }
-
-  function startAnotherRound() {
-    isRoundFinished = false;
-    roundTaskNumber = 1;
-    buildTaskForCurrentCursor();
-    render();
-  }
-
-  function handleRightTileClick(index) {
-    if (isSolved || isRoundFinished) return;
-
-    if (selectedRightIndex === null) {
-      selectedRightIndex = index;
-      render();
-      return;
-    }
-
-    if (selectedRightIndex === index) {
-      selectedRightIndex = null;
-      render();
-      return;
-    }
-
-    const temp = rightTiles[selectedRightIndex];
-    rightTiles[selectedRightIndex] = rightTiles[index];
-    rightTiles[index] = temp;
-    selectedRightIndex = null;
-
-    checkSolvedState();
-    render();
-  }
-
-  function render() {
-    if (isRoundFinished) {
-      container.innerHTML = `
-        <div class="tense-match-panel tense-match-panel--complete">
-          <div class="tense-match-complete-badge">Раунд завершён (3/3)</div>
-          <h2 class="tense-match-complete-title">Отлично! Выберите следующий шаг</h2>
-          <p class="tense-match-complete-sub">
-            Можно закрепить 3 времён Simple на следующем местоимении или перейти к сборке фраз из слов.
-          </p>
-          <div class="tense-match-complete-actions">
-            <button type="button" id="tense-go-words-btn" class="tense-match-btn tense-match-btn--primary">
-              Перейти к словам
-            </button>
-            <button type="button" id="tense-next-round-btn" class="tense-match-btn tense-match-btn--secondary">
-              Еще раунд
-            </button>
-          </div>
-        </div>
-      `;
-
-      const wordsBtn = container.querySelector('#tense-go-words-btn');
-      if (wordsBtn) {
-        wordsBtn.addEventListener('click', () => {
-          if (typeof onGoToWords === 'function') {
-            onGoToWords();
-          }
-        });
-      }
-
-      const nextRoundBtn = container.querySelector('#tense-next-round-btn');
-      if (nextRoundBtn) {
-        nextRoundBtn.addEventListener('click', startAnotherRound);
-      }
-      return;
-    }
-
-    const rowsHtml = currentCycle.rows.map((row, idx) => {
-      const tile = rightTiles[idx];
-      const isSelected = selectedRightIndex === idx;
-      const isRowMatched = tile && tile.id === row.id;
-      const rightStateClass = isSolved
-        ? 'is-solved'
-        : isSelected
-          ? 'is-selected'
-          : isRowMatched
-            ? 'is-matched-hint'
-            : '';
-
-      return `
-        <div class="tense-match-row">
-          <div class="tense-tile tense-tile--ru ${isSolved ? 'is-solved' : ''}">
-            ${escapeHtml(row.ru)}
-          </div>
-          <button
-            type="button"
-            class="tense-tile tense-tile--en ${rightStateClass}"
-            data-right-index="${idx}"
-            ${isSolved ? 'disabled' : ''}
-            aria-pressed="${isSelected ? 'true' : 'false'}"
-          >
-            ${escapeHtml(tile?.en || '')}
-          </button>
-        </div>
-      `;
-    }).join('');
-
-    container.innerHTML = `
-      <div class="tense-match-panel ${isSolved ? 'is-solved' : ''}">
-        <div class="tense-match-meta">
-          <span class="tense-match-pronoun">Местоимение: <strong>${escapeHtml(currentCycle.label)}</strong></span>
-          <span class="tense-match-progress">Задание ${roundTaskNumber} / ${TASKS_PER_ROUND}</span>
-        </div>
-
-        <div class="tense-match-grid" role="group" aria-label="Сопоставление времён Simple">
-          ${rowsHtml}
-        </div>
-
-        <div class="tense-match-footer">
-          ${isSolved ? `
-            <div class="tense-match-status is-ok">Собрано верно — Simple (Future / Present / Past)</div>
-            <button type="button" id="tense-next-btn" class="tense-match-btn tense-match-btn--primary">
-              Дальше
-            </button>
-          ` : `
-            <div class="tense-match-status">
-              ${selectedRightIndex === null
-                ? 'Нажмите на правую плашку, затем на вторую — они поменяются местами'
-                : 'Теперь выберите вторую плашку для обмена'}
-            </div>
-            <button type="button" id="tense-skip-to-words-btn" class="tense-match-link-btn">
-              Открыть подсказку
-            </button>
-          `}
-        </div>
-      </div>
-    `;
-
-    container.querySelectorAll('[data-right-index]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.getAttribute('data-right-index'));
-        handleRightTileClick(idx);
-      });
-    });
-
-    const nextBtn = container.querySelector('#tense-next-btn');
-    if (nextBtn) {
-      nextBtn.addEventListener('click', advanceToNextTask);
-    }
-
-    const helpBtn = container.querySelector('#tense-skip-to-words-btn');
-    if (helpBtn) {
-      helpBtn.addEventListener('click', () => {
-        if (typeof onOpenHelp === 'function') {
-          onOpenHelp();
-        }
-      });
-    }
-  }
-
-  buildTaskForCurrentCursor();
-  render();
-
-  return {
-    getPronounIndex() {
-      return pronounCursor;
-    },
-    resetToWordsStage() {
-      isRoundFinished = false;
-      roundTaskNumber = 1;
-      selectedRightIndex = null;
-      isSolved = false;
-    },
-    destroy() {
-      container.innerHTML = '';
-    }
-  };
-}
-=== FILE: ./src/main.js ===
+=== FILE: src/main.js ===
 // src/main.js
 import './styles/evolution.css';
 import './styles/calm-hud.css';
@@ -2547,252 +2222,434 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
-=== FILE: ./src/components/modals.js ===
-// src/components/modals.js
-import { getDictionaryForLevel, ensureLevelLoaded } from '../levels/registry.js';
-import { helpGuideHtml, showProjectPresentation } from './onboarding.js';
-import { openSimpleHint } from './simpleHint.js';
-import { speakEnglishWord, stopErrorSpeech } from '../utils/speechFeedback.js';
-import { escapeHtml, escapeAttr } from '../utils/security.js';
-import {
-  registerOverlayOpen,
-  closeOverlayByUi,
-  isOverlayOpen
-} from '../utils/overlayStack.js';
+=== FILE: src/style.css ===
+:root {
+  --text: #6b6375;
+  --text-h: #08060d;
+  --bg: #fff;
+  --border: #e5e4e7;
+  --code-bg: #f4f3ec;
+  --accent: #aa3bff;
+  --accent-bg: rgba(170, 59, 255, 0.1);
+  --accent-border: rgba(170, 59, 255, 0.5);
+  --social-bg: rgba(244, 243, 236, 0.5);
+  --shadow:
+    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
 
-const MAIN_MODAL_OVERLAY_KEY = 'main-modal';
-let activeLessonLevel = 1;
+  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
 
-function renderDictionaryWordRow(wordItem) {
-  const safeEnAttr = escapeAttr(wordItem?.en || '');
-  const safeEnHtml = escapeHtml(wordItem?.en || '');
-  const safeRuHtml = escapeHtml(wordItem?.ru || '');
-  const safeNoteHtml = wordItem?.note
-    ? `<span style="font-size: 12px; font-weight: 600; color: #0369a1; background: #f0f9ff; border: 1px solid #bae6fd; padding: 2px 8px; border-radius: 999px; white-space: nowrap;">${escapeHtml(wordItem.note)}</span>`
-    : '';
+  font: 18px/145% var(--sans);
+  letter-spacing: 0.18px;
+  color-scheme: light dark;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 
-  return `
-    <div
-      class="dict-word-row"
-      data-en="${safeEnAttr}"
-      role="button"
-      tabindex="0"
-      style="
-        background: #ffffff;
-        padding: 13px 16px;
-        border-radius: 10px;
-        border: 1px solid #cbd5e1;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 10px 12px;
-        cursor: pointer;
-        transition: border-color 0.2s ease, background-color 0.2s ease;
-      "
-    >
-      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0;">
-        <span style="font-size: 16px; opacity: 0.8;">🔊</span>
-        <span style="color: #0284c7; font-size: 20px; font-weight: 800;">${safeEnHtml}</span>
-        ${safeNoteHtml}
-      </div>
-      <span style="color: #475569; font-size: 17px; font-weight: 600; text-align: right; margin-left: auto;">${safeRuHtml}</span>
-    </div>
-  `;
-}
-
-function renderDictionarySectionDivider(labelText = 'Ранее изученные слова') {
-  return `
-    <div style="margin: 8px 0 4px;">
-      <div style="border-top: 2px solid #cbd5e1; margin-bottom: 8px;"></div>
-      <div style="font-size: 12px; font-weight: 700; color: #64748b; letter-spacing: 0.04em; text-transform: uppercase;">
-        ${escapeHtml(labelText)}
-      </div>
-    </div>
-  `;
-}
-
-function hideMainModalDom() {
-  stopErrorSpeech();
-  const modal = document.getElementById('modal');
-  if (modal) {
-    modal.style.display = 'none';
+  @media (max-width: 1024px) {
+    font-size: 16px;
   }
 }
 
-export function setupModals({ currentLevel = 1 } = {}) {
-  activeLessonLevel = Math.max(1, Number(currentLevel) || 1);
-
-  if (!document.getElementById('modal')) {
-    const modalDiv = document.createElement('div');
-    modalDiv.id = 'modal';
-    modalDiv.style.cssText = [
-      'display: none;',
-      'position: fixed;',
-      'inset: 0;',
-      'width: 100%;',
-      'height: 100dvh;',
-      'background: #f8fafc;',
-      'color: #0f172a;',
-      'padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px calc(env(safe-area-inset-bottom, 0px) + 16px);',
-      'box-sizing: border-box;',
-      'overflow-y: auto;',
-      '-webkit-overflow-scrolling: touch;',
-      'text-align: left;',
-      'z-index: 1000;',
-      'font-family: system-ui, -apple-system, sans-serif;'
-    ].join(' ');
-
-    modalDiv.innerHTML = `
-      <div style="max-width: 680px; margin: 0 auto;">
-        <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #cbd5e1; gap: 12px;">
-          <h2 id="modal-title" style="margin: 0; font-size: 22px; font-weight: 800; color: #0f172a;">Словарь</h2>
-          <button
-            id="close-modal"
-            aria-label="Закрыть"
-            style="
-              width: 34px;
-              height: 34px;
-              border-radius: 999px;
-              border: 1px solid #cbd5e1;
-              background: #ffffff;
-              color: #0f172a;
-              font-size: 16px;
-              font-weight: 700;
-              line-height: 1;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              cursor: pointer;
-              flex-shrink: 0;
-            "
-          >✕</button>
-        </div>
-        <div id="modal-content" style="display: flex; flex-direction: column; gap: 10px; line-height: 1.4;"></div>
-      </div>
-    `;
-    document.body.appendChild(modalDiv);
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #9ca3af;
+    --text-h: #f3f4f6;
+    --bg: #16171d;
+    --border: #2e303a;
+    --code-bg: #1f2028;
+    --accent: #c084fc;
+    --accent-bg: rgba(192, 132, 252, 0.15);
+    --accent-border: rgba(192, 132, 252, 0.5);
+    --social-bg: rgba(47, 48, 58, 0.5);
+    --shadow:
+      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
   }
 
-  const modal = document.getElementById('modal');
-  const modalTitle = document.getElementById('modal-title');
-  const modalContent = document.getElementById('modal-content');
+  #social .button-icon {
+    filter: invert(1) brightness(2);
+  }
+}
 
-  function openModal(titleText, contentHtml) {
-    const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
-    modalTitle.textContent = String(titleText ?? '');
-    modalContent.innerHTML = contentHtml;
-    modal.style.display = 'block';
-    modal.scrollTop = 0;
+/* Плавное переключение видимости полоски курсора при мигании */
+.caret-handle-overlay .caret-blink-bar {
+  transition: opacity 0.07s linear;
+}
 
-    if (!wasAlreadyOpen) {
-      registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
+body {
+  margin: 0;
+  overflow-x: clip;
+}
+
+h1,
+h2 {
+  font-family: var(--heading);
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+h1 {
+  font-size: 56px;
+  letter-spacing: -1.68px;
+  margin: 32px 0;
+  @media (max-width: 1024px) {
+    font-size: 36px;
+    margin: 20px 0;
+  }
+}
+h2 {
+  font-size: 24px;
+  line-height: 118%;
+  letter-spacing: -0.24px;
+  margin: 0 0 8px;
+  @media (max-width: 1024px) {
+    font-size: 20px;
+  }
+}
+p {
+  margin: 0;
+}
+
+code,
+.counter {
+  font-family: var(--mono);
+  display: inline-flex;
+  border-radius: 4px;
+  color: var(--text-h);
+}
+
+code {
+  font-size: 15px;
+  line-height: 135%;
+  padding: 4px 8px;
+  background: var(--code-bg);
+}
+
+.counter {
+  font-size: 16px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 2px solid transparent;
+  transition: border-color 0.3s;
+  margin-bottom: 24px;
+
+  &:hover {
+    border-color: var(--accent-border);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.hero {
+  position: relative;
+
+  .base,
+  .framework,
+  .vite {
+    inset-inline: 0;
+    margin: 0 auto;
+  }
+
+  .base {
+    width: 170px;
+    position: relative;
+    z-index: 0;
+  }
+
+  .framework,
+  .vite {
+    position: absolute;
+  }
+
+  .framework {
+    z-index: 1;
+    top: 34px;
+    height: 28px;
+    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
+      scale(1.4);
+  }
+
+  .vite {
+    z-index: 0;
+    top: 107px;
+    height: 26px;
+    width: auto;
+    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
+      scale(0.8);
+  }
+}
+
+#app {
+  width: 1126px;
+  max-width: 100%;
+  margin: 0 auto;
+  text-align: center;
+  border-inline: 1px solid var(--border);
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow-x: clip;
+}
+
+/* Облачко-подсказка от кнопки «Помощь» */
+.help-bubble {
+  --bubble-arrow-x: 50%;
+  display: none;
+  position: fixed;
+  z-index: 2600;
+  width: min(300px, calc(100vw - 20px));
+  max-width: calc(100vw - 20px);
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1.5px solid #0284c7;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.28);
+  box-sizing: border-box;
+  text-align: left;
+  font-family: var(--sans);
+  touch-action: manipulation;
+}
+
+.help-bubble.is-open {
+  display: block;
+}
+
+/* Кнопка выхода из режима тестирования */
+.exit-test-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 8px;
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+}
+
+.exit-test-btn:hover {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(248, 113, 113, 0.85);
+}
+
+.exit-test-btn:active {
+  transform: scale(0.98);
+}
+
+.exit-test-btn--compact {
+  padding: clamp(5px, 0.9dvh, 7px) 8px;
+  font-size: 12px;
+  line-height: 1.1;
+}
+
+/* Индикатор готовности к тесту */
+.readiness-box {
+  --rd-color: #38bdf8;
+  --rd-bg: rgba(56, 189, 248, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--rd-bg);
+  border: 1px solid color-mix(in srgb, var(--rd-color) 40%, transparent);
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.readiness-box.readiness-ready {
+  --rd-color: #22c55e;
+  --rd-bg: rgba(34, 197, 94, 0.12);
+}
+
+.readiness-box.readiness-almost {
+  --rd-color: #eab308;
+  --rd-bg: rgba(234, 179, 8, 0.12);
+}
+
+.readiness-box.readiness-low {
+  --rd-color: #ef4444;
+  --rd-bg: rgba(239, 68, 68, 0.12);
+}
+
+.readiness-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.readiness-label {
+  color: var(--text-h);
+  white-space: nowrap;
+}
+
+.readiness-hint {
+  color: var(--rd-color);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.readiness-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.25);
+  overflow: hidden;
+}
+
+.readiness-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--rd-color);
+  transition: width 0.25s ease-out;
+}
+
+#center {
+  display: flex;
+  flex-direction: column;
+  gap: 25px;
+  place-content: center;
+  place-items: center;
+  flex-grow: 1;
+
+  @media (max-width: 1024px) {
+    padding: 32px 20px 24px;
+    gap: 18px;
+  }
+}
+
+#next-steps {
+  display: flex;
+  border-top: 1px solid var(--border);
+  text-align: left;
+
+  & > div {
+    flex: 1 1 0;
+    padding: 32px;
+    @media (max-width: 1024px) {
+      padding: 24px 20px;
     }
   }
 
-  const wordsBtn = document.getElementById('words-btn');
-  if (wordsBtn) {
-    wordsBtn.onclick = async () => {
-      const targetLevel = activeLessonLevel;
-      openModal(
-        `Словарь · Ур. ${targetLevel}`,
-        `<div style="font-size: 14px; color: #64748b; padding: 8px 0;">Загрузка словаря...</div>`
-      );
-
-      await ensureLevelLoaded(targetLevel, { preloadDictionaryHistory: true });
-
-      const { newWords, previousWords } = getDictionaryForLevel(targetLevel);
-
-      const previousSectionHtml = previousWords.length > 0
-        ? `${renderDictionarySectionDivider()}${previousWords.map(w => renderDictionaryWordRow(w)).join('')}`
-        : '';
-
-      const html = `
-        <div style="font-size: 13px; color: #475569; margin-bottom: 2px;">
-          Нажмите на слово, чтобы прослушать произношение
-        </div>
-        ${newWords.map(w => renderDictionaryWordRow(w)).join('')}
-        ${previousSectionHtml}
-      `;
-
-      openModal(`Словарь · Ур. ${targetLevel}`, html);
-
-      const wordRows = modalContent.querySelectorAll('.dict-word-row');
-      wordRows.forEach((row) => {
-        const triggerSpeak = () => {
-          const wordToSpeak = row.getAttribute('data-en');
-
-          wordRows.forEach((r) => {
-            r.style.borderColor = '#cbd5e1';
-            r.style.backgroundColor = '#ffffff';
-          });
-
-          row.style.borderColor = '#0284c7';
-          row.style.backgroundColor = '#f0f9ff';
-
-          speakEnglishWord(wordToSpeak, {
-            onEnd: () => {
-              row.style.borderColor = '#cbd5e1';
-              row.style.backgroundColor = '#ffffff';
-            }
-          });
-        };
-
-        row.addEventListener('click', triggerSpeak);
-        row.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            triggerSpeak();
-          }
-        });
-      });
-    };
+  .icon {
+    margin-bottom: 16px;
+    width: 22px;
+    height: 22px;
   }
 
-  const rulesBtn = document.getElementById('rules-btn');
-  if (rulesBtn) {
-    rulesBtn.textContent = "Помощь";
-    rulesBtn.onclick = () => {
-      openSimpleHint(activeLessonLevel);
-    };
-  }
-
-  const closeModal = document.getElementById('close-modal');
-  if (closeModal) {
-    closeModal.onclick = () => {
-      closeOverlayByUi(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
-    };
+  @media (max-width: 1024px) {
+    flex-direction: column;
+    text-align: center;
   }
 }
 
-export function openHelpGuideModal() {
-  setupModals({ currentLevel: activeLessonLevel });
-  const modal = document.getElementById('modal');
-  const modalTitle = document.getElementById('modal-title');
-  const modalContent = document.getElementById('modal-content');
-  const wasAlreadyOpen = modal.style.display === 'block' || isOverlayOpen(MAIN_MODAL_OVERLAY_KEY);
+#docs {
+  border-right: 1px solid var(--border);
 
-  modalTitle.textContent = "Помощь";
-  modalContent.innerHTML = helpGuideHtml;
-  modal.style.display = 'block';
-  modal.scrollTop = 0;
-
-  if (!wasAlreadyOpen) {
-    registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
-  }
-
-  const reopenIntroBtn = document.getElementById('reopen-intro-btn');
-  if (reopenIntroBtn) {
-    reopenIntroBtn.onclick = () => {
-      modal.style.display = 'block';
-      if (!isOverlayOpen(MAIN_MODAL_OVERLAY_KEY)) {
-        registerOverlayOpen(MAIN_MODAL_OVERLAY_KEY, hideMainModalDom);
-      }
-      showProjectPresentation();
-    };
+  @media (max-width: 1024px) {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
   }
 }
-=== FILE: ./src/config/gameConfig.js ===
+
+#next-steps ul {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  gap: 8px;
+  margin: 32px 0 0;
+
+  .logo {
+    height: 18px;
+  }
+
+  a {
+    color: var(--text-h);
+    font-size: 16px;
+    border-radius: 6px;
+    background: var(--social-bg);
+    display: flex;
+    padding: 6px 12px;
+    align-items: center;
+    gap: 8px;
+    text-decoration: none;
+    transition: box-shadow 0.3s;
+
+    &:hover {
+      box-shadow: var(--shadow);
+    }
+    .button-icon {
+      height: 18px;
+      width: 18px;
+    }
+  }
+
+  @media (max-width: 1024px) {
+    margin-top: 20px;
+    flex-wrap: wrap;
+    justify-content: center;
+
+    li {
+      flex: 1 1 calc(50% - 8px);
+    }
+
+    a {
+      width: 100%;
+      justify-content: center;
+      box-sizing: border-box;
+    }
+  }
+}
+
+#spacer {
+  height: 88px;
+  border-top: 1px solid var(--border);
+  @media (max-width: 1024px) {
+    height: 48px;
+  }
+}
+
+.ticks {
+  position: relative;
+  width: 100%;
+
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    top: -4.5px;
+    border: 5px solid transparent;
+  }
+
+  &::before {
+    left: 0;
+    border-left-color: var(--border);
+  }
+  &::after {
+    right: 0;
+    border-right-color: var(--border);
+  }
+}
+=== FILE: src/config/gameConfig.js ===
 // src/config/gameConfig.js
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "../firebase.js";
@@ -3031,4 +2888,1353 @@ export function getUnifiedElementLevel(cfg = gameConfig) {
 
 export function calculateElementLevel(_totalCorrect) {
   return getUnifiedElementLevel(gameConfig);
+}
+=== FILE: src/components/tenseMatchLevel.js ===
+// src/components/tenseMatchLevel.js
+
+const PRONOUN_CYCLES = Object.freeze([
+  {
+    key: 'I',
+    label: 'I',
+    rows: [
+      { id: 'future', ru: 'Я буду работать', en: 'I will work' },
+      { id: 'present', ru: 'Я работаю', en: 'I work' },
+      { id: 'past', ru: 'Я работал', en: 'I worked' }
+    ]
+  },
+  {
+    key: 'You',
+    label: 'You',
+    rows: [
+      { id: 'future', ru: 'Ты будешь работать', en: 'You will work' },
+      { id: 'present', ru: 'Ты работаешь', en: 'You work' },
+      { id: 'past', ru: 'Ты работал', en: 'You worked' }
+    ]
+  },
+  {
+    key: 'We',
+    label: 'We',
+    rows: [
+      { id: 'future', ru: 'Мы будем работать', en: 'We will work' },
+      { id: 'present', ru: 'Мы работаем', en: 'We work' },
+      { id: 'past', ru: 'Мы работали', en: 'We worked' }
+    ]
+  },
+  {
+    key: 'They',
+    label: 'They',
+    rows: [
+      { id: 'future', ru: 'Они будут работать', en: 'They will work' },
+      { id: 'present', ru: 'Они работают', en: 'They work' },
+      { id: 'past', ru: 'Они работали', en: 'They worked' }
+    ]
+  },
+  {
+    key: 'He',
+    label: 'He',
+    rows: [
+      { id: 'future', ru: 'Он будет работать', en: 'He will work' },
+      { id: 'present', ru: 'Он работает', en: 'He works' },
+      { id: 'past', ru: 'Он работал', en: 'He worked' }
+    ]
+  },
+  {
+    key: 'She',
+    label: 'She',
+    rows: [
+      { id: 'future', ru: 'Она будет работать', en: 'She will work' },
+      { id: 'present', ru: 'Она работает', en: 'She works' },
+      { id: 'past', ru: 'Она работала', en: 'She worked' }
+    ]
+  },
+  {
+    key: 'It',
+    label: 'It',
+    rows: [
+      { id: 'future', ru: 'Оно будет работать', en: 'It will work' },
+      { id: 'present', ru: 'Оно работает', en: 'It works' },
+      { id: 'past', ru: 'Оно работало', en: 'It worked' }
+    ]
+  }
+]);
+
+const TASKS_PER_ROUND = 3;
+
+const COMPLETION_COPY = Object.freeze({
+  badge: `Раунд завершён (${TASKS_PER_ROUND}/${TASKS_PER_ROUND})`,
+  title: 'Отлично! Выберите следующий шаг',
+  subtitle: 'Можно закрепить 3 времени Simple на следующих местоимениях или перейти к сборке фраз из слов.'
+});
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function shuffleDistinct(items, expectedOrder) {
+  const arr = [...items];
+  if (arr.length < 2) return arr;
+
+  for (let attempt = 0; attempt < 8; attempt++) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    const isSameAsExpected = arr.every((item, idx) => item.id === expectedOrder[idx]);
+    if (!isSameAsExpected) {
+      return arr;
+    }
+  }
+
+  return [arr[1], arr[2], arr[0]];
+}
+
+export function setupTenseMatchLevel({
+  containerId = 'tense-match-root',
+  initialPronounIndex = 0,
+  onPlaySuccessSound = null,
+  onSpeakPhrase = null,
+  onRoundComplete = null,
+  onGoToWords = null,
+  onOpenHelp = null
+}) {
+  const container = document.getElementById(containerId);
+  if (!container) {
+    return { destroy: () => {} };
+  }
+
+  let pronounCursor = Math.abs(Number(initialPronounIndex) || 0) % PRONOUN_CYCLES.length;
+  let roundTaskNumber = 1; // 1..3
+  let selectedRightIndex = null;
+  let isSolved = false;
+  let isRoundFinished = false;
+  let rightTiles = [];
+  let currentCycle = PRONOUN_CYCLES[pronounCursor];
+
+  function buildTaskForCurrentCursor() {
+    currentCycle = PRONOUN_CYCLES[pronounCursor];
+    const expectedOrder = currentCycle.rows.map((r) => r.id);
+    const pool = currentCycle.rows.map((r) => ({ id: r.id, en: r.en }));
+    rightTiles = shuffleDistinct(pool, expectedOrder);
+    selectedRightIndex = null;
+    isSolved = false;
+  }
+
+  function checkSolvedState() {
+    const solved = currentCycle.rows.every((row, idx) => rightTiles[idx]?.id === row.id);
+    if (solved && !isSolved) {
+      isSolved = true;
+      selectedRightIndex = null;
+      if (typeof onPlaySuccessSound === 'function') {
+        onPlaySuccessSound();
+      }
+      if (typeof onSpeakPhrase === 'function') {
+        onSpeakPhrase(currentCycle.rows[1]?.en || currentCycle.rows[0]?.en || '');
+      }
+    }
+  }
+
+  function advanceToNextTask() {
+    pronounCursor = (pronounCursor + 1) % PRONOUN_CYCLES.length;
+    if (roundTaskNumber >= TASKS_PER_ROUND) {
+      isRoundFinished = true;
+      if (typeof onRoundComplete === 'function') {
+        onRoundComplete({ completedTasks: TASKS_PER_ROUND, nextPronounIndex: pronounCursor });
+      }
+      render();
+      return;
+    }
+    roundTaskNumber += 1;
+    buildTaskForCurrentCursor();
+    render();
+  }
+
+  function startAnotherRound() {
+    isRoundFinished = false;
+    roundTaskNumber = 1;
+    buildTaskForCurrentCursor();
+    render();
+  }
+
+  function handleRightTileClick(index) {
+    if (isSolved || isRoundFinished) return;
+
+    if (selectedRightIndex === null) {
+      selectedRightIndex = index;
+      render();
+      return;
+    }
+
+    if (selectedRightIndex === index) {
+      selectedRightIndex = null;
+      render();
+      return;
+    }
+
+    const temp = rightTiles[selectedRightIndex];
+    rightTiles[selectedRightIndex] = rightTiles[index];
+    rightTiles[index] = temp;
+    selectedRightIndex = null;
+
+    checkSolvedState();
+    render();
+  }
+
+  function render() {
+    if (isRoundFinished) {
+      container.innerHTML = `
+        <div class="tense-match-panel tense-match-panel--complete">
+          <div class="tense-match-complete-badge">${escapeHtml(COMPLETION_COPY.badge)}</div>
+          <h2 class="tense-match-complete-title">${escapeHtml(COMPLETION_COPY.title)}</h2>
+          <p class="tense-match-complete-sub">
+            ${escapeHtml(COMPLETION_COPY.subtitle)}
+          </p>
+          <div class="tense-match-complete-actions">
+            <button type="button" id="tense-go-words-btn" class="tense-match-btn tense-match-btn--primary">
+              Перейти к словам
+            </button>
+            <button type="button" id="tense-next-round-btn" class="tense-match-btn tense-match-btn--secondary">
+              Еще раунд
+            </button>
+          </div>
+        </div>
+      `;
+
+      const wordsBtn = container.querySelector('#tense-go-words-btn');
+      if (wordsBtn) {
+        wordsBtn.addEventListener('click', () => {
+          if (typeof onGoToWords === 'function') {
+            onGoToWords();
+          }
+        });
+      }
+
+      const nextRoundBtn = container.querySelector('#tense-next-round-btn');
+      if (nextRoundBtn) {
+        nextRoundBtn.addEventListener('click', startAnotherRound);
+      }
+      return;
+    }
+
+    const rowsHtml = currentCycle.rows.map((row, idx) => {
+      const tile = rightTiles[idx];
+      const isSelected = selectedRightIndex === idx;
+      const isRowMatched = tile && tile.id === row.id;
+      const rightStateClass = isSolved
+        ? 'is-solved'
+        : isSelected
+          ? 'is-selected'
+          : isRowMatched
+            ? 'is-matched-hint'
+            : '';
+
+      return `
+        <div class="tense-match-row">
+          <div class="tense-tile tense-tile--ru ${isSolved ? 'is-solved' : ''}">
+            ${escapeHtml(row.ru)}
+          </div>
+          <button
+            type="button"
+            class="tense-tile tense-tile--en ${rightStateClass}"
+            data-right-index="${idx}"
+            ${isSolved ? 'disabled' : ''}
+            aria-pressed="${isSelected ? 'true' : 'false'}"
+          >
+            ${escapeHtml(tile?.en || '')}
+          </button>
+        </div>
+      `;
+    }).join('');
+
+    container.innerHTML = `
+      <div class="tense-match-panel ${isSolved ? 'is-solved' : ''}">
+        <div class="tense-match-meta">
+          <span class="tense-match-pronoun">Местоимение: <strong>${escapeHtml(currentCycle.label)}</strong></span>
+          <span class="tense-match-progress">Задание ${roundTaskNumber} / ${TASKS_PER_ROUND}</span>
+        </div>
+
+        <div class="tense-match-grid" role="group" aria-label="Сопоставление времён Simple">
+          ${rowsHtml}
+        </div>
+
+        <div class="tense-match-footer">
+          ${isSolved ? `
+            <div class="tense-match-status is-ok">Собрано верно — Simple (Future / Present / Past)</div>
+            <button type="button" id="tense-next-btn" class="tense-match-btn tense-match-btn--primary">
+              Дальше
+            </button>
+          ` : `
+            <div class="tense-match-status">
+              ${selectedRightIndex === null
+                ? 'Нажмите на правую плашку, затем на вторую — они поменяются местами'
+                : 'Теперь выберите вторую плашку для обмена'}
+            </div>
+            <button type="button" id="tense-skip-to-words-btn" class="tense-match-link-btn">
+              Открыть подсказку
+            </button>
+          `}
+        </div>
+      </div>
+    `;
+
+    container.querySelectorAll('[data-right-index]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-right-index'));
+        handleRightTileClick(idx);
+      });
+    });
+
+    const nextBtn = container.querySelector('#tense-next-btn');
+    if (nextBtn) {
+      nextBtn.addEventListener('click', advanceToNextTask);
+    }
+
+    const helpBtn = container.querySelector('#tense-skip-to-words-btn');
+    if (helpBtn) {
+      helpBtn.addEventListener('click', () => {
+        if (typeof onOpenHelp === 'function') {
+          onOpenHelp();
+        }
+      });
+    }
+  }
+
+  buildTaskForCurrentCursor();
+  render();
+
+  return {
+    getPronounIndex() {
+      return pronounCursor;
+    },
+    resetToWordsStage() {
+      isRoundFinished = false;
+      roundTaskNumber = 1;
+      selectedRightIndex = null;
+      isSolved = false;
+    },
+    destroy() {
+      container.innerHTML = '';
+    }
+  };
+}
+=== FILE: src/components/wordBuilder.js ===
+// src/components/wordBuilder.js
+
+const DEFAULT_WORD_BANK = Object.freeze({
+  pronounGroupLabel: 'Местоимения',
+  pronouns: ['I', 'you', 'we', 'they', 'he', 'she', 'it'],
+  words: ['work', 'worked', 'will', 'works']
+});
+
+export function normalizeWordBank(rawBank) {
+  if (!rawBank || typeof rawBank !== 'object') {
+    return {
+      pronounGroupLabel: DEFAULT_WORD_BANK.pronounGroupLabel,
+      pronouns: [...DEFAULT_WORD_BANK.pronouns],
+      words: [...DEFAULT_WORD_BANK.words]
+    };
+  }
+
+  const pronouns = Array.isArray(rawBank.pronouns) && rawBank.pronouns.length > 0
+    ? rawBank.pronouns.map((w) => String(w).trim()).filter(Boolean)
+    : [...DEFAULT_WORD_BANK.pronouns];
+
+  const words = Array.isArray(rawBank.words) && rawBank.words.length > 0
+    ? rawBank.words.map((w) => String(w).trim()).filter(Boolean)
+    : [...DEFAULT_WORD_BANK.words];
+
+  return {
+    pronounGroupLabel: String(rawBank.pronounGroupLabel || DEFAULT_WORD_BANK.pronounGroupLabel),
+    pronouns,
+    words
+  };
+}
+
+export function tokensToSentence(tokens) {
+  if (!Array.isArray(tokens) || tokens.length === 0) return '';
+  return tokens
+    .map((t) => String(t).trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+([?!.,:;])/g, '$1');
+}
+
+function textToTokens(text) {
+  const normalized = String(text ?? '')
+    .replace(/\s+([?!.,:;])/g, '$1')
+    .trim();
+  if (!normalized) return [];
+  return normalized.split(/\s+/);
+}
+
+export function setupWordBuilder({
+  containerId = 'word-builder',
+  wordBank,
+  tokens = [],
+  disabled = false,
+  onChange,
+  onSubmit
+}) {
+  const container = document.getElementById(containerId);
+  if (!container) {
+    return { destroy: () => {} };
+  }
+
+  const bank = normalizeWordBank(wordBank);
+  let selectedTokens = Array.isArray(tokens)
+    ? tokens.map((t) => String(t).trim()).filter(Boolean)
+    : [];
+  let textValue = tokensToSentence(selectedTokens);
+
+  let inputEl = null;
+  let undoBtnEl = null;
+  let clearBtnEl = null;
+
+  const syncActionStates = () => {
+    const hasText = Boolean(textValue.trim());
+    if (undoBtnEl) undoBtnEl.disabled = disabled || !hasText;
+    if (clearBtnEl) clearBtnEl.disabled = disabled || !hasText;
+  };
+
+  const notifyChange = () => {
+    selectedTokens = textToTokens(textValue);
+    syncActionStates();
+    if (typeof onChange === 'function') {
+      onChange([...selectedTokens], textValue.trim());
+    }
+  };
+
+  const appendToken = (token) => {
+    if (disabled) return;
+    const cleanToken = String(token ?? '').trim();
+    if (!cleanToken) return;
+
+    const needsSpace = textValue.length > 0 && !/\s$/.test(textValue);
+    textValue = `${textValue}${needsSpace ? ' ' : ''}${cleanToken}`;
+    if (inputEl) {
+      inputEl.value = textValue;
+    }
+    notifyChange();
+  };
+
+  function render() {
+    container.innerHTML = '';
+
+    const panel = document.createElement('div');
+    panel.className = 'word-builder-panel';
+
+    inputEl = document.createElement('input');
+    inputEl.type = 'text';
+    inputEl.className = 'word-builder-input';
+    inputEl.value = textValue;
+    inputEl.disabled = disabled;
+    inputEl.autocomplete = 'off';
+    inputEl.autocorrect = 'off';
+    inputEl.autocapitalize = 'off';
+    inputEl.spellcheck = false;
+    inputEl.setAttribute('aria-label', 'Собранный ответ');
+    inputEl.placeholder = 'Нажимайте на слова ниже, чтобы собрать ответ';
+    inputEl.addEventListener('input', () => {
+      textValue = inputEl.value;
+      notifyChange();
+    });
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !disabled) {
+        e.preventDefault();
+        const sentence = textValue.trim();
+        if (typeof onSubmit === 'function') {
+          onSubmit(textToTokens(sentence), sentence);
+        }
+      }
+    });
+
+    const controls = document.createElement('div');
+    controls.className = 'word-builder-controls';
+
+    const pronounsRow = document.createElement('div');
+    pronounsRow.className = 'word-builder-pronouns-row';
+    pronounsRow.setAttribute('role', 'group');
+    pronounsRow.setAttribute('aria-label', bank.pronounGroupLabel);
+
+    bank.pronouns.forEach((pronoun) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'word-chip word-chip--pronoun';
+      btn.textContent = pronoun;
+      btn.disabled = disabled;
+      btn.addEventListener('click', () => appendToken(pronoun));
+      pronounsRow.appendChild(btn);
+    });
+
+    const wordsRow = document.createElement('div');
+    wordsRow.className = 'word-builder-words-row';
+    wordsRow.setAttribute('role', 'group');
+    wordsRow.setAttribute('aria-label', 'Слова');
+
+    bank.words.forEach((word) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'word-chip';
+      btn.textContent = word;
+      btn.disabled = disabled;
+      btn.addEventListener('click', () => appendToken(word));
+      wordsRow.appendChild(btn);
+    });
+
+    controls.appendChild(pronounsRow);
+    controls.appendChild(wordsRow);
+
+    const actions = document.createElement('div');
+    actions.className = 'word-builder-actions';
+
+    undoBtnEl = document.createElement('button');
+    undoBtnEl.type = 'button';
+    undoBtnEl.className = 'word-builder-action-btn';
+    undoBtnEl.textContent = '⌫ Шаг назад';
+    undoBtnEl.addEventListener('click', () => {
+      const tokensNow = textToTokens(textValue);
+      tokensNow.pop();
+      textValue = tokensToSentence(tokensNow);
+      if (inputEl) inputEl.value = textValue;
+      notifyChange();
+    });
+
+    clearBtnEl = document.createElement('button');
+    clearBtnEl.type = 'button';
+    clearBtnEl.className = 'word-builder-action-btn';
+    clearBtnEl.textContent = 'Очистить';
+    clearBtnEl.addEventListener('click', () => {
+      textValue = '';
+      if (inputEl) inputEl.value = '';
+      notifyChange();
+    });
+
+    const submitBtn = document.createElement('button');
+    submitBtn.type = 'button';
+    submitBtn.className = 'word-builder-action-btn word-builder-submit-btn';
+    submitBtn.textContent = '✓ Проверить';
+    submitBtn.disabled = disabled;
+    submitBtn.addEventListener('click', () => {
+      const sentence = textValue.trim();
+      if (typeof onSubmit === 'function') {
+        onSubmit(textToTokens(sentence), sentence);
+      }
+    });
+
+    actions.appendChild(undoBtnEl);
+    actions.appendChild(clearBtnEl);
+    actions.appendChild(submitBtn);
+
+    panel.appendChild(inputEl);
+    panel.appendChild(controls);
+    panel.appendChild(actions);
+    container.appendChild(panel);
+
+    syncActionStates();
+  }
+
+  render();
+
+  return {
+    setTokens(nextTokens = []) {
+      selectedTokens = Array.isArray(nextTokens)
+        ? nextTokens.map((t) => String(t).trim()).filter(Boolean)
+        : [];
+      textValue = tokensToSentence(selectedTokens);
+      if (inputEl) inputEl.value = textValue;
+      syncActionStates();
+    },
+    getTokens() {
+      return textToTokens(textValue);
+    },
+    destroy() {
+      inputEl = null;
+      undoBtnEl = null;
+      clearBtnEl = null;
+      container.innerHTML = '';
+    }
+  };
+}
+=== FILE: src/components/wordBuilder.css ===
+/* src/components/wordBuilder.css */
+.mode-switch-bar {
+  display: inline-flex;
+  gap: 6px;
+  padding: 3px;
+  margin-bottom: clamp(6px, 1dvh, 10px);
+  border-radius: 10px;
+  background: var(--surface-60-elevated, rgba(148, 163, 184, 0.14));
+  border: 1px solid var(--border-30, var(--border));
+}
+
+.mode-switch-btn {
+  padding: 6px 14px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: clamp(14px, 2.2dvh, 16px);
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+
+.mode-switch-btn.is-active {
+  background: var(--accent, #0284c7);
+  color: #fff;
+}
+
+.word-builder-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: clamp(6px, 1dvh, 10px);
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-30, var(--border));
+  background: var(--surface-60-elevated, rgba(148, 163, 184, 0.08));
+}
+
+.word-builder-progress__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(12px, 1.9dvh, 14px);
+  font-weight: 700;
+}
+
+.word-builder-progress__count {
+  color: var(--accent, #0284c7);
+  white-space: nowrap;
+}
+
+.word-builder-progress__track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.25);
+}
+
+.word-builder-progress__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent, #0284c7);
+  transition: width 0.25s ease;
+}
+
+.word-builder-panel {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.3dvh, 12px);
+  text-align: left;
+}
+
+.word-builder-input {
+  width: 100%;
+  min-height: clamp(52px, 7.6dvh, 66px);
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-30, var(--border));
+  background: var(--bg);
+  color: var(--text-h);
+  font-size: clamp(18px, 2.8dvh, 23px);
+  font-weight: 600;
+  line-height: 1.25;
+  box-sizing: border-box;
+  outline: none;
+}
+
+.word-builder-input:focus {
+  border-color: var(--accent, #0284c7);
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.18);
+}
+
+.word-builder-input::placeholder {
+  font-size: clamp(15px, 2.3dvh, 19px);
+  font-weight: 400;
+  opacity: 0.65;
+}
+
+.word-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: clamp(42px, 6.2dvh, 52px);
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-30, var(--border));
+  background: var(--bg);
+  color: var(--text-h);
+  font-size: clamp(17px, 2.7dvh, 22px);
+  font-weight: 700;
+  line-height: 1.15;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+
+.word-chip:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.word-builder-controls {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.2dvh, 10px);
+  width: 100%;
+}
+
+/* Первый ряд: местоимения I you we they he she it */
+.word-builder-pronouns-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: clamp(4px, 1vw, 8px);
+  width: 100%;
+}
+
+.word-chip--pronoun {
+  min-width: 0;
+  padding: 9px 4px;
+  font-size: clamp(15px, 2.4dvh, 20px);
+  border-color: var(--accent-border, rgba(2, 132, 199, 0.45));
+  background: var(--accent-bg, rgba(2, 132, 199, 0.1));
+}
+
+.word-builder-words-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 360px) {
+  .word-builder-pronouns-row {
+    grid-template-columns: repeat(7, minmax(42px, 1fr));
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+}
+
+.word-builder-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.word-builder-action-btn {
+  flex: 1;
+  min-height: clamp(44px, 6.4dvh, 54px);
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  font-size: clamp(15px, 2.3dvh, 18px);
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.word-builder-submit-btn {
+  flex: 2;
+  background: var(--accent, #0284c7);
+  color: #fff;
+  border-color: transparent;
+}
+
+/* Первый экран: 2 колонки × 3 ряда (Simple: Future / Present / Past) */
+.tense-match-panel {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(10px, 1.5dvh, 14px);
+  padding: clamp(10px, 1.6dvh, 14px);
+  border-radius: 14px;
+  border: 1.5px solid var(--border-30, var(--border));
+  background: var(--surface-60-elevated, rgba(148, 163, 184, 0.08));
+}
+
+.tense-match-panel.is-solved {
+  border-color: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.18);
+}
+
+.tense-match-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(13px, 2dvh, 15px);
+  font-weight: 700;
+}
+
+.tense-match-grid {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.2dvh, 12px);
+}
+
+.tense-match-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(8px, 1.2vw, 12px);
+  align-items: stretch;
+}
+
+.tense-tile {
+  min-height: clamp(54px, 8dvh, 72px);
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-30, var(--border));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: clamp(15px, 2.4dvh, 19px);
+  font-weight: 700;
+  line-height: 1.2;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.tense-tile--ru {
+  background: var(--bg);
+  color: var(--text-h);
+  user-select: none;
+  cursor: default;
+}
+
+.tense-tile--en {
+  background: var(--bg);
+  color: var(--text-h);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.tense-tile--en:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.tense-tile--en.is-selected {
+  border-color: var(--accent, #0284c7);
+  background: rgba(2, 132, 199, 0.16);
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.28);
+}
+
+.tense-tile--en.is-matched-hint {
+  border-color: rgba(22, 163, 74, 0.45);
+}
+
+.tense-tile.is-solved {
+  border-color: #16a34a;
+  background: rgba(22, 163, 74, 0.16);
+  color: #15803d;
+}
+
+.tense-match-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.tense-match-status {
+  font-size: clamp(13px, 2dvh, 14px);
+  font-weight: 600;
+  text-align: center;
+  opacity: 0.85;
+}
+
+.tense-match-status.is-ok {
+  color: #16a34a;
+  opacity: 1;
+  font-weight: 800;
+}
+
+.tense-match-btn {
+  min-height: clamp(46px, 6.8dvh, 56px);
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: clamp(15px, 2.4dvh, 18px);
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tense-match-btn--primary {
+  background: var(--accent, #0284c7);
+  color: #fff;
+  border: none;
+}
+
+.tense-match-btn--secondary {
+  background: var(--bg);
+  color: var(--text-h);
+  border: 1.5px solid var(--border-30, var(--border));
+}
+
+.tense-match-link-btn {
+  align-self: center;
+  background: none;
+  border: none;
+  text-decoration: underline;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.tense-match-panel--complete {
+  text-align: center;
+  padding: 18px 14px;
+}
+
+.tense-match-complete-badge {
+  align-self: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #15803d;
+  background: rgba(22, 163, 74, 0.14);
+}
+
+.tense-match-complete-title {
+  margin: 0;
+  font-size: clamp(18px, 2.8dvh, 22px);
+}
+
+.tense-match-complete-sub {
+  margin: 0;
+  font-size: 14px;
+  opacity: 0.85;
+}
+
+.tense-match-complete-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.header-nav-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.header-nav-pill {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-30, var(--border));
+  background: var(--surface-60-elevated, rgba(148, 163, 184, 0.14));
+  color: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.header-nav-pill.is-active {
+  background: var(--accent, #0284c7);
+  border-color: transparent;
+  color: #fff;
+}
+=== FILE: src/styles/calm-hud.css ===
+/* src/styles/calm-hud.css */
+/* Спокойный визуальный слой главного экрана: минимум выбора на первом входе */
+
+.status-bar-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: var(--ui-gap, 8px);
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.status-bar-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.status-bar-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.status-bar-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hud-action-btn {
+  padding: clamp(6px, 1.1dvh, 10px) 12px;
+  font-size: clamp(13px, 2dvh, 15px);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hud-icon-btn {
+  padding: clamp(6px, 1.1dvh, 9px) 8px;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.hud-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.hud-icon-btn--ghost {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 2px;
+}
+
+.hud-timer {
+  font-size: 13px;
+  font-weight: 700;
+  min-width: 36px;
+  text-align: center;
+}
+
+.category-filters-bar {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: var(--ui-gap, 8px);
+}
+
+/* Кнопка перехода на тест: из яркого CTA в сдержанную вторичную кнопку */
+#start-test-btn {
+  background: color-mix(in srgb, var(--btn-bg, transparent) 82%, transparent) !important;
+  color: var(--text, currentColor) !important;
+  border: 1px solid color-mix(in srgb, var(--btn-border, currentColor) 45%, transparent) !important;
+  box-shadow: none !important;
+  font-weight: 600 !important;
+  opacity: 0.78;
+  transition: opacity 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+
+#start-test-btn:hover,
+#start-test-btn:focus-visible {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--accent, currentColor) 55%, transparent) !important;
+}
+
+/* Фильтры форм («Утверждение», «Отрицание», «Вопрос») */
+#category-filters-container button,
+#category-filters-container .cat-filter-btn {
+  flex: 1;
+  padding: clamp(6px, 1.1dvh, 9px) 4px;
+  font-size: clamp(12px, 1.9dvh, 14px);
+  border-radius: var(--border-radius, 8px);
+  background: transparent !important;
+  color: var(--text, currentColor) !important;
+  border: 1px solid color-mix(in srgb, var(--btn-border, currentColor) 32%, transparent) !important;
+  box-shadow: none !important;
+  font-weight: 500 !important;
+  opacity: 0.62;
+  cursor: pointer;
+}
+
+#category-filters-container button[aria-pressed="true"],
+#category-filters-container button.active,
+#category-filters-container .cat-filter-btn.active,
+#category-filters-container .cat-filter-btn--active {
+  opacity: 0.92;
+  border-color: color-mix(in srgb, var(--accent, currentColor) 48%, transparent) !important;
+  background: color-mix(in srgb, var(--accent-bg, transparent) 55%, transparent) !important;
+}
+
+/* Клавиша Shift: деликатный сигнал без неоновой заливки */
+#keyboard .kb-shift-btn {
+  font-weight: 600;
+  opacity: 0.72;
+  border-color: color-mix(in srgb, var(--btn-border, currentColor) 40%, transparent);
+}
+
+#keyboard .kb-shift-btn[data-shift-active="true"] {
+  opacity: 0.95;
+  border-color: color-mix(in srgb, var(--accent, currentColor) 65%, transparent);
+  box-shadow: inset 0 -2px 0 var(--accent, currentColor);
+}
+=== FILE: src/utils/platformCompat.js ===
+// src/utils/platformCompat.js
+
+/**
+ * Определяет окружение браузера и платформы без поломки стандартного поведения Chrome.
+ */
+export function getPlatformInfo() {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') {
+    return {
+      isYandex: false,
+      isIos: false,
+      isAndroid: false,
+      isMobile: false,
+      isStandalone: false
+    };
+  }
+
+  const ua = navigator.userAgent || '';
+  const isYandex = /YaBrowser|Yandex/i.test(ua);
+  const isIos = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  const isMobile = isIos || isAndroid || /Mobile|Mobi/i.test(ua);
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)')?.matches ||
+    window.matchMedia?.('(display-mode: fullscreen)')?.matches ||
+    Boolean(navigator.standalone);
+
+  return {
+    isYandex,
+    isIos,
+    isAndroid,
+    isMobile,
+    isStandalone
+  };
+}
+
+/**
+ * Обновляет CSS-переменную --app-vh с учётом visualViewport,
+ * чтобы нижняя панель Яндекс Браузера и других браузеров не перекрывала интерфейс.
+ */
+export function syncViewportMetrics() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  const vv = window.visualViewport;
+  const activeHeight = vv && vv.height > 0 ? vv.height : window.innerHeight;
+  const vhUnitPx = Math.max(3.2, activeHeight * 0.01);
+
+  document.documentElement.style.setProperty('--app-vh', `${vhUnitPx}px`);
+}
+
+/**
+ * Запускает отслеживание размеров окна и visualViewport для кроссплатформенной адаптации.
+ * Возвращает функцию очистки слушателей.
+ */
+export function initViewportAdaptation() {
+  if (typeof window === 'undefined') return () => {};
+
+  syncViewportMetrics();
+
+  const onResize = () => syncViewportMetrics();
+  window.addEventListener('resize', onResize, { passive: true });
+  window.addEventListener('orientationchange', onResize, { passive: true });
+
+  const vv = window.visualViewport;
+  if (vv) {
+    vv.addEventListener('resize', onResize, { passive: true });
+    vv.addEventListener('scroll', onResize, { passive: true });
+  }
+
+  return () => {
+    window.removeEventListener('resize', onResize);
+    window.removeEventListener('orientationchange', onResize);
+    if (vv) {
+      vv.removeEventListener('resize', onResize);
+      vv.removeEventListener('scroll', onResize);
+    }
+  };
+}
+
+/**
+ * Блокирует появление системной клавиатуры при работе со встроенной клавиатурой тренажёра,
+ * сохраняя работу курсора (selectionStart / selectionEnd) и выделения.
+ */
+export function applyCustomKeyboardInputGuards(inputEl) {
+  if (!inputEl) return;
+
+  const { isYandex, isMobile } = getPlatformInfo();
+
+  inputEl.setAttribute('inputmode', 'none');
+  inputEl.setAttribute('autocomplete', 'off');
+  inputEl.setAttribute('autocorrect', 'off');
+  inputEl.setAttribute('autocapitalize', 'off');
+  inputEl.setAttribute('spellcheck', 'false');
+
+  // Для мобильных устройств и Яндекс Браузера readOnly подавляет системную клавиатуру,
+  // а позицию курсора при касании/клике мы задаём программно.
+  if (isYandex || isMobile) {
+    inputEl.readOnly = true;
+  } else {
+    inputEl.readOnly = false;
+  }
+}
+
+/**
+ * Вычисляет индекс символа в однострочном input по горизонтальной координате clientX.
+ * Позволяет плавно ставить курсор между буквами даже на мобильных экранах с readOnly.
+ */
+export function resolveCaretIndexFromPoint(inputEl, clientX) {
+  if (!inputEl || typeof document === 'undefined') {
+    return String(inputEl?.value ?? '').length;
+  }
+
+  const text = String(inputEl.value ?? '');
+  if (!text.length) return 0;
+
+  const rect = inputEl.getBoundingClientRect();
+  const style = window.getComputedStyle(inputEl);
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  const paddingRight = parseFloat(style.paddingRight) || 0;
+  const scrollLeft = inputEl.scrollLeft || 0;
+
+  const measurer = document.createElement('span');
+  measurer.style.position = 'fixed';
+  measurer.style.visibility = 'hidden';
+  measurer.style.pointerEvents = 'none';
+  measurer.style.whiteSpace = 'pre';
+  measurer.style.font = style.font;
+  measurer.style.fontFamily = style.fontFamily;
+  measurer.style.fontSize = style.fontSize;
+  measurer.style.fontWeight = style.fontWeight;
+  measurer.style.letterSpacing = style.letterSpacing;
+  measurer.style.top = '-9999px';
+  measurer.style.left = '-9999px';
+
+  document.body.appendChild(measurer);
+
+  let bestIndex = 0;
+  try {
+    let totalTextWidth = 0;
+    for (let i = 0; i < text.length; i++) {
+      measurer.textContent = text.slice(0, i + 1);
+      totalTextWidth = measurer.getBoundingClientRect().width;
+    }
+
+    const innerWidth = Math.max(0, rect.width - paddingLeft - paddingRight);
+    const textAlign = style.textAlign;
+    let contentStartX = rect.left + paddingLeft - scrollLeft;
+
+    if (textAlign === 'center' && totalTextWidth < innerWidth) {
+      contentStartX = rect.left + paddingLeft + (innerWidth - totalTextWidth) / 2 - scrollLeft;
+    } else if (textAlign === 'right' && totalTextWidth < innerWidth) {
+      contentStartX = rect.left + rect.width - paddingRight - totalTextWidth - scrollLeft;
+    }
+
+    const relativeX = clientX - contentStartX;
+    if (relativeX <= 0) {
+      bestIndex = 0;
+    } else if (relativeX >= totalTextWidth) {
+      bestIndex = text.length;
+    } else {
+      let prevWidth = 0;
+      bestIndex = text.length;
+      for (let i = 1; i <= text.length; i++) {
+        measurer.textContent = text.slice(0, i);
+        const currWidth = measurer.getBoundingClientRect().width;
+        const midpoint = (prevWidth + currWidth) / 2;
+        if (relativeX < midpoint) {
+          bestIndex = i - 1;
+          break;
+        }
+        prevWidth = currWidth;
+      }
+    }
+  } finally {
+    if (measurer.parentNode) {
+      measurer.parentNode.removeChild(measurer);
+    }
+  }
+
+  return Math.max(0, Math.min(bestIndex, text.length));
+}
+
+/**
+ * Прокручивает поле ввода так, чтобы каретка оставалась видимой при длинных фразах.
+ */
+export function ensureCaretVisibleInInput(inputEl, caretIndex) {
+  if (!inputEl || typeof document === 'undefined') return;
+
+  const text = String(inputEl.value ?? '');
+  const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, text.length));
+  const rect = inputEl.getBoundingClientRect();
+  if (!rect.width) return;
+
+  const style = window.getComputedStyle(inputEl);
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  const paddingRight = parseFloat(style.paddingRight) || 0;
+  const visibleWidth = Math.max(24, rect.width - paddingLeft - paddingRight);
+
+  const measurer = document.createElement('span');
+  measurer.style.position = 'fixed';
+  measurer.style.visibility = 'hidden';
+  measurer.style.pointerEvents = 'none';
+  measurer.style.whiteSpace = 'pre';
+  measurer.style.font = style.font;
+  measurer.style.fontFamily = style.fontFamily;
+  measurer.style.fontSize = style.fontSize;
+  measurer.style.fontWeight = style.fontWeight;
+  measurer.style.letterSpacing = style.letterSpacing;
+  measurer.style.top = '-9999px';
+  measurer.style.left = '-9999px';
+
+  document.body.appendChild(measurer);
+  try {
+    measurer.textContent = text.slice(0, safeCaret);
+    const caretOffset = measurer.getBoundingClientRect().width;
+
+    const currentScroll = inputEl.scrollLeft || 0;
+    const margin = 14;
+
+    if (caretOffset < currentScroll + margin) {
+      inputEl.scrollLeft = Math.max(0, caretOffset - margin);
+    } else if (caretOffset > currentScroll + visibleWidth - margin) {
+      inputEl.scrollLeft = Math.max(0, caretOffset - visibleWidth + margin);
+    }
+  } finally {
+    if (measurer.parentNode) {
+      measurer.parentNode.removeChild(measurer);
+    }
+  }
+}
+
+/**
+ * Безопасно задаёт значение и позицию курсора в поле ввода для кастомной клавиатуры.
+ */
+export function setCustomInputValueWithCaret(inputEl, nextValue, caretIndex) {
+  if (!inputEl) return;
+
+  const safeValue = String(nextValue ?? '');
+  const safeCaret = Math.max(0, Math.min(Number(caretIndex) || 0, safeValue.length));
+
+  inputEl.value = safeValue;
+  try {
+    inputEl.setSelectionRange(safeCaret, safeCaret);
+  } catch (_) {
+    try {
+      inputEl.selectionStart = safeCaret;
+      inputEl.selectionEnd = safeCaret;
+    } catch (__) {}
+  }
+
+  ensureCaretVisibleInInput(inputEl, safeCaret);
 }

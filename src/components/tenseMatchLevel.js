@@ -1,4 +1,5 @@
 // src/components/tenseMatchLevel.js
+import { createDragSwapController } from './dragSwapController.js';
 
 const PRONOUN_CYCLES = Object.freeze([
   {
@@ -121,6 +122,14 @@ export function setupTenseMatchLevel({
   let isRoundFinished = false;
   let rightTiles = [];
   let currentCycle = PRONOUN_CYCLES[pronounCursor];
+  let dragController = null;
+
+  function destroyDragController() {
+    if (dragController) {
+      dragController.destroy();
+      dragController = null;
+    }
+  }
 
   function buildTaskForCurrentCursor() {
     currentCycle = PRONOUN_CYCLES[pronounCursor];
@@ -145,6 +154,67 @@ export function setupTenseMatchLevel({
     }
   }
 
+  function runFlipSwapAnimation(fromIndex, toIndex, rectsBefore = null) {
+    const gridEl = container.querySelector('.tense-match-grid');
+    if (!gridEl) return;
+
+    const tiles = Array.from(gridEl.querySelectorAll('[data-right-index]'));
+    const fromEl = tiles[fromIndex];
+    const toEl = tiles[toIndex];
+    if (!fromEl || !toEl) return;
+
+    const rectFromAfter = fromEl.getBoundingClientRect();
+    const rectToAfter = toEl.getBoundingClientRect();
+
+    const rectFromBefore = rectsBefore?.get(fromIndex) || rectToAfter;
+    const rectToBefore = rectsBefore?.get(toIndex) || rectFromAfter;
+
+    const deltaFromY = rectFromBefore.top - rectFromAfter.top;
+    const deltaToY = rectToBefore.top - rectToAfter.top;
+
+    [
+      { el: fromEl, dy: deltaFromY },
+      { el: toEl, dy: deltaToY }
+    ].forEach(({ el, dy }) => {
+      if (!dy) return;
+      el.style.transition = 'none';
+      el.style.transform = `translate3d(0, ${dy}px, 0)`;
+      el.style.zIndex = '2';
+
+      requestAnimationFrame(() => {
+        el.style.transition = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+        el.style.transform = 'translate3d(0, 0, 0)';
+        setTimeout(() => {
+          el.style.transition = '';
+          el.style.transform = '';
+          el.style.zIndex = '';
+        }, 280);
+      });
+    });
+  }
+
+  function swapTiles(fromIndex, toIndex, rectsBefore = null) {
+    if (isSolved || isRoundFinished) return;
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= rightTiles.length ||
+      toIndex >= rightTiles.length
+    ) {
+      return;
+    }
+
+    const temp = rightTiles[fromIndex];
+    rightTiles[fromIndex] = rightTiles[toIndex];
+    rightTiles[toIndex] = temp;
+    selectedRightIndex = null;
+
+    checkSolvedState();
+    render();
+    runFlipSwapAnimation(fromIndex, toIndex, rectsBefore);
+  }
+
   function advanceToNextTask() {
     pronounCursor = (pronounCursor + 1) % PRONOUN_CYCLES.length;
     if (roundTaskNumber >= TASKS_PER_ROUND) {
@@ -167,7 +237,7 @@ export function setupTenseMatchLevel({
     render();
   }
 
-  function handleRightTileClick(index) {
+  function handleRightTileTap(index) {
     if (isSolved || isRoundFinished) return;
 
     if (selectedRightIndex === null) {
@@ -182,16 +252,21 @@ export function setupTenseMatchLevel({
       return;
     }
 
-    const temp = rightTiles[selectedRightIndex];
-    rightTiles[selectedRightIndex] = rightTiles[index];
-    rightTiles[index] = temp;
-    selectedRightIndex = null;
+    const gridEl = container.querySelector('.tense-match-grid');
+    const rectsBefore = new Map();
+    if (gridEl) {
+      gridEl.querySelectorAll('[data-right-index]').forEach((el) => {
+        const idx = Number(el.getAttribute('data-right-index'));
+        rectsBefore.set(idx, el.getBoundingClientRect());
+      });
+    }
 
-    checkSolvedState();
-    render();
+    swapTiles(selectedRightIndex, index, rectsBefore);
   }
 
   function render() {
+    destroyDragController();
+
     if (isRoundFinished) {
       container.innerHTML = `
         <div class="tense-match-panel tense-match-panel--complete">
@@ -246,12 +321,14 @@ export function setupTenseMatchLevel({
           </div>
           <button
             type="button"
-            class="tense-tile tense-tile--en ${rightStateClass}"
+            class="tense-tile tense-tile--en tense-tile--draggable ${rightStateClass}"
             data-right-index="${idx}"
             ${isSolved ? 'disabled' : ''}
             aria-pressed="${isSelected ? 'true' : 'false'}"
+            aria-label="Перетащите плашку ${escapeHtml(tile?.en || '')} в нужную строку"
           >
-            ${escapeHtml(tile?.en || '')}
+            <span class="tense-tile__grip" aria-hidden="true">⋮⋮</span>
+            <span class="tense-tile__text">${escapeHtml(tile?.en || '')}</span>
           </button>
         </div>
       `;
@@ -277,8 +354,8 @@ export function setupTenseMatchLevel({
           ` : `
             <div class="tense-match-status">
               ${selectedRightIndex === null
-                ? 'Нажмите на правую плашку, затем на вторую — они поменяются местами'
-                : 'Теперь выберите вторую плашку для обмена'}
+                ? 'Удерживайте и перетащите английскую плашку в нужную строку (или выберите две по очереди)'
+                : 'Перетащите плашку или нажмите на вторую для обмена'}
             </div>
             <button type="button" id="tense-skip-to-words-btn" class="tense-match-link-btn">
               Открыть подсказку
@@ -288,12 +365,17 @@ export function setupTenseMatchLevel({
       </div>
     `;
 
-    container.querySelectorAll('[data-right-index]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.getAttribute('data-right-index'));
-        handleRightTileClick(idx);
+    const gridEl = container.querySelector('.tense-match-grid');
+    if (gridEl && !isSolved) {
+      dragController = createDragSwapController({
+        container: gridEl,
+        itemSelector: '[data-right-index]',
+        getIndex: (el) => Number(el.getAttribute('data-right-index')),
+        canDrag: () => !isSolved && !isRoundFinished,
+        onSwap: swapTiles,
+        onTap: handleRightTileTap
       });
-    });
+    }
 
     const nextBtn = container.querySelector('#tense-next-btn');
     if (nextBtn) {
@@ -324,6 +406,7 @@ export function setupTenseMatchLevel({
       isSolved = false;
     },
     destroy() {
+      destroyDragController();
       container.innerHTML = '';
     }
   };
