@@ -400,7 +400,7 @@ async function openUserProfileView(uid, { isRefresh = false } = {}) {
   document.getElementById('delete-user-data-btn').onclick = async () => { await resetUserStatsAndCounters(uid); await deleteDoc(ref); closeUserProfileToList(); };
 }
 
-function renderFunnelCardHtml(funnel, diag) {
+function renderFunnelCardHtml(funnel, diag, funnelReadError = null) {
   const biggest = funnel.biggestDropoff;
   const biggestHtml = biggest
     ? `<div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; color: #991b1b;">
@@ -410,10 +410,23 @@ function renderFunnelCardHtml(funnel, diag) {
         Недостаточно данных для выявления главного отвала.
       </div>`;
 
-  const diagHtml = (diag.lastError || diag.pendingDeltasCount > 0)
+  const readErrHtml = funnelReadError
+    ? `<div style="background: #fef2f2; border: 1px solid #fca5a5; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; color: #991b1b;">
+        <b>Ошибка чтения funnelDaily:</b> ${escapeHtml(funnelReadError)}
+      </div>`
+    : '';
+
+  const fallbackNoteHtml = funnel.sourceFallbackApplied
+    ? `<div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; font-size: 12px; color: #1e40af;">
+        Выбранный источник не встречался за последние ${escapeHtml(funnel.daysCount)} д. — показаны общие данные.
+      </div>`
+    : '';
+
+  const diagHtml = (diag.lastError || diag.pendingDeltasCount > 0 || !diag.trackingActive)
     ? `<div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; color: #92400e; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
         <div>
           <b>Телеметрия:</b> в очереди ${escapeHtml(diag.pendingDeltasCount)} событий
+          ${!diag.trackingActive ? ' · сбор выключен на этом хосте' : ''}
           ${diag.lastError ? ` · ошибка: ${escapeHtml(diag.lastError)}` : ''}
         </div>
         <button type="button" id="flush-funnel-now-btn" style="padding: 5px 10px; border-radius: 8px; border: none; background: #d97706; color: #fff; font-weight: 700; cursor: pointer; flex-shrink: 0;">Отправить</button>
@@ -428,10 +441,13 @@ function renderFunnelCardHtml(funnel, diag) {
   const rowsHtml = funnel.funnelRows.map((row) => {
     const barWidth = Math.max(0, Math.min(100, row.fromStartPct));
     const dropLabel = row.droppedCount > 0 ? `-${row.droppedCount} (${row.dropoffPct}%)` : '—';
+    const anomalyBadge = row.hasAnomaly
+      ? `<span style="margin-left:6px;padding:1px 6px;border-radius:6px;background:#fef3c7;color:#92400e;font-size:10px;font-weight:700;">аномалия</span>`
+      : '';
     return `
       <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; background: #f8fafc;">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 6px;">
-          <span style="font-weight: 700; color: #0f172a;">${escapeHtml(row.label)}</span>
+          <span style="font-weight: 700; color: #0f172a;">${escapeHtml(row.label)}${anomalyBadge}</span>
           <span style="font-weight: 700; color: #0284c7; white-space: nowrap;">${escapeHtml(row.count)} (${escapeHtml(row.fromStartPct)}%)</span>
         </div>
         <div style="height: 7px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin-bottom: 6px;">
@@ -506,6 +522,8 @@ function renderFunnelCardHtml(funnel, diag) {
         </select>
       </div>
 
+      ${readErrHtml}
+      ${fallbackNoteHtml}
       ${diagHtml}
 
       <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; text-align: center;">
@@ -551,9 +569,13 @@ async function renderAnalyticsTab() {
   contentContainer.innerHTML = `<p style="text-align: center; color: #64748b; padding: 20px 0;">Расчёт аналитики...</p>`;
 
   try {
+    let funnelReadError = null;
     const [usersSnap, funnelSnap] = await Promise.all([
       getDocs(collection(db, "users")),
-      getDocs(collection(db, "funnelDaily")).catch(() => null)
+      getDocs(collection(db, "funnelDaily")).catch((err) => {
+        funnelReadError = String(err?.code || err?.message || err || 'read_failed');
+        return null;
+      })
     ]);
 
     const usersList = [];
@@ -566,10 +588,11 @@ async function renderAnalyticsTab() {
 
     const summary = computeAdminAnalytics(usersList, 12);
     const funnel = computeFunnelReport(funnelDocs, currentFunnelDays, currentFunnelSource);
+    currentFunnelSource = funnel.selectedSource;
     const diag = getFunnelDiagnostics();
 
     contentContainer.innerHTML = `
-      ${renderFunnelCardHtml(funnel, diag)}
+      ${renderFunnelCardHtml(funnel, diag, funnelReadError)}
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;">
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;"><div style="font-size: 22px; font-weight: 800;">${escapeHtml(summary.totalUsers)}</div><div style="font-size: 12px; color: #64748b;">Всего пользователей</div></div>
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;"><div style="font-size: 22px; font-weight: 800; color: #16a34a;">${escapeHtml(summary.active7dCount)}</div><div style="font-size: 12px; color: #64748b;">Активных за 7 дней</div></div>

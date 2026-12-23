@@ -193,7 +193,9 @@ export function computeFunnelReport(funnelDocs = [], daysCount = 14, selectedSou
     ingestSourceMap(sourceExitsMap, docItem, 'sourceExits');
   });
 
-  const activeSourceKey = selectedSource && selectedSource !== 'all' ? selectedSource : null;
+  const requestedSource = selectedSource && selectedSource !== 'all' ? selectedSource : null;
+  const hasSelectedSource = Boolean(requestedSource && sourcesStepsMap[requestedSource]);
+  const activeSourceKey = hasSelectedSource ? requestedSource : null;
   const effectiveSteps = activeSourceKey
     ? (sourcesStepsMap[activeSourceKey] || {})
     : stepsTotals;
@@ -268,6 +270,7 @@ export function computeFunnelReport(funnelDocs = [], daysCount = 14, selectedSou
   return {
     daysCount: safeDays,
     selectedSource: activeSourceKey || 'all',
+    sourceFallbackApplied: Boolean(requestedSource && !hasSelectedSource),
     docsCount,
     opens: coreFunnel.opens,
     authSuccessCount: coreFunnel.authSuccessCount,
@@ -372,7 +375,7 @@ export function computeAdminAnalytics(usersList = [], daysCount = 12) {
       if (actKey >= sevenDaysAgoKey && actKey <= todayKey) active7dCount++;
     }
 
-    const regDate = extractDate(user.createdAt) || extractDate(user.lastLogin);
+    const regDate = extractDate(user.createdAt);
     if (regDate) {
       const regKey = getLocalDateKey(regDate);
       regByDay[regKey] = (regByDay[regKey] || 0) + 1;

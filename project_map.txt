@@ -218,8 +218,8 @@
 34: function addNestedNumericMap(target, source) {
 44: function extractDottedBucket(docData, prefix) {
 66: function buildRowsFromSteps(stepsTotals = {}) {
-120: function ingestSourceMap(targetMap, docItem, prefix) {
-407: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
+136: function ingestSourceMap(targetMap, docItem, prefix) {
+423: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
 --- ./src/utils/speechFeedback.js ---
 29: function pickVoiceByLang(langPrefix, preferredKeywords = []) {
 --- ./src/utils/statsTracker.js ---

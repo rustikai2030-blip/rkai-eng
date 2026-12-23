@@ -13,6 +13,7 @@ const ATTRIBUTION_STORAGE_KEY = 'rkai_funnel_attr_v1';
 const SEEN_STEPS_KEY = 'rkai_funnel_seen_v1';
 const PENDING_DELTAS_KEY = 'rkai_funnel_pending_v1';
 const DIAGNOSTIC_STORAGE_KEY = 'rkai_funnel_diag_v1';
+const DEBUG_FLAG_KEY = 'rkai_funnel_debug';
 const FLUSH_DEBOUNCE_MS = 3500;
 const MAX_BATCH_DATES = 25;
 
@@ -46,6 +47,18 @@ function safeSessionSet(key, val) {
   try {
     sessionStorage.setItem(key, val);
   } catch (_) {}
+}
+
+function isDebugFunnelEnabled() {
+  try {
+    return localStorage.getItem(DEBUG_FLAG_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function shouldTrackFunnel(meta = {}) {
+  return isProductionHost() || meta?.forceInDev === true || isDebugFunnelEnabled();
 }
 
 function getOrCreateSessionId() {
@@ -142,10 +155,16 @@ export function getFunnelDiagnostics() {
     return {
       lastFlushOkAt: parsed.lastFlushOkAt || null,
       lastError: parsed.lastError || null,
-      pendingDeltasCount: pendingCount
+      pendingDeltasCount: pendingCount,
+      trackingActive: shouldTrackFunnel()
     };
   } catch (_) {
-    return { lastFlushOkAt: null, lastError: null, pendingDeltasCount: 0 };
+    return {
+      lastFlushOkAt: null,
+      lastError: null,
+      pendingDeltasCount: 0,
+      trackingActive: false
+    };
   }
 }
 
@@ -167,7 +186,7 @@ function isStandalonePwa() {
 
 export function trackFunnelStep(step, { oncePerSession = true, meta = {} } = {}) {
   if (!step || typeof window === 'undefined') return;
-  if (!isProductionHost() && meta?.forceInDev !== true) return;
+  if (!shouldTrackFunnel(meta)) return;
 
   const sid = getOrCreateSessionId();
   const dedupeKey = `${sid}:${step}:${meta?.dedupeSuffix || ''}`;
@@ -208,7 +227,7 @@ export function trackFunnelStep(step, { oncePerSession = true, meta = {} } = {})
 
 export function trackFunnelExit(lastStep) {
   if (!lastStep || typeof window === 'undefined') return;
-  if (!isProductionHost()) return;
+  if (!shouldTrackFunnel()) return;
 
   const sid = getOrCreateSessionId();
   const exitKey = `${sid}:exit:${lastStep}`;
@@ -224,14 +243,14 @@ export function trackFunnelExit(lastStep) {
 
   addPendingDelta(dateKey, `exitAt.${stepKey}`, 1);
   addPendingDelta(dateKey, `sourceExits.${sourceKey}.${stepKey}`, 1);
-  flushFunnelNow();
+  void flushFunnelNow();
 }
 
 function scheduleFlush() {
   if (flushTimerId) return;
   flushTimerId = setTimeout(() => {
     flushTimerId = null;
-    flushFunnelNow();
+    void flushFunnelNow();
   }, FLUSH_DEBOUNCE_MS);
 }
 
@@ -254,11 +273,18 @@ export async function flushFunnelNow() {
         updatedAt: serverTimestamp()
       };
 
+      let hasIncrements = false;
       for (const [path, val] of Object.entries(fields)) {
         const num = Number(val) || 0;
         if (num > 0) {
           payload[path] = increment(num);
+          hasIncrements = true;
         }
+      }
+
+      if (!hasIncrements) {
+        delete pending[dateKey];
+        continue;
       }
 
       const ref = doc(db, 'funnelDaily', dateKey);
@@ -268,7 +294,9 @@ export async function flushFunnelNow() {
     writePendingDeltas(pending);
     saveDiagnostic({ lastFlushOkAt: new Date().toISOString(), lastError: null });
   } catch (err) {
-    saveDiagnostic({ lastError: String(err?.message || err || 'firestore_write_failed').slice(0, 180) });
+    saveDiagnostic({
+      lastError: String(err?.code || err?.message || err || 'firestore_write_failed').slice(0, 180)
+    });
   } finally {
     isFlushing = false;
   }
@@ -293,4 +321,7 @@ export function initFunnelLifecycle(getLastStepFn) {
   });
 
   window.addEventListener('pagehide', handleExit);
+  window.addEventListener('online', () => {
+    void flushFunnelNow();
+  });
 }
