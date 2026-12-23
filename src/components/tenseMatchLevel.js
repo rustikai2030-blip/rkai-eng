@@ -1,0 +1,324 @@
+// src/components/tenseMatchLevel.js
+
+const PRONOUN_CYCLES = Object.freeze([
+  {
+    key: 'I',
+    label: 'I',
+    rows: [
+      { id: 'future', ru: 'Я буду работать', en: 'I will work' },
+      { id: 'present', ru: 'Я работаю', en: 'I work' },
+      { id: 'past', ru: 'Я работал', en: 'I worked' }
+    ]
+  },
+  {
+    key: 'You',
+    label: 'You',
+    rows: [
+      { id: 'future', ru: 'Ты будешь работать', en: 'You will work' },
+      { id: 'present', ru: 'Ты работаешь', en: 'You work' },
+      { id: 'past', ru: 'Ты работал', en: 'You worked' }
+    ]
+  },
+  {
+    key: 'We',
+    label: 'We',
+    rows: [
+      { id: 'future', ru: 'Мы будем работать', en: 'We will work' },
+      { id: 'present', ru: 'Мы работаем', en: 'We work' },
+      { id: 'past', ru: 'Мы работали', en: 'We worked' }
+    ]
+  },
+  {
+    key: 'They',
+    label: 'They',
+    rows: [
+      { id: 'future', ru: 'Они будут работать', en: 'They will work' },
+      { id: 'present', ru: 'Они работают', en: 'They work' },
+      { id: 'past', ru: 'Они работали', en: 'They worked' }
+    ]
+  },
+  {
+    key: 'He',
+    label: 'He',
+    rows: [
+      { id: 'future', ru: 'Он будет работать', en: 'He will work' },
+      { id: 'present', ru: 'Он работает', en: 'He works' },
+      { id: 'past', ru: 'Он работал', en: 'He worked' }
+    ]
+  },
+  {
+    key: 'She',
+    label: 'She',
+    rows: [
+      { id: 'future', ru: 'Она будет работать', en: 'She will work' },
+      { id: 'present', ru: 'Она работает', en: 'She works' },
+      { id: 'past', ru: 'Она работала', en: 'She worked' }
+    ]
+  },
+  {
+    key: 'It',
+    label: 'It',
+    rows: [
+      { id: 'future', ru: 'Оно будет работать', en: 'It will work' },
+      { id: 'present', ru: 'Оно работает', en: 'It works' },
+      { id: 'past', ru: 'Оно работало', en: 'It worked' }
+    ]
+  }
+]);
+
+const TASKS_PER_ROUND = 3;
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function shuffleDistinct(items, expectedOrder) {
+  const arr = [...items];
+  if (arr.length < 2) return arr;
+
+  for (let attempt = 0; attempt < 8; attempt++) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    const isSameAsExpected = arr.every((item, idx) => item.id === expectedOrder[idx]);
+    if (!isSameAsExpected) {
+      return arr;
+    }
+  }
+
+  return [arr[1], arr[2], arr[0]];
+}
+
+export function setupTenseMatchLevel({
+  containerId = 'tense-match-root',
+  initialPronounIndex = 0,
+  onPlaySuccessSound = null,
+  onSpeakPhrase = null,
+  onRoundComplete = null,
+  onGoToWords = null,
+  onOpenHelp = null
+}) {
+  const container = document.getElementById(containerId);
+  if (!container) {
+    return { destroy: () => {} };
+  }
+
+  let pronounCursor = Math.abs(Number(initialPronounIndex) || 0) % PRONOUN_CYCLES.length;
+  let roundTaskNumber = 1; // 1..3
+  let selectedRightIndex = null;
+  let isSolved = false;
+  let isRoundFinished = false;
+  let rightTiles = [];
+  let currentCycle = PRONOUN_CYCLES[pronounCursor];
+
+  function buildTaskForCurrentCursor() {
+    currentCycle = PRONOUN_CYCLES[pronounCursor];
+    const expectedOrder = currentCycle.rows.map((r) => r.id);
+    const pool = currentCycle.rows.map((r) => ({ id: r.id, en: r.en }));
+    rightTiles = shuffleDistinct(pool, expectedOrder);
+    selectedRightIndex = null;
+    isSolved = false;
+  }
+
+  function checkSolvedState() {
+    const solved = currentCycle.rows.every((row, idx) => rightTiles[idx]?.id === row.id);
+    if (solved && !isSolved) {
+      isSolved = true;
+      selectedRightIndex = null;
+      if (typeof onPlaySuccessSound === 'function') {
+        onPlaySuccessSound();
+      }
+      if (typeof onSpeakPhrase === 'function') {
+        onSpeakPhrase(currentCycle.rows[1]?.en || currentCycle.rows[0]?.en || '');
+      }
+    }
+  }
+
+  function advanceToNextTask() {
+    pronounCursor = (pronounCursor + 1) % PRONOUN_CYCLES.length;
+    if (roundTaskNumber >= TASKS_PER_ROUND) {
+      isRoundFinished = true;
+      if (typeof onRoundComplete === 'function') {
+        onRoundComplete({ completedTasks: TASKS_PER_ROUND, nextPronounIndex: pronounCursor });
+      }
+      render();
+      return;
+    }
+    roundTaskNumber += 1;
+    buildTaskForCurrentCursor();
+    render();
+  }
+
+  function startAnotherRound() {
+    isRoundFinished = false;
+    roundTaskNumber = 1;
+    buildTaskForCurrentCursor();
+    render();
+  }
+
+  function handleRightTileClick(index) {
+    if (isSolved || isRoundFinished) return;
+
+    if (selectedRightIndex === null) {
+      selectedRightIndex = index;
+      render();
+      return;
+    }
+
+    if (selectedRightIndex === index) {
+      selectedRightIndex = null;
+      render();
+      return;
+    }
+
+    const temp = rightTiles[selectedRightIndex];
+    rightTiles[selectedRightIndex] = rightTiles[index];
+    rightTiles[index] = temp;
+    selectedRightIndex = null;
+
+    checkSolvedState();
+    render();
+  }
+
+  function render() {
+    if (isRoundFinished) {
+      container.innerHTML = `
+        <div class="tense-match-panel tense-match-panel--complete">
+          <div class="tense-match-complete-badge">Раунд завершён (3/3)</div>
+          <h2 class="tense-match-complete-title">Отлично! Выберите следующий шаг</h2>
+          <p class="tense-match-complete-sub">
+            Можно закрепить 3 времён Simple на следующем местоимении или перейти к сборке фраз из слов.
+          </p>
+          <div class="tense-match-complete-actions">
+            <button type="button" id="tense-go-words-btn" class="tense-match-btn tense-match-btn--primary">
+              Перейти к словам
+            </button>
+            <button type="button" id="tense-next-round-btn" class="tense-match-btn tense-match-btn--secondary">
+              Еще раунд
+            </button>
+          </div>
+        </div>
+      `;
+
+      const wordsBtn = container.querySelector('#tense-go-words-btn');
+      if (wordsBtn) {
+        wordsBtn.addEventListener('click', () => {
+          if (typeof onGoToWords === 'function') {
+            onGoToWords();
+          }
+        });
+      }
+
+      const nextRoundBtn = container.querySelector('#tense-next-round-btn');
+      if (nextRoundBtn) {
+        nextRoundBtn.addEventListener('click', startAnotherRound);
+      }
+      return;
+    }
+
+    const rowsHtml = currentCycle.rows.map((row, idx) => {
+      const tile = rightTiles[idx];
+      const isSelected = selectedRightIndex === idx;
+      const isRowMatched = tile && tile.id === row.id;
+      const rightStateClass = isSolved
+        ? 'is-solved'
+        : isSelected
+          ? 'is-selected'
+          : isRowMatched
+            ? 'is-matched-hint'
+            : '';
+
+      return `
+        <div class="tense-match-row">
+          <div class="tense-tile tense-tile--ru ${isSolved ? 'is-solved' : ''}">
+            ${escapeHtml(row.ru)}
+          </div>
+          <button
+            type="button"
+            class="tense-tile tense-tile--en ${rightStateClass}"
+            data-right-index="${idx}"
+            ${isSolved ? 'disabled' : ''}
+            aria-pressed="${isSelected ? 'true' : 'false'}"
+          >
+            ${escapeHtml(tile?.en || '')}
+          </button>
+        </div>
+      `;
+    }).join('');
+
+    container.innerHTML = `
+      <div class="tense-match-panel ${isSolved ? 'is-solved' : ''}">
+        <div class="tense-match-meta">
+          <span class="tense-match-pronoun">Местоимение: <strong>${escapeHtml(currentCycle.label)}</strong></span>
+          <span class="tense-match-progress">Задание ${roundTaskNumber} / ${TASKS_PER_ROUND}</span>
+        </div>
+
+        <div class="tense-match-grid" role="group" aria-label="Сопоставление времён Simple">
+          ${rowsHtml}
+        </div>
+
+        <div class="tense-match-footer">
+          ${isSolved ? `
+            <div class="tense-match-status is-ok">Собрано верно — Simple (Future / Present / Past)</div>
+            <button type="button" id="tense-next-btn" class="tense-match-btn tense-match-btn--primary">
+              Дальше
+            </button>
+          ` : `
+            <div class="tense-match-status">
+              ${selectedRightIndex === null
+                ? 'Нажмите на правую плашку, затем на вторую — они поменяются местами'
+                : 'Теперь выберите вторую плашку для обмена'}
+            </div>
+            <button type="button" id="tense-skip-to-words-btn" class="tense-match-link-btn">
+              Открыть подсказку
+            </button>
+          `}
+        </div>
+      </div>
+    `;
+
+    container.querySelectorAll('[data-right-index]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-right-index'));
+        handleRightTileClick(idx);
+      });
+    });
+
+    const nextBtn = container.querySelector('#tense-next-btn');
+    if (nextBtn) {
+      nextBtn.addEventListener('click', advanceToNextTask);
+    }
+
+    const helpBtn = container.querySelector('#tense-skip-to-words-btn');
+    if (helpBtn) {
+      helpBtn.addEventListener('click', () => {
+        if (typeof onOpenHelp === 'function') {
+          onOpenHelp();
+        }
+      });
+    }
+  }
+
+  buildTaskForCurrentCursor();
+  render();
+
+  return {
+    getPronounIndex() {
+      return pronounCursor;
+    },
+    resetToWordsStage() {
+      isRoundFinished = false;
+      roundTaskNumber = 1;
+      selectedRightIndex = null;
+      isSolved = false;
+    },
+    destroy() {
+      container.innerHTML = '';
+    }
+  };
+}

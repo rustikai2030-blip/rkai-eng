@@ -152,3 +152,203 @@
   color: #fff;
   border-color: transparent;
 }
+
+/* Первый экран: 2 колонки × 3 ряда (Simple: Future / Present / Past) */
+.tense-match-panel {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(10px, 1.5dvh, 14px);
+  padding: clamp(10px, 1.6dvh, 14px);
+  border-radius: 14px;
+  border: 1.5px solid var(--border-30, var(--border));
+  background: var(--surface-60-elevated, rgba(148, 163, 184, 0.08));
+}
+
+.tense-match-panel.is-solved {
+  border-color: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.18);
+}
+
+.tense-match-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(13px, 2dvh, 15px);
+  font-weight: 700;
+}
+
+.tense-match-grid {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.2dvh, 12px);
+}
+
+.tense-match-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(8px, 1.2vw, 12px);
+  align-items: stretch;
+}
+
+.tense-tile {
+  min-height: clamp(54px, 8dvh, 72px);
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-30, var(--border));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: clamp(15px, 2.4dvh, 19px);
+  font-weight: 700;
+  line-height: 1.2;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.tense-tile--ru {
+  background: var(--bg);
+  color: var(--text-h);
+  user-select: none;
+  cursor: default;
+}
+
+.tense-tile--en {
+  background: var(--bg);
+  color: var(--text-h);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.tense-tile--en:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.tense-tile--en.is-selected {
+  border-color: var(--accent, #0284c7);
+  background: rgba(2, 132, 199, 0.16);
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.28);
+}
+
+.tense-tile--en.is-matched-hint {
+  border-color: rgba(22, 163, 74, 0.45);
+}
+
+.tense-tile.is-solved {
+  border-color: #16a34a;
+  background: rgba(22, 163, 74, 0.16);
+  color: #15803d;
+}
+
+.tense-match-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.tense-match-status {
+  font-size: clamp(13px, 2dvh, 14px);
+  font-weight: 600;
+  text-align: center;
+  opacity: 0.85;
+}
+
+.tense-match-status.is-ok {
+  color: #16a34a;
+  opacity: 1;
+  font-weight: 800;
+}
+
+.tense-match-btn {
+  min-height: clamp(46px, 6.8dvh, 56px);
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: clamp(15px, 2.4dvh, 18px);
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tense-match-btn--primary {
+  background: var(--accent, #0284c7);
+  color: #fff;
+  border: none;
+}
+
+.tense-match-btn--secondary {
+  background: var(--bg);
+  color: var(--text-h);
+  border: 1.5px solid var(--border-30, var(--border));
+}
+
+.tense-match-link-btn {
+  align-self: center;
+  background: none;
+  border: none;
+  text-decoration: underline;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.tense-match-panel--complete {
+  text-align: center;
+  padding: 18px 14px;
+}
+
+.tense-match-complete-badge {
+  align-self: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #15803d;
+  background: rgba(22, 163, 74, 0.14);
+}
+
+.tense-match-complete-title {
+  margin: 0;
+  font-size: clamp(18px, 2.8dvh, 22px);
+}
+
+.tense-match-complete-sub {
+  margin: 0;
+  font-size: 14px;
+  opacity: 0.85;
+}
+
+.tense-match-complete-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.header-nav-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.header-nav-pill {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-30, var(--border));
+  background: var(--surface-60-elevated, rgba(148, 163, 184, 0.14));
+  color: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.header-nav-pill.is-active {
+  background: var(--accent, #0284c7);
+  border-color: transparent;
+  color: #fff;
+}

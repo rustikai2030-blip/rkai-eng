@@ -64,6 +64,7 @@
 ./src/utils/caretHandle.js
 ./src/utils/categoryPreferences.js
 ./src/utils/externalAnalytics.js
+./src/utils/funnelTracker.js
 ./src/utils/hicksDisclosure.js
 ./src/utils/indexingControl.js
 ./src/utils/inputHint.js
@@ -120,13 +121,14 @@
 997: function buildMonthsViewHtml() {
 1054: function buildYearsViewHtml() {
 --- ./src/components/admin.js ---
-30: function ensureAdminModalElement() {
-56: function hideAdminModalDom() {
-70: function handleProfileBackToList() {
+32: function ensureAdminModalElement() {
+58: function hideAdminModalDom() {
+72: function handleProfileBackToList() {
 154: function getTabButtonStyle(tabName) {
 170: function renderAdminMainView() {
 224: function renderPhrasesTab() {
 605: function filterAndRenderUsers(searchTerm) {
+803: function renderFunnelCardHtml(funnel) {
 --- ./src/components/keyboard.js ---
 4: function shouldAutoCapitalize(getInputState) {
 --- ./src/components/howToLearnModal.js ---
@@ -148,7 +150,7 @@
 --- ./src/components/timerStatusBar.js ---
 3: function clampReadinessPercent(value) {
 --- ./src/components/onboarding.js ---
-128: function hideIntroModalDom() {
+129: function hideIntroModalDom() {
 --- ./src/components/teachersModal.js ---
 21: function ensureTeachersStyles() {
 120: function getTeachersModalElement() {
@@ -184,7 +186,7 @@
 180: function hidePreviousTaskModalDom() {
 200: function renderTaskCardHtml(item, isLatest) {
 --- ./src/components/authModal.js ---
-8: function ensureStyles() {
+9: function ensureStyles() {
 --- ./src/auth/usernameAuth.js ---
 74: function extractAuthErrorCode(error) {
 --- ./src/config/gameConfig.js ---
@@ -192,14 +194,16 @@
 31: function sanitizeNonNegativeInt(value, fallback, min = 0) {
 39: function normalizeLevelKey(level) {
 --- ./src/main.js ---
-130: function readSavedInputMode() {
-138: function saveInputMode(mode) {
-144: function readHasRegisteredBefore() {
-152: function markHasRegisteredBefore() {
-158: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+131: function readSavedInputMode() {
+139: function saveInputMode(mode) {
+145: function readHasRegisteredBefore() {
+153: function markHasRegisteredBefore() {
+159: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
-11: function extractDate(rawVal) {
-186: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
+31: function extractDate(rawVal) {
+51: function addNestedNumericMap(target, source) {
+61: function extractDottedBucket(docData, prefix) {
+388: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
 --- ./src/utils/speechFeedback.js ---
 29: function pickVoiceByLang(langPrefix, preferredKeywords = []) {
 --- ./src/utils/statsTracker.js ---
@@ -230,10 +234,23 @@
 22: function ensureCanonicalLinkElement() {
 35: function buildCanonicalHref(productionOrigin = PRODUCTION_ORIGIN) {
 --- ./src/utils/authPrompt.js ---
-12: function isPromptPermanentlyDismissed() {
-20: function setPromptPermanentlyDismissed(dismissed) {
-50: function ensureAuthPromptStyles() {
-88: function getOrCreateModalElement() {
+13: function isPromptPermanentlyDismissed() {
+21: function setPromptPermanentlyDismissed(dismissed) {
+51: function ensureAuthPromptStyles() {
+89: function getOrCreateModalElement() {
+--- ./src/utils/funnelTracker.js ---
+33: function safeSessionGet(key) {
+41: function safeSessionSet(key, val) {
+47: function getOrCreateSessionId() {
+56: function readSeenSteps() {
+66: function writeSeenSteps(setObj) {
+70: function sanitizeSourceKey(raw) {
+99: function readPendingDeltas() {
+109: function writePendingDeltas(mapObj) {
+120: function addPendingDelta(dateKey, fieldPath, delta = 1) {
+127: function getPlatformBucket() {
+135: function isStandalonePwa() {
+192: function scheduleFlush() {
 --- ./src/utils/externalAnalytics.js ---
 9: function hasValidMetrikaId(counterId) {
 14: function injectExternalScript(src, { async = true, defer = false, id = '' } = {}) {

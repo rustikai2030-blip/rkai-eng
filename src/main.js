@@ -23,6 +23,7 @@ import {
 import { getWrongPhrases } from './data/wrongPhrases.js';
 import { setupKeyboard } from './components/keyboard.js';
 import { setupWordBuilder } from './components/wordBuilder.js';
+import { setupTenseMatchLevel } from './components/tenseMatchLevel.js';
 import { setupModals } from './components/modals.js';
 import { openSimpleHint } from './components/simpleHint.js';
 import {
@@ -126,13 +127,28 @@ import {
 
 const REGISTERED_FLAG_STORAGE_KEY = 'rkai_has_registered_google';
 const INPUT_MODE_STORAGE_KEY = 'rkai_answer_input_mode';
+const ENTRY_STAGE_STORAGE_KEY = 'rkai_entry_stage';
 const AUTH_PROMPT_AFTER_CORRECT_TRANSLATIONS = 3;
+
+function readSavedEntryStage() {
+  try {
+    return localStorage.getItem(ENTRY_STAGE_STORAGE_KEY) === 'words' ? 'words' : 'tense_match';
+  } catch (_) {
+    return 'tense_match';
+  }
+}
+
+function saveEntryStage(stage) {
+  try {
+    localStorage.setItem(ENTRY_STAGE_STORAGE_KEY, stage === 'words' ? 'words' : 'tense_match');
+  } catch (_) {}
+}
 
 function readSavedInputMode() {
   try {
-    return localStorage.getItem(INPUT_MODE_STORAGE_KEY) === 'words' ? 'words' : 'letters';
+    return localStorage.getItem(INPUT_MODE_STORAGE_KEY) === 'letters' ? 'letters' : 'words';
   } catch (_) {
-    return 'letters';
+    return 'words';
   }
 }
 
@@ -223,6 +239,10 @@ document.addEventListener('DOMContentLoaded', () => {
   let unsyncedAnswersCount = 0;
   const CLOUD_SYNC_BATCH_SIZE = 10;
 
+  let entryStage = readSavedEntryStage();
+  let tensePronounCursor = 0;
+  let activeTenseMatch = null;
+
   let sessionIndex = 0;
   let currentLevel = 1;
   let activeCategories = loadSavedCategoriesForLevel(null, 1, ['statement']);
@@ -276,6 +296,28 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
+  function switchToWordsStage() {
+    if (activeTenseMatch && typeof activeTenseMatch.getPronounIndex === 'function') {
+      tensePronounCursor = activeTenseMatch.getPronounIndex();
+    }
+    entryStage = 'words';
+    saveEntryStage('words');
+    if (isWordBuilderAvailableForLevel(currentLevel)) {
+      preferredInputMode = 'words';
+      saveInputMode('words');
+    }
+    renderTrainer();
+  }
+
+  function switchToTenseMatchStage() {
+    entryStage = 'tense_match';
+    saveEntryStage('tense_match');
+    hideHelpBubble();
+    clearPendingAdvance();
+    stopErrorSpeech();
+    renderTrainer();
+  }
+
   function getActiveLevelTestConfig(lvl = currentLevel) {
     return getTestSettingsForLevel(lvl, gameConfig);
   }
@@ -299,6 +341,18 @@ document.addEventListener('DOMContentLoaded', () => {
       activeWordBuilder.destroy();
     }
     activeWordBuilder = null;
+  }
+
+  function destroyActiveTenseMatch() {
+    if (activeTenseMatch) {
+      if (typeof activeTenseMatch.getPronounIndex === 'function') {
+        tensePronounCursor = activeTenseMatch.getPronounIndex();
+      }
+      if (typeof activeTenseMatch.destroy === 'function') {
+        activeTenseMatch.destroy();
+      }
+    }
+    activeTenseMatch = null;
   }
 
   function clearAnswerBuffers() {
@@ -691,6 +745,7 @@ document.addEventListener('DOMContentLoaded', () => {
     stopErrorSpeech();
     destroyActiveCaretHandle();
     destroyActiveWordBuilder();
+    destroyActiveTenseMatch();
     persistCurrentReadiness();
     syncUserProgressToCloud(true);
     flushFunnelNow();
@@ -755,6 +810,18 @@ document.addEventListener('DOMContentLoaded', () => {
     showPraiseBubble({
       praiseText: pickPraisePhrase(),
       subText: 'Отличное начало — двигаемся дальше.'
+    });
+  }
+
+  function triggerFirstErrorHintIfNeeded() {
+    if (isTestMode || hasShownHelpBubbleForTask || !isFirstVisitBubbleEligible('hint')) return;
+    hasShownHelpBubbleForTask = true;
+    markFirstVisitBubbleSeen('hint');
+    const expectedAnswer = getExpectedAnswerForCurrentTask();
+    showHelpBubble({
+      correctAnswer: expectedAnswer,
+      hintText: 'Все нужные варианты и правила уже здесь — загляните в подсказку.',
+      onOpenFullHint: () => openSimpleHint(currentLevel)
     });
   }
 
@@ -1018,6 +1085,9 @@ document.addEventListener('DOMContentLoaded', () => {
     clearPendingAdvance();
     stopErrorSpeech();
     stopTestTimerIfRunning();
+
+    entryStage = 'words';
+    saveEntryStage('words');
 
     const levelTestCfg = getActiveLevelTestConfig(currentLevel);
     isTestMode = true;
@@ -1404,15 +1474,8 @@ document.addEventListener('DOMContentLoaded', () => {
       await syncUserProgressToCloud(false);
       renderTrainer();
 
-      if (taskErrorCount === 1 && !hasShownHelpBubbleForTask && isFirstVisitBubbleEligible('hint')) {
-        hasShownHelpBubbleForTask = true;
-        markFirstVisitBubbleSeen('hint');
-        const expectedAnswer = getExpectedAnswerForCurrentTask();
-        showHelpBubble({
-          correctAnswer: expectedAnswer,
-          hintText: 'Все нужные варианты и правила уже здесь — загляните в подсказку.',
-          onOpenFullHint: () => openSimpleHint(currentLevel)
-        });
+      if (taskErrorCount === 1) {
+        triggerFirstErrorHintIfNeeded();
       }
     }
   }
@@ -1420,6 +1483,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function renderTrainer() {
     destroyActiveCaretHandle();
     destroyActiveWordBuilder();
+    destroyActiveTenseMatch();
 
     if (!currentTask) {
       pickNewTask();
@@ -1429,6 +1493,7 @@ document.addEventListener('DOMContentLoaded', () => {
     syncViewportMetrics();
     updateStyleLevel();
 
+    const isTenseMatchActive = entryStage === 'tense_match' && !isTestMode;
     const canUseWordBuilder = isWordBuilderAvailableForLevel(currentLevel);
     const activeInputMode = getEffectiveInputMode(currentLevel);
     if (!canUseWordBuilder && wordBuilderTokens.length > 0) {
@@ -1481,14 +1546,16 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
         ` : ''}
 
-        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: var(--ui-gap); gap: 6px;">
-          <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
-            <span style="font-weight: 800; color: var(--text-30-strong); background: var(--surface-60-elevated); padding: 2px 7px; border-radius: 6px; border: 1px solid var(--border-30); white-space: nowrap; font-size: 12px;">Pareto English</span>
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: var(--ui-gap); gap: 6px; flex-wrap: wrap;">
+          <div class="header-nav-pills">
+            <button type="button" id="header-tense-btn" class="header-nav-pill ${isTenseMatchActive ? 'is-active' : ''}">Времена</button>
+            <button type="button" id="header-words-btn" class="header-nav-pill ${!isTenseMatchActive ? 'is-active' : ''}">Слова</button>
+            <button type="button" id="header-help-btn" class="header-nav-pill">Помощь</button>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0; min-width: 0;">
             <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
               ${userLabelHtml} · Ур. ${escapeHtml(currentLevel)}
             </span>
-          </div>
-          <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
             ${!isOnline ? `
               <span id="network-status-badge" title="Нет подключения к интернету. Прогресс сохраняется локально." style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #ca8a04; background: #fefce8; border: 1px solid #fde047; white-space: nowrap;">
                 <span style="width: 6px; height: 6px; border-radius: 50%; background: #ca8a04; display: inline-block;"></span>
@@ -1508,13 +1575,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
         <div id="timer-status-bar-container"></div>
 
-        ${visibility.showTestButton ? `
+        ${!isTenseMatchActive && visibility.showTestButton ? `
           <div style="margin-bottom: var(--ui-gap);">
             <button id="start-test-btn" style="width: 100%; padding: clamp(7px, 1.2dvh, 10px); font-weight: 600; font-size: clamp(13px, 2dvh, 15px); cursor: pointer; border-radius: 8px;">Перейти на ${escapeHtml(currentLevel + 1)} уровень (тест)</button>
           </div>
         ` : ''}
 
-        <div id="category-filters-container"></div>
+        ${!isTenseMatchActive ? `<div id="category-filters-container"></div>` : ''}
 
         ${isTestMode ? `
           <div style="margin-bottom: var(--ui-gap); background: var(--surface-60-elevated); padding: 8px 10px; border: 1px solid var(--border-30); border-radius: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -1542,7 +1609,9 @@ document.addEventListener('DOMContentLoaded', () => {
       </div>
 
       <div class="app-main">
-        ${!isEnglishToRussian ? `
+        ${isTenseMatchActive ? `
+          <div id="tense-match-root"></div>
+        ` : !isEnglishToRussian ? `
           <div>
             <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
               ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #16a34a;">${escapeHtml(sessionCorrectAnswers)}</div>` : ''}
@@ -1552,8 +1621,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
             ${canUseWordBuilder ? `
               <div class="mode-switch-bar" role="tablist" aria-label="Режим ввода ответа">
-                <button type="button" id="mode-letters-btn" class="mode-switch-btn ${activeInputMode === 'letters' ? 'is-active' : ''}">Буквы</button>
                 <button type="button" id="mode-words-btn" class="mode-switch-btn ${activeInputMode === 'words' ? 'is-active' : ''}">Слова</button>
+                <button type="button" id="mode-letters-btn" class="mode-switch-btn ${activeInputMode === 'letters' ? 'is-active' : ''}">Буквы</button>
               </div>
             ` : ''}
 
@@ -1591,6 +1660,30 @@ document.addEventListener('DOMContentLoaded', () => {
         <div id="keyboard"></div>
       </div>
     `;
+
+    const headerTenseBtn = document.getElementById('header-tense-btn');
+    if (headerTenseBtn) {
+      headerTenseBtn.onclick = () => {
+        if (isTestMode) return;
+        switchToTenseMatchStage();
+      };
+    }
+
+    const headerWordsBtn = document.getElementById('header-words-btn');
+    if (headerWordsBtn) {
+      headerWordsBtn.onclick = () => {
+        if (isTestMode) return;
+        switchToWordsStage();
+      };
+    }
+
+    const headerHelpBtn = document.getElementById('header-help-btn');
+    if (headerHelpBtn) {
+      headerHelpBtn.onclick = () => {
+        hideHelpBubble();
+        openSimpleHint(currentLevel);
+      };
+    }
 
     renderTimerStatusBar({
       containerId: 'timer-status-bar-container',
@@ -1641,19 +1734,41 @@ document.addEventListener('DOMContentLoaded', () => {
       onExitTest: cancelTestMode
     });
 
-    renderCategoryFilters({
-      containerId: 'category-filters-container',
-      currentLevel,
-      activeCategories,
-      isTestMode,
-      visible: visibility.showCategoryFilters,
-      onToggleCategory: handleToggleCategory
-    });
+    if (!isTenseMatchActive) {
+      renderCategoryFilters({
+        containerId: 'category-filters-container',
+        currentLevel,
+        activeCategories,
+        isTestMode,
+        visible: visibility.showCategoryFilters,
+        onToggleCategory: handleToggleCategory
+      });
+    }
 
-    if (!isEnglishToRussian) {
+    const kbContainer = document.getElementById('keyboard');
+
+    if (isTenseMatchActive) {
+      if (kbContainer) kbContainer.innerHTML = '';
+      activeTenseMatch = setupTenseMatchLevel({
+        containerId: 'tense-match-root',
+        initialPronounIndex: tensePronounCursor,
+        onPlaySuccessSound: () => {
+          if (isSoundEnabled) playSound('success');
+        },
+        onSpeakPhrase: (phrase) => {
+          if (isEnglishPhraseSpeechActive && phrase) {
+            speakEnglishWord(phrase, { rate: 0.92, pitch: 1.0 });
+          }
+        },
+        onRoundComplete: ({ nextPronounIndex }) => {
+          tensePronounCursor = nextPronounIndex;
+        },
+        onGoToWords: switchToWordsStage,
+        onOpenHelp: () => openSimpleHint(currentLevel)
+      });
+    } else if (!isEnglishToRussian) {
       const modeLettersBtn = document.getElementById('mode-letters-btn');
       const modeWordsBtn = document.getElementById('mode-words-btn');
-      const kbContainer = document.getElementById('keyboard');
 
       if (modeLettersBtn) {
         modeLettersBtn.onclick = () => {

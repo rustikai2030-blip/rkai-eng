@@ -27,6 +27,10 @@ const memorySeen = {
   praise: false
 };
 
+function normalizeKind(kind) {
+  return kind === 'praise' ? 'praise' : 'hint';
+}
+
 function escapeText(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -36,15 +40,17 @@ function escapeText(value) {
 }
 
 function getStorageKey(kind) {
-  return kind === 'praise' ? FIRST_PRAISE_STORAGE_KEY : FIRST_HINT_STORAGE_KEY;
+  return normalizeKind(kind) === 'praise'
+    ? FIRST_PRAISE_STORAGE_KEY
+    : FIRST_HINT_STORAGE_KEY;
 }
 
 /**
  * Возвращает true, если облачко указанного типа (hint | praise)
- * ещё не показывалось при первом входе.
+ * ещё не показывалось при первом входе (независимо от другого типа).
  */
 export function isFirstVisitBubbleEligible(kind = 'hint') {
-  const normalizedKind = kind === 'praise' ? 'praise' : 'hint';
+  const normalizedKind = normalizeKind(kind);
   if (memorySeen[normalizedKind]) return false;
   try {
     return localStorage.getItem(getStorageKey(normalizedKind)) !== 'true';
@@ -57,7 +63,7 @@ export function isFirstVisitBubbleEligible(kind = 'hint') {
  * Фиксирует, что облачко указанного типа (hint | praise) уже показано.
  */
 export function markFirstVisitBubbleSeen(kind = 'hint') {
-  const normalizedKind = kind === 'praise' ? 'praise' : 'hint';
+  const normalizedKind = normalizeKind(kind);
   memorySeen[normalizedKind] = true;
   try {
     localStorage.setItem(getStorageKey(normalizedKind), 'true');
@@ -225,12 +231,9 @@ function ensureBubbleStyles() {
   document.head.appendChild(style);
 }
 
-/**
- * Ищет кнопку «Помощь» по известным селекторам с безопасным фолбэком
- * на контейнер статус-бара или шапку приложения.
- */
 export function resolveHelpAnchorElement() {
   const selectors = [
+    '#header-help-btn',
     '#rules-btn',
     '[data-action="open-hint"]',
     '[data-open-hint]',
@@ -406,9 +409,6 @@ function ensureBubbleDom() {
   return el;
 }
 
-/**
- * Показывает облачко подсказки от кнопки «Помощь» с правильным ответом.
- */
 export function showHelpBubble({
   correctAnswer,
   hintText = 'Все нужные варианты и правила уже здесь — загляните в подсказку.',
@@ -467,9 +467,6 @@ export function showHelpBubble({
   });
 }
 
-/**
- * Показывает короткое облачко похвалы от кнопки «Помощь» при первом верном ответе.
- */
 export function showPraiseBubble({
   praiseText = 'Замечательно!',
   subText = 'Отличное начало — двигаемся дальше.',
