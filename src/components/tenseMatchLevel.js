@@ -68,6 +68,12 @@ const PRONOUN_CYCLES = Object.freeze([
 
 const TASKS_PER_ROUND = 3;
 
+const COMPLETION_COPY = Object.freeze({
+  badge: `Раунд завершён (${TASKS_PER_ROUND}/${TASKS_PER_ROUND})`,
+  title: 'Отлично! Выберите следующий шаг',
+  subtitle: 'Можно закрепить 3 времени Simple на следующих местоимениях или перейти к сборке фраз из слов.'
+});
+
 function escapeHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -189,10 +195,10 @@ export function setupTenseMatchLevel({
     if (isRoundFinished) {
       container.innerHTML = `
         <div class="tense-match-panel tense-match-panel--complete">
-          <div class="tense-match-complete-badge">Раунд завершён (3/3)</div>
-          <h2 class="tense-match-complete-title">Отлично! Выберите следующий шаг</h2>
+          <div class="tense-match-complete-badge">${escapeHtml(COMPLETION_COPY.badge)}</div>
+          <h2 class="tense-match-complete-title">${escapeHtml(COMPLETION_COPY.title)}</h2>
           <p class="tense-match-complete-sub">
-            Можно закрепить 3 времён Simple на следующем местоимении или перейти к сборке фраз из слов.
+            ${escapeHtml(COMPLETION_COPY.subtitle)}
           </p>
           <div class="tense-match-complete-actions">
             <button type="button" id="tense-go-words-btn" class="tense-match-btn tense-match-btn--primary">
