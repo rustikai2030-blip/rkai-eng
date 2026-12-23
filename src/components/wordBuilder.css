@@ -56,23 +56,25 @@
 .word-chip {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-height: clamp(42px, 6.2dvh, 52px);
-  padding: 9px 15px;
+  padding: 9px 14px;
   border-radius: 10px;
   border: 1px solid var(--border-30, var(--border));
   background: var(--bg);
   color: var(--text-h);
-  font-size: clamp(18px, 2.8dvh, 22px);
+  font-size: clamp(17px, 2.7dvh, 22px);
   font-weight: 700;
   line-height: 1.15;
   cursor: pointer;
   touch-action: manipulation;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
 }
 
-.word-chip:active {
+.word-chip:active:not(:disabled) {
   transform: scale(0.97);
 }
 
@@ -83,49 +85,42 @@
 }
 
 .word-builder-controls {
-  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.2dvh, 10px);
+  width: 100%;
+}
+
+/* Первый ряд: местоимения I you we they he she it */
+.word-builder-pronouns-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: clamp(4px, 1vw, 8px);
+  width: 100%;
+}
+
+.word-chip--pronoun {
+  min-width: 0;
+  padding: 9px 4px;
+  font-size: clamp(15px, 2.4dvh, 20px);
+  border-color: var(--accent-border, rgba(2, 132, 199, 0.45));
+  background: var(--accent-bg, rgba(2, 132, 199, 0.1));
+}
+
+.word-builder-words-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
-.pronouns-dropdown-wrap {
-  position: relative;
-}
-
-.pronouns-dropdown-btn {
-  min-height: clamp(42px, 6.2dvh, 52px);
-  padding: 9px 15px;
-  border-radius: 10px;
-  border: 1px solid var(--accent-border, rgba(2, 132, 199, 0.5));
-  background: var(--accent-bg, rgba(2, 132, 199, 0.12));
-  color: var(--text-h);
-  font-size: clamp(16px, 2.5dvh, 20px);
-  font-weight: 700;
-  line-height: 1.15;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.pronouns-dropdown-menu {
-  position: fixed;
-  z-index: 1200;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(92px, 1fr));
-  gap: 8px;
-  padding: 10px;
-  border-radius: 14px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow);
-}
-
-.pronouns-dropdown-menu .word-chip {
-  justify-content: center;
-  min-height: 46px;
-  padding: 10px 14px;
-  font-size: clamp(19px, 3dvh, 24px);
+@media (max-width: 360px) {
+  .word-builder-pronouns-row {
+    grid-template-columns: repeat(7, minmax(42px, 1fr));
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
 }
 
 .word-builder-actions {

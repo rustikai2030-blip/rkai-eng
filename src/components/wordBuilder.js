@@ -54,16 +54,6 @@ export function setupWordBuilder({
 
   const bank = normalizeWordBank(wordBank);
   let selectedTokens = Array.isArray(tokens) ? [...tokens] : [];
-  let isDropdownOpen = false;
-  let dropdownMenuEl = null;
-
-  const closeDropdown = () => {
-    isDropdownOpen = false;
-    if (dropdownMenuEl && dropdownMenuEl.parentNode) {
-      dropdownMenuEl.parentNode.removeChild(dropdownMenuEl);
-    }
-    dropdownMenuEl = null;
-  };
 
   const notifyChange = () => {
     if (typeof onChange === 'function') {
@@ -74,7 +64,6 @@ export function setupWordBuilder({
   const appendToken = (token) => {
     if (disabled) return;
     selectedTokens.push(token);
-    closeDropdown();
     notifyChange();
     render();
   };
@@ -86,53 +75,7 @@ export function setupWordBuilder({
     render();
   };
 
-  const openDropdownAtButton = (anchorBtn) => {
-    closeDropdown();
-    if (disabled || !anchorBtn) return;
-
-    const rect = anchorBtn.getBoundingClientRect();
-    const menu = document.createElement('div');
-    menu.className = 'pronouns-dropdown-menu';
-    menu.setAttribute('role', 'menu');
-
-    bank.pronouns.forEach((pronoun) => {
-      const itemBtn = document.createElement('button');
-      itemBtn.type = 'button';
-      itemBtn.className = 'word-chip';
-      itemBtn.textContent = pronoun;
-      itemBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        appendToken(pronoun);
-      });
-      menu.appendChild(itemBtn);
-    });
-
-    document.body.appendChild(menu);
-    dropdownMenuEl = menu;
-    isDropdownOpen = true;
-
-    const menuRect = menu.getBoundingClientRect();
-    const viewportW = window.innerWidth || document.documentElement.clientWidth || 360;
-    const left = Math.max(8, Math.min(rect.left, viewportW - menuRect.width - 8));
-    const spaceAbove = rect.top;
-    const top = spaceAbove >= menuRect.height + 10
-      ? rect.top - menuRect.height - 6
-      : Math.min(window.innerHeight - menuRect.height - 8, rect.bottom + 6);
-
-    menu.style.left = `${Math.round(left)}px`;
-    menu.style.top = `${Math.round(top)}px`;
-  };
-
-  const onDocumentClick = (e) => {
-    if (!isDropdownOpen) return;
-    const target = e.target;
-    if (dropdownMenuEl && dropdownMenuEl.contains(target)) return;
-    if (container.contains(target)) return;
-    closeDropdown();
-  };
-
   function render() {
-    closeDropdown();
     container.innerHTML = '';
 
     const panel = document.createElement('div');
@@ -163,25 +106,25 @@ export function setupWordBuilder({
     const controls = document.createElement('div');
     controls.className = 'word-builder-controls';
 
-    const dropdownWrap = document.createElement('div');
-    dropdownWrap.className = 'pronouns-dropdown-wrap';
+    const pronounsRow = document.createElement('div');
+    pronounsRow.className = 'word-builder-pronouns-row';
+    pronounsRow.setAttribute('role', 'group');
+    pronounsRow.setAttribute('aria-label', bank.pronounGroupLabel);
 
-    const pronounsBtn = document.createElement('button');
-    pronounsBtn.type = 'button';
-    pronounsBtn.className = 'pronouns-dropdown-btn';
-    pronounsBtn.textContent = `${bank.pronounGroupLabel} ▾`;
-    pronounsBtn.disabled = disabled;
-    pronounsBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (isDropdownOpen) {
-        closeDropdown();
-      } else {
-        openDropdownAtButton(pronounsBtn);
-      }
+    bank.pronouns.forEach((pronoun) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'word-chip word-chip--pronoun';
+      btn.textContent = pronoun;
+      btn.disabled = disabled;
+      btn.addEventListener('click', () => appendToken(pronoun));
+      pronounsRow.appendChild(btn);
     });
 
-    dropdownWrap.appendChild(pronounsBtn);
-    controls.appendChild(dropdownWrap);
+    const wordsRow = document.createElement('div');
+    wordsRow.className = 'word-builder-words-row';
+    wordsRow.setAttribute('role', 'group');
+    wordsRow.setAttribute('aria-label', 'Слова');
 
     bank.words.forEach((word) => {
       const btn = document.createElement('button');
@@ -190,8 +133,11 @@ export function setupWordBuilder({
       btn.textContent = word;
       btn.disabled = disabled;
       btn.addEventListener('click', () => appendToken(word));
-      controls.appendChild(btn);
+      wordsRow.appendChild(btn);
     });
+
+    controls.appendChild(pronounsRow);
+    controls.appendChild(wordsRow);
 
     const actions = document.createElement('div');
     actions.className = 'word-builder-actions';
@@ -224,7 +170,6 @@ export function setupWordBuilder({
     submitBtn.textContent = '✓ Проверить';
     submitBtn.disabled = disabled;
     submitBtn.addEventListener('click', () => {
-      closeDropdown();
       if (typeof onSubmit === 'function') {
         onSubmit([...selectedTokens], tokensToSentence(selectedTokens));
       }
@@ -240,7 +185,6 @@ export function setupWordBuilder({
     container.appendChild(panel);
   }
 
-  document.addEventListener('click', onDocumentClick);
   render();
 
   return {
@@ -252,8 +196,6 @@ export function setupWordBuilder({
       return [...selectedTokens];
     },
     destroy() {
-      closeDropdown();
-      document.removeEventListener('click', onDocumentClick);
       container.innerHTML = '';
     }
   };

@@ -38,6 +38,7 @@
 ./src/components/settingsModal.js
 ./src/components/simpleHint.js
 ./src/components/teachersModal.js
+./src/components/tenseMatchLevel.js
 ./src/components/timerStatusBar.js
 ./src/components/wordBuilder.css
 ./src/components/wordBuilder.js
@@ -136,6 +137,9 @@
 60: function ensureHowToLearnStyles() {
 156: function getHowToLearnModalElement() {
 167: function hideHowToLearnModalDom() {
+--- ./src/components/tenseMatchLevel.js ---
+71: function escapeHtml(value) {
+79: function shuffleDistinct(items, expectedOrder) {
 --- ./src/components/simpleHint.js ---
 107: function getHintConfigForLevel(level = 1) {
 130: function ensureHintStyles() {
@@ -156,18 +160,19 @@
 120: function getTeachersModalElement() {
 131: function hideTeachersModalDom() {
 --- ./src/components/helpBubble.js ---
-30: function escapeText(value) {
-38: function getStorageKey(kind) {
-71: function ensureBubbleStyles() {
-257: function getViewportBounds() {
-279: function positionBubble() {
-331: function scheduleReposition() {
-339: function handleDocumentPointerDown(event) {
-350: function handleDocumentKeyDown(event) {
-356: function attachGlobalListeners() {
-371: function detachGlobalListeners() {
-386: function clearAutoHideTimer() {
-393: function ensureBubbleDom() {
+30: function normalizeKind(kind) {
+34: function escapeText(value) {
+42: function getStorageKey(kind) {
+77: function ensureBubbleStyles() {
+260: function getViewportBounds() {
+282: function positionBubble() {
+334: function scheduleReposition() {
+342: function handleDocumentPointerDown(event) {
+353: function handleDocumentKeyDown(event) {
+359: function attachGlobalListeners() {
+374: function detachGlobalListeners() {
+389: function clearAutoHideTimer() {
+396: function ensureBubbleDom() {
 --- ./src/components/modals.js ---
 16: function renderDictionaryWordRow(wordItem) {
 54: function renderDictionarySectionDivider(labelText = 'Ранее изученные слова') {
@@ -194,11 +199,13 @@
 31: function sanitizeNonNegativeInt(value, fallback, min = 0) {
 39: function normalizeLevelKey(level) {
 --- ./src/main.js ---
-131: function readSavedInputMode() {
-139: function saveInputMode(mode) {
-145: function readHasRegisteredBefore() {
-153: function markHasRegisteredBefore() {
-159: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+133: function readSavedEntryStage() {
+141: function saveEntryStage(stage) {
+147: function readSavedInputMode() {
+155: function saveInputMode(mode) {
+161: function readHasRegisteredBefore() {
+169: function markHasRegisteredBefore() {
+175: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
 31: function extractDate(rawVal) {
 51: function addNestedNumericMap(target, source) {
