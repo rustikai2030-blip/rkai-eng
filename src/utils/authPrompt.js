@@ -76,8 +76,12 @@ function ensureAuthPromptStyles() {
     .ap-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
     .ap-title { margin: 0; font-size: 19px; font-weight: 800; line-height: 1.3; color: #0f172a; }
     .ap-close-btn { width: 32px; height: 32px; border-radius: 999px; border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a; font-size: 15px; font-weight: 700; cursor: pointer; flex-shrink: 0; }
+    .ap-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+    .ap-status-pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 800; }
+    .ap-status-pill--pass { background: #dcfce7; border: 1px solid #86efac; color: #166534; }
+    .ap-status-pill--retry { background: #fef9c3; border: 1px solid #fde047; color: #854d0e; }
     .ap-desc { margin: 0 0 14px 0; font-size: 14px; line-height: 1.5; color: #475569; }
-    .ap-stats-pill { display: inline-flex; align-items: center; gap: 6px; background: #f0f9ff; border: 1px solid #bae6fd; color: #0369a1; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; margin-bottom: 14px; }
+    .ap-stats-pill { display: inline-flex; align-items: center; gap: 6px; background: #f0f9ff; border: 1px solid #bae6fd; color: #0369a1; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; }
     .ap-remember-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #475569; margin-bottom: 16px; cursor: pointer; }
     .ap-actions { display: flex; flex-direction: column; gap: 8px; }
     .ap-primary-btn { width: 100%; padding: 12px 14px; border-radius: 10px; border: none; background: #0284c7; color: #ffffff; font-size: 15px; font-weight: 700; cursor: pointer; }
@@ -122,6 +126,8 @@ export function openAuthPromptModal({
   hasRegisteredBefore = false,
   correctCount = 0,
   answeredCount = 0,
+  testPassed = false,
+  unlockedLevel = 2,
   onConfirmAuth,
   onClose
 } = {}) {
@@ -131,9 +137,18 @@ export function openAuthPromptModal({
   trackFunnelStep('auth_prompt_shown', { oncePerSession: true });
 
   const modal = getOrCreateModalElement();
-  const actionTitle = hasRegisteredBefore
-    ? 'Войдите, чтобы сохранить прогресс'
-    : 'Сохраните свои результаты';
+  const safeLevel = Math.max(2, Number(unlockedLevel) || 2);
+  const actionTitle = testPassed
+    ? (hasRegisteredBefore ? `Уровень ${safeLevel} открыт — войдите в аккаунт` : `Уровень ${safeLevel} открыт! Сохранить прогресс?`)
+    : (hasRegisteredBefore ? 'Попытка завершена — войдите в аккаунт' : 'Сохранить результаты теста?');
+
+  const descriptionText = testPassed
+    ? 'Режимы и прогресс уже сохраняются на этом устройстве. Бесплатный аккаунт (логин/пароль или Google) нужен только если хотите синхронизировать уровень и статистику между устройствами.'
+    : 'Тест позади — локально на устройстве уже всё сохраняется. Если хотите не потерять попытки и прогресс при смене телефона или браузера, можно создать бесплатный аккаунт или продолжить без входа.';
+
+  const statusBadgeText = testPassed ? `Уровень ${safeLevel} открыт` : 'Попытка завершена';
+  const statusBadgeClass = testPassed ? 'ap-status-pill--pass' : 'ap-status-pill--retry';
+
   const primaryButtonText = hasRegisteredBefore
     ? 'Войти (логин или Google)'
     : 'Зарегистрироваться (логин или Google)';
@@ -147,21 +162,22 @@ export function openAuthPromptModal({
         <h3 id="ap-modal-title" class="ap-title">${escapeHtml(actionTitle)}</h3>
         <button type="button" id="ap-close-btn" class="ap-close-btn" aria-label="Закрыть">✕</button>
       </div>
-      <div class="ap-stats-pill">
-        <span>Отвечено вопросов: ${escapeHtml(safeAnswered)}</span>
-        <span>·</span>
-        <span>Верных: ${escapeHtml(safeCorrect)}</span>
+      <div class="ap-badges">
+        <span class="ap-status-pill ${statusBadgeClass}">${escapeHtml(statusBadgeText)}</span>
+        <span class="ap-stats-pill">
+          <span>Вопросов: ${escapeHtml(safeAnswered)}</span>
+          <span>·</span>
+          <span>Верных: ${escapeHtml(safeCorrect)}</span>
+        </span>
       </div>
-      <p class="ap-desc">
-        Вы уже начали тренировку в гостевом режиме. Создайте аккаунт по логину и паролю или подключите Google, чтобы сохранить прогресс и статистику.
-      </p>
+      <p class="ap-desc">${escapeHtml(descriptionText)}</p>
       <label class="ap-remember-row">
         <input type="checkbox" id="ap-dont-show-again" />
         <span>Больше не показывать это предложение</span>
       </label>
       <div class="ap-actions">
         <button type="button" id="ap-confirm-btn" class="ap-primary-btn">${escapeHtml(primaryButtonText)}</button>
-        <button type="button" id="ap-continue-guest-btn" class="ap-secondary-btn">Продолжить без входа</button>
+        <button type="button" id="ap-continue-guest-btn" class="ap-secondary-btn">Продолжить без регистрации</button>
       </div>
     </div>
   `;

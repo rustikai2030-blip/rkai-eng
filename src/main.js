@@ -116,7 +116,6 @@ import { initFunnelLifecycle, trackFunnelStep, flushFunnelNow } from './utils/fu
 import { syncIndexingMeta } from './utils/indexingControl.js';
 import { escapeHtml, escapeAttr, toSafeNonNegativeInt } from './utils/security.js';
 import {
-  shouldTriggerAuthPrompt,
   openAuthPromptModal,
   resetAuthPromptSessionState
 } from './utils/authPrompt.js';
@@ -130,7 +129,6 @@ const INPUT_MODE_STORAGE_KEY = 'rkai_answer_input_mode';
 const ENTRY_STAGE_STORAGE_KEY = 'rkai_entry_stage';
 const MODE_TABS_UNLOCKED_KEY = 'rkai_mode_tabs_unlocked';
 const WORDS_TO_LETTERS_THRESHOLD = 5;
-const AUTH_PROMPT_AFTER_CORRECT_TRANSLATIONS = 3;
 
 function readSavedEntryStage() {
   try {
@@ -245,6 +243,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let sessionIncorrectAnswers = 0;
   let guestCorrectTranslationsCount = 0;
   let correctlyTranslatedPhrasesCount = 0;
+  let hasPromptedRegistrationAfterTest = false;
 
   let wordsCorrectCountForPrompt = 0;
   let hasPromptedLettersUpgrade = false;
@@ -596,6 +595,7 @@ document.addEventListener('DOMContentLoaded', () => {
     sessionIncorrectAnswers = resetState.sessionIncorrectAnswers;
     guestCorrectTranslationsCount = 0;
     correctlyTranslatedPhrasesCount = 0;
+    hasPromptedRegistrationAfterTest = false;
     wordsCorrectCountForPrompt = 0;
     hasPromptedLettersUpgrade = false;
     modeTabsUnlocked = false;
@@ -700,22 +700,25 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function maybePromptRegistrationAfterCorrectTranslations() {
-    if (!shouldTriggerAuthPrompt({
-      user: currentUser,
-      isTestMode,
-      answeredCount: guestCorrectTranslationsCount,
-      triggerCount: AUTH_PROMPT_AFTER_CORRECT_TRANSLATIONS
-    })) {
+  function maybePromptRegistrationAfterTestAttempt({
+    passed = false,
+    earnedCorrect = 0,
+    totalQ = 0,
+    unlockedLevel = currentLevel
+  } = {}) {
+    if (currentUser || hasPromptedRegistrationAfterTest) {
       return;
     }
 
+    hasPromptedRegistrationAfterTest = true;
     lastFunnelStep = 'auth_prompt_shown';
 
     openAuthPromptModal({
       hasRegisteredBefore,
-      correctCount: sessionCorrectAnswers,
-      answeredCount: guestCorrectTranslationsCount,
+      correctCount: earnedCorrect,
+      answeredCount: totalQ,
+      testPassed: passed,
+      unlockedLevel,
       onConfirmAuth: () => openAuthDialog(hasRegisteredBefore ? 'login' : 'register'),
       onClose: () => {
         const inputEl = document.getElementById('answer-display');
@@ -1380,6 +1383,13 @@ document.addEventListener('DOMContentLoaded', () => {
           url: SHARE_APP_URL
         });
       }
+
+      maybePromptRegistrationAfterTestAttempt({
+        passed: true,
+        earnedCorrect,
+        totalQ,
+        unlockedLevel
+      });
       return;
     }
 
@@ -1395,6 +1405,13 @@ document.addEventListener('DOMContentLoaded', () => {
     resetTaskPools();
     pickNewTask();
     renderTrainer();
+
+    maybePromptRegistrationAfterTestAttempt({
+      passed: false,
+      earnedCorrect,
+      totalQ,
+      unlockedLevel: currentLevel
+    });
   }
 
   function finalizeCorrectPhraseProgress() {
@@ -1403,7 +1420,6 @@ document.addEventListener('DOMContentLoaded', () => {
       guestCorrectTranslationsCount++;
     }
     maybePromptLettersUpgradeAfterWordBuilderCorrect();
-    maybePromptRegistrationAfterCorrectTranslations();
   }
 
   async function submitRuEnAnswer(rawAnswer) {
