@@ -128,6 +128,8 @@ import {
 const REGISTERED_FLAG_STORAGE_KEY = 'rkai_has_registered_google';
 const INPUT_MODE_STORAGE_KEY = 'rkai_answer_input_mode';
 const ENTRY_STAGE_STORAGE_KEY = 'rkai_entry_stage';
+const MODE_TABS_UNLOCKED_KEY = 'rkai_mode_tabs_unlocked';
+const WORDS_TO_LETTERS_THRESHOLD = 5;
 const AUTH_PROMPT_AFTER_CORRECT_TRANSLATIONS = 3;
 
 function readSavedEntryStage() {
@@ -155,6 +157,20 @@ function readSavedInputMode() {
 function saveInputMode(mode) {
   try {
     localStorage.setItem(INPUT_MODE_STORAGE_KEY, mode === 'words' ? 'words' : 'letters');
+  } catch (_) {}
+}
+
+function readModeTabsUnlocked() {
+  try {
+    return localStorage.getItem(MODE_TABS_UNLOCKED_KEY) === 'true';
+  } catch (_) {
+    return false;
+  }
+}
+
+function saveModeTabsUnlocked(unlocked) {
+  try {
+    localStorage.setItem(MODE_TABS_UNLOCKED_KEY, unlocked ? 'true' : 'false');
   } catch (_) {}
 }
 
@@ -230,6 +246,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let guestCorrectTranslationsCount = 0;
   let correctlyTranslatedPhrasesCount = 0;
 
+  let wordsCorrectCountForPrompt = 0;
+  let hasPromptedLettersUpgrade = false;
+  let isLettersUpgradeModalOpen = false;
+  let modeTabsUnlocked = readModeTabsUnlocked();
+
   const initialCounters = getLocalCounters(null);
   let totalCorrectAnswers = initialCounters.correct;
   let totalIncorrectAnswers = initialCounters.incorrect;
@@ -294,6 +315,139 @@ document.addEventListener('DOMContentLoaded', () => {
     window.speechSynthesis.onvoiceschanged = () => {
       window.speechSynthesis.getVoices();
     };
+  }
+
+  function unlockModeTabs() {
+    if (!modeTabsUnlocked) {
+      modeTabsUnlocked = true;
+      saveModeTabsUnlocked(true);
+    }
+  }
+
+  function openLettersUpgradeModal() {
+    if (isLettersUpgradeModalOpen) return;
+    isLettersUpgradeModalOpen = true;
+
+    const existing = document.getElementById('letters-upgrade-modal');
+    if (existing) existing.remove();
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'letters-upgrade-modal';
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.setAttribute('aria-labelledby', 'letters-upgrade-title');
+    backdrop.style.cssText = [
+      'position:fixed',
+      'inset:0',
+      'z-index:2000',
+      'display:flex',
+      'align-items:center',
+      'justify-content:center',
+      'padding:16px',
+      'background:rgba(15,23,42,0.58)',
+      'backdrop-filter:blur(3px)'
+    ].join(';');
+
+    const card = document.createElement('div');
+    card.style.cssText = [
+      'width:100%',
+      'max-width:420px',
+      'padding:22px 20px',
+      'border-radius:16px',
+      'background:var(--bg,#fff)',
+      'color:var(--text-h,#0f172a)',
+      'border:1px solid var(--border-30,rgba(148,163,184,0.35))',
+      'box-shadow:0 20px 50px rgba(0,0,0,0.28)',
+      'text-align:left',
+      'display:flex',
+      'flex-direction:column',
+      'gap:12px'
+    ].join(';');
+
+    card.innerHTML = `
+      <div style="display:inline-flex;align-self:flex-start;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:800;color:#0284c7;background:rgba(2,132,199,0.12);">
+        5 правильных ответов подряд
+      </div>
+      <h2 id="letters-upgrade-title" style="margin:0;font-size:20px;line-height:1.25;">
+        Готовы к продвинутому уровню?
+      </h2>
+      <p style="margin:0;font-size:15px;line-height:1.5;opacity:0.9;">
+        Вы уже уверенно собираете фразы из готовых слов — фундамент заложен. На продвинутом этапе ответы печатаются <strong>полностью по буквам</strong>: так быстрее включается мышечная память и формируется живая речь без подсказок.
+      </p>
+      <p style="margin:0;font-size:13px;line-height:1.45;opacity:0.75;">
+        В любом случае сверху появятся вкладки <strong>«Слова»</strong> и <strong>«Буквы»</strong> — вы сможете переключаться между ними в любой момент.
+      </p>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:6px;">
+        <button type="button" id="letters-upgrade-accept" style="min-height:46px;padding:10px 14px;border-radius:11px;border:none;background:var(--accent,#0284c7);color:#fff;font-size:15px;font-weight:700;cursor:pointer;">
+          Перейти на «Буквы»
+        </button>
+        <button type="button" id="letters-upgrade-stay" style="min-height:44px;padding:10px 14px;border-radius:11px;border:1.5px solid var(--border-30,rgba(148,163,184,0.45));background:transparent;color:inherit;font-size:15px;font-weight:700;cursor:pointer;">
+          Остаться в «Словах»
+        </button>
+      </div>
+    `;
+
+    backdrop.appendChild(card);
+    document.body.appendChild(backdrop);
+
+    const cleanup = () => {
+      document.removeEventListener('keydown', onKeyDown);
+      isLettersUpgradeModalOpen = false;
+      backdrop.remove();
+    };
+
+    const chooseStay = () => {
+      unlockModeTabs();
+      cleanup();
+      renderTrainer();
+    };
+
+    const chooseLetters = () => {
+      unlockModeTabs();
+      preferredInputMode = 'letters';
+      saveInputMode('letters');
+      clearAnswerBuffers();
+      lastFeedback = '';
+      cleanup();
+      renderTrainer();
+      const inputEl = document.getElementById('answer-display');
+      syncInputWithoutAutoCaret(inputEl);
+    };
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        chooseStay();
+      }
+    };
+
+    document.addEventListener('keydown', onKeyDown);
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) {
+        chooseStay();
+      }
+    });
+
+    card.querySelector('#letters-upgrade-accept')?.addEventListener('click', chooseLetters);
+    card.querySelector('#letters-upgrade-stay')?.addEventListener('click', chooseStay);
+  }
+
+  function maybePromptLettersUpgradeAfterWordBuilderCorrect() {
+    if (
+      isTestMode ||
+      isEnglishToRussian ||
+      entryStage !== 'words' ||
+      getEffectiveInputMode(currentLevel) !== 'words' ||
+      !isWordBuilderAvailableForLevel(currentLevel) ||
+      hasPromptedLettersUpgrade
+    ) {
+      return;
+    }
+
+    if (wordsCorrectCountForPrompt >= WORDS_TO_LETTERS_THRESHOLD) {
+      hasPromptedLettersUpgrade = true;
+      openLettersUpgradeModal();
+    }
   }
 
   function switchToWordsStage() {
@@ -442,6 +596,10 @@ document.addEventListener('DOMContentLoaded', () => {
     sessionIncorrectAnswers = resetState.sessionIncorrectAnswers;
     guestCorrectTranslationsCount = 0;
     correctlyTranslatedPhrasesCount = 0;
+    wordsCorrectCountForPrompt = 0;
+    hasPromptedLettersUpgrade = false;
+    modeTabsUnlocked = false;
+    saveModeTabsUnlocked(false);
     hasShownFirstCorrectPraise = false;
 
     totalCorrectAnswers = resetState.totalCorrectAnswers;
@@ -1244,6 +1402,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!currentUser && !isTestMode) {
       guestCorrectTranslationsCount++;
     }
+    maybePromptLettersUpgradeAfterWordBuilderCorrect();
     maybePromptRegistrationAfterCorrectTranslations();
   }
 
@@ -1347,6 +1506,9 @@ document.addEventListener('DOMContentLoaded', () => {
       hideHelpBubble();
       stopErrorSpeech();
       sessionCorrectAnswers++;
+      if (!isEnglishToRussian && entryStage === 'words' && getEffectiveInputMode(currentLevel) === 'words') {
+        wordsCorrectCountForPrompt++;
+      }
       saveAcceptedTaskToSessionHistory(
         acceptedAnswerText || getExpectedAnswerForCurrentTask()
       );
@@ -1487,6 +1649,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const isTenseMatchActive = entryStage === 'tense_match' && !isTestMode;
     const canUseWordBuilder = isWordBuilderAvailableForLevel(currentLevel);
     const activeInputMode = getEffectiveInputMode(currentLevel);
+    const showModeTabs = canUseWordBuilder && modeTabsUnlocked && !isTestMode;
     if (!canUseWordBuilder && wordBuilderTokens.length > 0) {
       wordBuilderTokens = [];
     }
@@ -1608,7 +1771,7 @@ document.addEventListener('DOMContentLoaded', () => {
               ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #dc2626;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
             </div>
 
-            ${canUseWordBuilder ? `
+            ${showModeTabs ? `
               <div class="mode-switch-bar" role="tablist" aria-label="Режим ввода ответа">
                 <button type="button" id="mode-words-btn" class="mode-switch-btn ${activeInputMode === 'words' ? 'is-active' : ''}">Слова</button>
                 <button type="button" id="mode-letters-btn" class="mode-switch-btn ${activeInputMode === 'letters' ? 'is-active' : ''}">Буквы</button>
@@ -1739,6 +1902,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (modeLettersBtn) {
         modeLettersBtn.onclick = () => {
           if (preferredInputMode === 'letters' && activeInputMode === 'letters') return;
+          unlockModeTabs();
           preferredInputMode = 'letters';
           saveInputMode('letters');
           clearAnswerBuffers();
@@ -1751,6 +1915,7 @@ document.addEventListener('DOMContentLoaded', () => {
         modeWordsBtn.onclick = () => {
           if (!canUseWordBuilder) return;
           if (preferredInputMode === 'words' && activeInputMode === 'words') return;
+          unlockModeTabs();
           preferredInputMode = 'words';
           saveInputMode('words');
           clearAnswerBuffers();
