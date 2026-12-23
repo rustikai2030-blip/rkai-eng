@@ -27,6 +27,46 @@
   color: #fff;
 }
 
+.word-builder-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: clamp(6px, 1dvh, 10px);
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-30, var(--border));
+  background: var(--surface-60-elevated, rgba(148, 163, 184, 0.08));
+}
+
+.word-builder-progress__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: clamp(12px, 1.9dvh, 14px);
+  font-weight: 700;
+}
+
+.word-builder-progress__count {
+  color: var(--accent, #0284c7);
+  white-space: nowrap;
+}
+
+.word-builder-progress__track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.25);
+}
+
+.word-builder-progress__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent, #0284c7);
+  transition: width 0.25s ease;
+}
+
 .word-builder-panel {
   display: flex;
   flex-direction: column;

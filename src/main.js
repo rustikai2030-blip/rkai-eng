@@ -366,7 +366,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     card.innerHTML = `
       <div style="display:inline-flex;align-self:flex-start;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:800;color:#0284c7;background:rgba(2,132,199,0.12);">
-        5 правильных ответов подряд
+        ${WORDS_TO_LETTERS_THRESHOLD} правильных ответов подряд
       </div>
       <h2 id="letters-upgrade-title" style="margin:0;font-size:20px;line-height:1.25;">
         Готовы к продвинутому уровню?
@@ -1507,7 +1507,7 @@ document.addEventListener('DOMContentLoaded', () => {
       stopErrorSpeech();
       sessionCorrectAnswers++;
       if (!isEnglishToRussian && entryStage === 'words' && getEffectiveInputMode(currentLevel) === 'words') {
-        wordsCorrectCountForPrompt++;
+        wordsCorrectCountForPrompt = Math.min(WORDS_TO_LETTERS_THRESHOLD, wordsCorrectCountForPrompt + 1);
       }
       saveAcceptedTaskToSessionHistory(
         acceptedAnswerText || getExpectedAnswerForCurrentTask()
@@ -1650,6 +1650,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const canUseWordBuilder = isWordBuilderAvailableForLevel(currentLevel);
     const activeInputMode = getEffectiveInputMode(currentLevel);
     const showModeTabs = canUseWordBuilder && modeTabsUnlocked && !isTestMode;
+    const showWordsGoalCounter =
+      canUseWordBuilder &&
+      !isTestMode &&
+      !isEnglishToRussian &&
+      entryStage === 'words' &&
+      activeInputMode === 'words' &&
+      !hasPromptedLettersUpgrade;
+    const clampedWordsProgress = Math.min(WORDS_TO_LETTERS_THRESHOLD, Math.max(0, wordsCorrectCountForPrompt));
+    const wordsProgressPercent = Math.round((clampedWordsProgress / WORDS_TO_LETTERS_THRESHOLD) * 100);
+
     if (!canUseWordBuilder && wordBuilderTokens.length > 0) {
       wordBuilderTokens = [];
     }
@@ -1775,6 +1785,18 @@ document.addEventListener('DOMContentLoaded', () => {
               <div class="mode-switch-bar" role="tablist" aria-label="Режим ввода ответа">
                 <button type="button" id="mode-words-btn" class="mode-switch-btn ${activeInputMode === 'words' ? 'is-active' : ''}">Слова</button>
                 <button type="button" id="mode-letters-btn" class="mode-switch-btn ${activeInputMode === 'letters' ? 'is-active' : ''}">Буквы</button>
+              </div>
+            ` : ''}
+
+            ${showWordsGoalCounter ? `
+              <div class="word-builder-progress" aria-label="Прогресс до открытия PRO-режима">
+                <div class="word-builder-progress__top">
+                  <span>До открытия PRO-режима</span>
+                  <span class="word-builder-progress__count">${escapeHtml(clampedWordsProgress)} / ${escapeHtml(WORDS_TO_LETTERS_THRESHOLD)}</span>
+                </div>
+                <div class="word-builder-progress__track">
+                  <div class="word-builder-progress__fill" style="width: ${escapeHtml(wordsProgressPercent)}%;"></div>
+                </div>
               </div>
             ` : ''}
 
