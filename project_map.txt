@@ -26,6 +26,7 @@
 ./src/components/admin.js
 ./src/components/authModal.js
 ./src/components/categoryFilters.js
+./src/components/dragSwapController.js
 ./src/components/exitTestModal.js
 ./src/components/feedbackModal.js
 ./src/components/helpBubble.js
@@ -138,8 +139,8 @@
 156: function getHowToLearnModalElement() {
 167: function hideHowToLearnModalDom() {
 --- ./src/components/tenseMatchLevel.js ---
-77: function escapeHtml(value) {
-85: function shuffleDistinct(items, expectedOrder) {
+78: function escapeHtml(value) {
+86: function shuffleDistinct(items, expectedOrder) {
 --- ./src/components/simpleHint.js ---
 107: function getHintConfigForLevel(level = 1) {
 130: function ensureHintStyles() {

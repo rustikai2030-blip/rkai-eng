@@ -1,5 +1,6 @@
 // src/components/tenseMatchLevel.js
 import { createDragSwapController } from './dragSwapController.js';
+import { renderTenseMatchInstruction } from './tenseMatchInstruction.js';
 
 const PRONOUN_CYCLES = Object.freeze([
   {
@@ -325,7 +326,7 @@ export function setupTenseMatchLevel({
             data-right-index="${idx}"
             ${isSolved ? 'disabled' : ''}
             aria-pressed="${isSelected ? 'true' : 'false'}"
-            aria-label="Перетащите плашку ${escapeHtml(tile?.en || '')} в нужную строку"
+            aria-label="Перетащите вариант ${escapeHtml(tile?.en || '')} в нужную строку"
           >
             <span class="tense-tile__grip" aria-hidden="true">⋮⋮</span>
             <span class="tense-tile__text">${escapeHtml(tile?.en || '')}</span>
@@ -334,12 +335,18 @@ export function setupTenseMatchLevel({
       `;
     }).join('');
 
+    const instructionHtml = !isSolved
+      ? renderTenseMatchInstruction(escapeHtml)
+      : '';
+
     container.innerHTML = `
       <div class="tense-match-panel ${isSolved ? 'is-solved' : ''}">
         <div class="tense-match-meta">
           <span class="tense-match-pronoun">Местоимение: <strong>${escapeHtml(currentCycle.label)}</strong></span>
           <span class="tense-match-progress">Задание ${roundTaskNumber} / ${TASKS_PER_ROUND}</span>
         </div>
+
+        ${instructionHtml}
 
         <div class="tense-match-grid" role="group" aria-label="Сопоставление времён Simple">
           ${rowsHtml}
@@ -354,8 +361,8 @@ export function setupTenseMatchLevel({
           ` : `
             <div class="tense-match-status">
               ${selectedRightIndex === null
-                ? 'Удерживайте и перетащите английскую плашку в нужную строку (или выберите две по очереди)'
-                : 'Перетащите плашку или нажмите на вторую для обмена'}
+                ? 'Удерживайте и перетащите английскую фразу в нужную строку (или выберите две по очереди)'
+                : 'Перетащите фразу или нажмите на вторую для обмена'}
             </div>
             <button type="button" id="tense-skip-to-words-btn" class="tense-match-link-btn">
               Открыть подсказку

@@ -80,6 +80,22 @@
   margin-bottom: var(--ui-gap, 8px);
 }
 
+/* Инструкция над сеткой сопоставления времён */
+.tense-match-instruction {
+  margin: 0 0 clamp(6px, 1.1dvh, 10px);
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: clamp(12.5px, 1.95dvh, 14.5px);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-h, currentColor);
+  background: color-mix(in srgb, var(--accent-bg, rgba(2, 132, 199, 0.1)) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent, #0284c7) 26%, transparent);
+  text-align: center;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
 /* Кнопка перехода на тест: из яркого CTA в сдержанную вторичную кнопку */
 #start-test-btn {
   background: color-mix(in srgb, var(--btn-bg, transparent) 82%, transparent) !important;
