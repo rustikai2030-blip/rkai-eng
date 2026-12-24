@@ -17,6 +17,8 @@ export const FUNNEL_CORE_STEP_KEYS = Object.freeze(
 );
 
 export const FUNNEL_SIGNAL_LABELS = Object.freeze({
+  registration_success: 'Новые регистрации',
+  login_success: 'Повторные входы',
   words_stage_opened: 'Перешли на этап «Слова»',
   letters_mode_opened: 'Открыли режим «Буквы»',
   intro_opened: 'Открыли презентацию',
@@ -35,6 +37,16 @@ export const FUNNEL_STEP_LABEL_MAP = Object.freeze(
     ...Object.entries(FUNNEL_SIGNAL_LABELS)
   ])
 );
+
+export function resolveAuthSuccessSignalKey(mode) {
+  if (mode === 'registration' || mode === 'signup' || mode === 'register') {
+    return 'registration_success';
+  }
+  if (mode === 'login' || mode === 'signin') {
+    return 'login_success';
+  }
+  return null;
+}
 
 export function sanitizeKeyPart(raw, fallback = 'unknown', maxLen = 40) {
   const cleaned = String(raw || '')

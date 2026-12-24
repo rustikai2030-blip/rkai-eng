@@ -14,6 +14,7 @@ import {
 import { auth, db } from '../firebase.js';
 
 const REMEMBERED_LOGIN_KEY = 'rkai_remembered_login';
+const PENDING_AUTH_EVENT_KEY = 'rkai_pending_auth_event';
 const LOGIN_EMAIL_DOMAIN = 'login.eng80.local';
 
 export function normalizeLogin(rawLogin) {
@@ -63,6 +64,28 @@ export function saveRememberedLogin(login) {
       localStorage.removeItem(REMEMBERED_LOGIN_KEY);
     }
   } catch (_) {}
+}
+
+export function markPendingAuthEvent(eventType) {
+  try {
+    if (eventType === 'registration' || eventType === 'login') {
+      sessionStorage.setItem(PENDING_AUTH_EVENT_KEY, eventType);
+    } else {
+      sessionStorage.removeItem(PENDING_AUTH_EVENT_KEY);
+    }
+  } catch (_) {}
+}
+
+export function consumePendingAuthEvent() {
+  try {
+    const val = sessionStorage.getItem(PENDING_AUTH_EVENT_KEY);
+    if (val) {
+      sessionStorage.removeItem(PENDING_AUTH_EVENT_KEY);
+    }
+    return val === 'registration' || val === 'login' ? val : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 export async function ensureLocalAuthPersistence() {
@@ -167,6 +190,9 @@ export async function registerWithLoginPassword({ login, password, rememberLogin
       });
 
       const userRef = doc(db, 'users', user.uid);
+      const existingUserSnap = await tx.get(userRef);
+      const hasCreatedAt = existingUserSnap.exists() && Boolean(existingUserSnap.data()?.createdAt);
+
       tx.set(
         userRef,
         {
@@ -175,6 +201,7 @@ export async function registerWithLoginPassword({ login, password, rememberLogin
           login: check.login,
           displayName: check.login,
           email: user.email || loginToInternalEmail(check.login),
+          ...(hasCreatedAt ? {} : { createdAt: serverTimestamp() }),
           updatedAt: serverTimestamp()
         },
         { merge: true }
@@ -187,8 +214,10 @@ export async function registerWithLoginPassword({ login, password, rememberLogin
     } else {
       saveRememberedLogin('');
     }
+    markPendingAuthEvent('registration');
     return user;
   } catch (err) {
+    markPendingAuthEvent(null);
     if (reservedUid === user.uid) {
       try {
         await user.delete();
@@ -218,5 +247,6 @@ export async function loginWithLoginPassword({ login, password, rememberLogin = 
     saveRememberedLogin('');
   }
 
+  markPendingAuthEvent('login');
   return credential.user;
 }

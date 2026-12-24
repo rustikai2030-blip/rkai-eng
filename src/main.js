@@ -11,7 +11,8 @@ import {
   registerWithLoginPassword,
   loginWithLoginPassword,
   mapAuthErrorMessage,
-  ensureLocalAuthPersistence
+  ensureLocalAuthPersistence,
+  consumePendingAuthEvent
 } from './auth/usernameAuth.js';
 import { getCyclicTask, resetTaskPools } from './data/tasks.js';
 import {
@@ -291,6 +292,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let isAdminUser = false;
   let userUnsubscribe = null;
   let deferredPrompt = null;
+  let lastTrackedAuthUid = null;
 
   let availableUpdateVersion = null;
   let isOnline = isNetworkOnline();
@@ -593,6 +595,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     currentUser = resetState.currentUser;
     isAdminUser = resetState.isAdminUser;
+    lastTrackedAuthUid = null;
     currentLevel = resetState.currentLevel;
     sessionCorrectAnswers = resetState.sessionCorrectAnswers;
     sessionIncorrectAnswers = resetState.sessionIncorrectAnswers;
@@ -630,6 +633,13 @@ document.addEventListener('DOMContentLoaded', () => {
     pickNewTask();
   }
 
+  function recordAuthFunnelEvents({ authType, method }) {
+    const signalStep = authType === 'registration' ? 'registration_success' : 'login_success';
+    recordStep('auth_success', { oncePerSession: true, meta: { method, authType } });
+    recordStep(signalStep, { oncePerSession: false, meta: { method, authType } });
+    trackAnalyticsEvent(authType === 'registration' ? 'sign_up' : 'login', { method });
+  }
+
   async function handleGoogleAuthAction() {
     if (isAuthActionInProgress) return;
     isAuthActionInProgress = true;
@@ -639,9 +649,20 @@ document.addEventListener('DOMContentLoaded', () => {
       await ensureLocalAuthPersistence();
       const credential = await signInWithPopup(auth, googleProvider);
       if (credential && credential.user) {
+        let isNewRegistration = false;
+        try {
+          const userSnap = await getDoc(doc(db, "users", credential.user.uid));
+          isNewRegistration = !userSnap.exists();
+        } catch (_) {
+          isNewRegistration = false;
+        }
         hasRegisteredBefore = true;
         markHasRegisteredBefore();
-        recordStep('auth_success', { oncePerSession: true, meta: { method: 'google' } });
+        lastTrackedAuthUid = credential.user.uid;
+        recordAuthFunnelEvents({
+          authType: isNewRegistration ? 'registration' : 'login',
+          method: 'google'
+        });
       }
     } catch (error) {
       if (error?.code !== 'auth/popup-closed-by-user' && error?.code !== 'auth/cancelled-popup-request') {
@@ -664,16 +685,21 @@ document.addEventListener('DOMContentLoaded', () => {
         renderTrainer();
 
         try {
+          let authedUser = null;
           if (mode === 'register') {
-            await registerWithLoginPassword({ login, password, rememberLogin });
+            authedUser = await registerWithLoginPassword({ login, password, rememberLogin });
           } else {
-            await loginWithLoginPassword({ login, password, rememberLogin });
+            authedUser = await loginWithLoginPassword({ login, password, rememberLogin });
           }
+          const pendingEvent = consumePendingAuthEvent() || (mode === 'register' ? 'registration' : 'login');
           hasRegisteredBefore = true;
           markHasRegisteredBefore();
-          recordStep('auth_success', {
-            oncePerSession: true,
-            meta: { method: mode === 'register' ? 'password_register' : 'password_login' }
+          if (authedUser?.uid) {
+            lastTrackedAuthUid = authedUser.uid;
+          }
+          recordAuthFunnelEvents({
+            authType: pendingEvent,
+            method: mode === 'register' ? 'password_register' : 'password_login'
           });
         } catch (error) {
           throw new Error(mapAuthErrorMessage(error));
@@ -1099,7 +1125,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function initUserProfile(user) {
-    if (!user) return;
+    if (!user) return { isNewUser: false };
     try {
       const userRef = doc(db, "users", user.uid);
       const docSnap = await getDoc(userRef);
@@ -1128,6 +1154,7 @@ document.addEventListener('DOMContentLoaded', () => {
           lastLogin: serverTimestamp(),
           lastActive: serverTimestamp()
         });
+        return { isNewUser: true };
       } else {
         const data = docSnap.data();
         const localCounters = getLocalCounters(user);
@@ -1162,9 +1189,11 @@ document.addEventListener('DOMContentLoaded', () => {
           extraFields.createdAt = data.lastLogin || serverTimestamp();
         }
         await setDoc(userRef, extraFields, { merge: true });
+        return { isNewUser: false };
       }
     } catch (error) {
       console.error("Ошибка инициализации профиля:", error);
+      return { isNewUser: false };
     }
   }
 
@@ -1178,7 +1207,17 @@ document.addEventListener('DOMContentLoaded', () => {
       currentUser = user;
       hasRegisteredBefore = true;
       markHasRegisteredBefore();
-      await initUserProfile(user);
+      const { isNewUser } = await initUserProfile(user);
+
+      const pendingEvent = consumePendingAuthEvent();
+      if (lastTrackedAuthUid !== user.uid) {
+        lastTrackedAuthUid = user.uid;
+        const providerId = user.providerData?.[0]?.providerId || 'password';
+        recordAuthFunnelEvents({
+          authType: pendingEvent || (isNewUser ? 'registration' : 'login'),
+          method: providerId.includes('google') ? 'google' : 'password'
+        });
+      }
 
       const userRef = doc(db, "users", user.uid);
       userUnsubscribe = onSnapshot(userRef, (docSnap) => {
