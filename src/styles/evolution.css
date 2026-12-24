@@ -3,6 +3,19 @@
 :root {
   --app-vh: 1dvh;
   --full-app-height: calc(var(--app-vh, 1dvh) * 100);
+
+  /* Резиновые размеры элементов с увеличенным потолком для высоких экранов */
+  --key-height: clamp(40px, 7.6dvh, 72px);
+  --key-font-size: clamp(18px, 2.8dvh, 25px);
+  --key-gap: clamp(5px, 1.1dvh, 12px);
+  --ui-gap: clamp(6px, 1.4dvh, 16px);
+  --task-font-size: clamp(24px, 4dvh, 34px);
+  --counter-font-size: clamp(22px, 3.6dvh, 30px);
+  --input-height: clamp(44px, 7dvh, 62px);
+  --input-font-size: clamp(20px, 3.2dvh, 26px);
+  --input-placeholder-size: clamp(14px, 2.1dvh, 18px);
+  --option-padding: clamp(10px, 1.8dvh, 18px);
+  --option-font-size: clamp(17px, 2.6dvh, 22px);
 }
 
 html, body {
@@ -39,32 +52,12 @@ html, body {
   flex-direction: column;
   justify-content: space-between;
   gap: clamp(8px, 1.5dvh, 18px);
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
 }
 
-/* Резиновые размеры элементов с увеличенным потолком для высоких экранов */
-:root {
-  --key-height: clamp(40px, 7.6dvh, 72px);
-  --key-font-size: clamp(18px, 2.8dvh, 25px);
-  --key-gap: clamp(5px, 1.1dvh, 12px);
-  --ui-gap: clamp(6px, 1.4dvh, 16px);
-  --task-font-size: clamp(24px, 4dvh, 34px);
-  --counter-font-size: clamp(22px, 3.6dvh, 30px);
-  --input-height: clamp(44px, 7dvh, 62px);
-  --input-font-size: clamp(20px, 3.2dvh, 26px);
-  --input-placeholder-size: clamp(14px, 2.1dvh, 18px);
-  --option-padding: clamp(10px, 1.8dvh, 18px);
-  --option-font-size: clamp(17px, 2.6dvh, 22px);
-}
-
-/* Уровень 10: Тёплый лён и шалфей — мягкий стартовый уровень без визуального давления */
+/* Темы эволюции уровней 10–19 (только токены и базовые цвета) */
 body[data-level="10"] {
   background-color: #f6f7f4;
   color: #1c2524;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --border-radius: 9px;
   --box-shadow: 0 3px 10px rgba(28, 37, 36, 0.06);
   --btn-bg: #fcfdfb;
@@ -74,65 +67,56 @@ body[data-level="10"] {
   --accent-bg: rgba(43, 122, 120, 0.12);
 }
 
-/* Уровень 11: Сумерки — светлый 60-30-10 с контрастными поверхностями */
 body[data-level="11"] {
-  background-color: #f1f5f9; color: #0f172a; font-family: system-ui, sans-serif;
+  background-color: #f1f5f9; color: #0f172a;
   --border-radius: 8px; --box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08); --btn-bg: #ffffff; --btn-border: #cbd5e1; --btn-color: #0f172a;
   --accent: #0284c7; --accent-bg: rgba(2, 132, 199, 0.14);
 }
 
-/* Уровень 12: Светлый сланец — мягкий нейтральный фон и небесный акцент */
 body[data-level="12"] {
-  background-color: #f4f7fb; color: #0f172a; font-family: system-ui, sans-serif;
+  background-color: #f4f7fb; color: #0f172a;
   --border-radius: 8px; --box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06); --btn-bg: #ffffff; --btn-border: #cbd5e1; --btn-color: #0f172a;
   --accent: #0284c7; --accent-bg: rgba(2, 132, 199, 0.12);
 }
 
-/* Уровень 13: Ледяной бриз — деликатный голубой контур без перегрузки */
 body[data-level="13"] {
-  background-color: #f0f9ff; color: #0c4a6e; font-family: system-ui, sans-serif;
+  background-color: #f0f9ff; color: #0c4a6e;
   --border-radius: 8px; --box-shadow: 0 4px 10px rgba(3, 105, 161, 0.07); --btn-bg: #ffffff; --btn-border: #bae6fd; --btn-color: #0f172a;
   --accent: #0369a1; --accent-bg: rgba(3, 105, 161, 0.12);
 }
 
-/* Уровень 14: Мятный рассвет — светлая бирюзовая база и единый акцент */
 body[data-level="14"] {
-  background-color: #f0fdfa; color: #134e4a; font-family: system-ui, sans-serif;
+  background-color: #f0fdfa; color: #134e4a;
   --border-radius: 9px; --box-shadow: 0 4px 10px rgba(15, 118, 110, 0.07); --btn-bg: #ffffff; --btn-border: #99f6e4; --btn-color: #0f172a;
   --accent: #0f766e; --accent-bg: rgba(15, 118, 110, 0.12);
 }
 
-/* Уровень 15: Северный графит — чистый светлый 60-30-10 с кобальтовым акцентом */
 body[data-level="15"] {
-  background-color: #f5f7fa; color: #1e293b; font-family: system-ui, sans-serif;
+  background-color: #f5f7fa; color: #1e293b;
   --border-radius: 9px; --box-shadow: 0 4px 10px rgba(29, 78, 216, 0.07); --btn-bg: #ffffff; --btn-border: #bfdbfe; --btn-color: #0f172a;
   --accent: #1d4ed8; --accent-bg: rgba(29, 78, 216, 0.12);
 }
 
-/* Уровень 16: Светлый индиго — спокойная глубина поверхностей */
 body[data-level="16"] {
-  background-color: #f5f6ff; color: #1e1b4b; font-family: system-ui, sans-serif;
+  background-color: #f5f6ff; color: #1e1b4b;
   --border-radius: 9px; --box-shadow: 0 4px 10px rgba(67, 56, 202, 0.07); --btn-bg: #ffffff; --btn-border: #c7d2fe; --btn-color: #0f172a;
   --accent: #4338ca; --accent-bg: rgba(67, 56, 202, 0.12);
 }
 
-/* Уровень 17: Лавандовый туман — мягкий сиреневый акцент на светлом фоне */
 body[data-level="17"] {
-  background-color: #faf5ff; color: #3b0764; font-family: system-ui, sans-serif;
+  background-color: #faf5ff; color: #3b0764;
   --border-radius: 10px; --box-shadow: 0 4px 10px rgba(126, 34, 206, 0.07); --btn-bg: #ffffff; --btn-border: #e9d5ff; --btn-color: #0f172a;
   --accent: #7e22ce; --accent-bg: rgba(126, 34, 206, 0.12);
 }
 
-/* Уровень 18: Светлый пурпур — сдержанный акцент без неона */
 body[data-level="18"] {
-  background-color: #fdf4ff; color: #4a044e; font-family: system-ui, sans-serif;
+  background-color: #fdf4ff; color: #4a044e;
   --border-radius: 10px; --box-shadow: 0 4px 10px rgba(162, 28, 175, 0.07); --btn-bg: #ffffff; --btn-border: #f5d0fe; --btn-color: #0f172a;
   --accent: #a21caf; --accent-bg: rgba(162, 28, 175, 0.12);
 }
 
-/* Уровень 19: Финишный свет — чистый контраст и акцентный фиолет */
 body[data-level="19"] {
-  background-color: #f8f7fc; color: #1e1b4b; font-family: system-ui, sans-serif;
+  background-color: #f8f7fc; color: #1e1b4b;
   --border-radius: 10px; --box-shadow: 0 4px 10px rgba(109, 40, 217, 0.08); --btn-bg: #ffffff; --btn-border: #ddd6fe; --btn-color: #0f172a;
   --accent: #6d28d9; --accent-bg: rgba(109, 40, 217, 0.12);
 }
@@ -160,7 +144,7 @@ body[data-level="19"] {
   justify-content: flex-end;
 }
 
-/* Прогресс-бар готовности к тесту под текстом с гарантией читаемости */
+/* Прогресс-бар готовности к тесту */
 .readiness-box {
   --rd-progress: 0%;
   --rd-fill: rgba(56, 189, 248, 0.28);
@@ -168,7 +152,6 @@ body[data-level="19"] {
   --rd-border: rgba(2, 132, 199, 0.45);
   --rd-text: currentColor;
   --rd-hint: currentColor;
-  --rd-halo: rgba(255, 255, 255, 0.9);
 
   position: relative;
   overflow: hidden;
@@ -207,7 +190,6 @@ body[data-level="19"] {
   --rd-hint: #0369a1;
 }
 
-/* Убираем размытый ореол для читаемости на светлых темах */
 .readiness-label,
 .readiness-hint {
   text-shadow: none;
@@ -257,7 +239,7 @@ body[data-level="19"] {
   text-align: right;
 }
 
-/* Поле ввода ответа с точным и плавным позиционированием курсора */
+/* Поле ввода ответа */
 #answer-display {
   width: 100%;
   box-sizing: border-box;
@@ -281,7 +263,6 @@ body[data-level="19"] {
   user-select: text;
 }
 
-/* Стандартный placeholder: не спорит с введённым текстом, читается на светлых темах */
 #answer-display::placeholder {
   color: var(--btn-color, currentColor);
   opacity: 0.45;
@@ -295,52 +276,42 @@ body[data-level="19"] {
   opacity: 0.35;
 }
 
-/* Все обычные кнопки интерфейса */
+/* Базовые кнопки интерфейса */
 button {
   border-radius: var(--border-radius, 0px);
   box-shadow: var(--box-shadow, none);
   border: 2px solid var(--btn-border, currentColor);
   background: var(--btn-bg, inherit);
   color: var(--btn-color, inherit);
-  transition: all 0.3s ease;
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, transform 0.12s ease;
 
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
 }
 
-/* Кнопки верхней панели и фильтров */
 #words-btn,
 #rules-btn {
-  padding: clamp(7px, 1.3dvh, 12px) 11px !important;
-  font-size: clamp(13px, 2dvh, 15px) !important;
+  padding: clamp(7px, 1.3dvh, 12px) 11px;
+  font-size: clamp(13px, 2dvh, 15px);
 }
 
 #prev-task-btn {
-  padding: clamp(7px, 1.3dvh, 12px) 9px !important;
-  font-size: clamp(14px, 2.1dvh, 16px) !important;
-}
-
-#start-test-btn {
-  background: var(--accent) !important;
-  color: #fff !important;
-  border: 2px solid var(--accent) !important;
-  padding: clamp(9px, 1.6dvh, 15px) !important;
-  font-size: clamp(14px, 2.2dvh, 17px) !important;
+  padding: clamp(7px, 1.3dvh, 12px) 9px;
+  font-size: clamp(14px, 2.1dvh, 16px);
 }
 
 .cat-filter-btn {
-  padding: clamp(8px, 1.5dvh, 14px) 6px !important;
-  font-size: clamp(13px, 2.1dvh, 16px) !important;
+  padding: clamp(8px, 1.5dvh, 14px) 6px;
+  font-size: clamp(13px, 2.1dvh, 16px);
 }
 
-/* Варианты ответов (англ -> рус) */
 .option-btn {
-  padding: var(--option-padding) !important;
-  font-size: var(--option-font-size) !important;
+  padding: var(--option-padding);
+  font-size: var(--option-font-size);
 }
 
-/* Стили клавиатуры и кнопок */
+/* Клавиатура */
 #keyboard {
   display: flex;
   flex-direction: column;
@@ -370,7 +341,7 @@ button {
   box-sizing: border-box;
   cursor: pointer;
   padding: 0;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 
   -webkit-touch-callout: none;
   -webkit-user-select: none;
@@ -378,7 +349,7 @@ button {
 }
 
 .kb-btn:active {
-  background: var(--accent);
+  background-color: var(--accent);
   color: #fff;
 }
 
@@ -391,12 +362,12 @@ button {
 
 .shake-effect {
   animation: shakeAnimation 0.4s ease;
-  border-color: #ef4444 !important;
+  border-color: var(--status-error, #ef4444);
 }
 
 /* Зеленая подсветка при правильном ответе */
 .success-flash {
-  border-color: #22c55e !important;
-  background-color: rgba(34, 197, 94, 0.1) !important;
-  transition: all 0.2s ease;
+  border-color: var(--status-success, #22c55e);
+  background-color: rgba(34, 197, 94, 0.1);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }

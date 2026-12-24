@@ -1,7 +1,9 @@
 /* src/styles/theme-60-30-10.css */
-/* Единые дизайн-токены 60-30-10 (базовый светлый режим, кроссплатформенный слой) */
+/* Единые дизайн-токены 60-30-10 (светлый режим, кроссплатформенный слой) */
 
 :root {
+  color-scheme: light;
+
   /* 60% — нейтральный светлый фон */
   --surface-60: #f8fafc;
   --surface-60-elevated: #ffffff;
@@ -12,18 +14,19 @@
   --text-30-muted: #475569;
   --text-30-strong: #0f172a;
 
-  /* 10% — единственный главный акцент (переопределяется темой уровня при необходимости) */
+  /* 10% — главный акцент (переопределяется темой уровня при необходимости) */
   --accent-10: #0284c7;
   --accent-10-hover: #0369a1;
   --accent-10-soft: rgba(2, 132, 199, 0.12);
   --accent-10-contrast: #ffffff;
 
-  /* Семантические статусы (только для обратной связи и индикаторов) */
+  /* Семантические статусы */
   --status-success: #16a34a;
   --status-error: #dc2626;
   --status-warn: #ca8a04;
 }
 
+body,
 body[data-theme-mode="light"] {
   --bg: var(--surface-60);
   --text: var(--text-30-muted);
@@ -31,39 +34,76 @@ body[data-theme-mode="light"] {
   --border: var(--border-30);
 }
 
-/* Вторичные контролы по умолчанию не конкурируют с 10% акцентом */
+/* Вторичные контролы по умолчанию */
 #words-btn,
 #rules-btn,
 #prev-task-btn,
-#start-test-btn,
 .cat-filter-btn,
 .option-btn {
-  background: var(--btn-bg, var(--surface-60-elevated)) !important;
-  color: var(--btn-color, var(--text-30-strong)) !important;
-  border-color: var(--btn-border, var(--border-30)) !important;
-  box-shadow: none !important;
+  background-color: var(--btn-bg, var(--surface-60-elevated));
+  color: var(--btn-color, var(--text-30-strong));
+  border-color: var(--btn-border, var(--border-30));
+  box-shadow: none;
+}
+
+/* Кнопка перехода на тест: сдержанная вторичная кнопка */
+#start-test-btn {
+  background-color: color-mix(in srgb, var(--btn-bg, var(--surface-60-elevated)) 82%, transparent);
+  color: var(--text, var(--text-30-muted));
+  border: 1px solid color-mix(in srgb, var(--btn-border, var(--border-30)) 65%, transparent);
+  box-shadow: none;
+  font-weight: 600;
+  opacity: 0.84;
+  transition: opacity 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
 }
 
 #start-test-btn:hover,
 #start-test-btn:focus-visible {
-  border-color: var(--accent, var(--accent-10)) !important;
+  opacity: 1;
+  border-color: var(--accent, var(--accent-10));
 }
 
-/* Единственное главное действие клавиатуры в светлом 60-30-10: клавиша проверки ✓ */
+/* Фильтры форм («Утверждение», «Отрицание», «Вопрос») */
+#category-filters-container button,
+#category-filters-container .cat-filter-btn {
+  flex: 1;
+  padding: clamp(6px, 1.1dvh, 9px) 4px;
+  font-size: clamp(12px, 1.9dvh, 14px);
+  border-radius: var(--border-radius, 8px);
+  background-color: transparent;
+  color: var(--text, var(--text-30-muted));
+  border: 1px solid color-mix(in srgb, var(--btn-border, var(--border-30)) 55%, transparent);
+  box-shadow: none;
+  font-weight: 500;
+  opacity: 0.68;
+  cursor: pointer;
+}
+
+#category-filters-container button[aria-pressed="true"],
+#category-filters-container button.active,
+#category-filters-container .cat-filter-btn.active,
+#category-filters-container .cat-filter-btn--active {
+  opacity: 0.96;
+  color: var(--text-h, var(--text-30-strong));
+  border-color: var(--accent, var(--accent-10));
+  background-color: var(--accent-bg, var(--accent-10-soft));
+}
+
+/* Единственное главное действие клавиатуры в 60-30-10: клавиша проверки ✓ */
 #keyboard .kb-ok-btn {
-  background: var(--accent, var(--accent-10)) !important;
-  color: var(--accent-10-contrast) !important;
-  border-color: var(--accent, var(--accent-10)) !important;
+  background-color: var(--accent, var(--accent-10));
+  color: var(--accent-10-contrast);
+  border-color: var(--accent, var(--accent-10));
   font-weight: 800;
 }
 
 #keyboard .kb-ok-btn:active {
-  background: var(--accent-10-hover) !important;
-  border-color: var(--accent-10-hover) !important;
+  background-color: var(--accent-10-hover);
+  border-color: var(--accent-10-hover);
 }
 
-/* Фокус поля ввода — аккуратный акцент без перегрузки */
+/* Фокус поля ввода */
 #answer-display:focus {
-  border-color: var(--accent, var(--accent-10)) !important;
-  box-shadow: 0 0 0 3px var(--accent-bg, var(--accent-10-soft)) !important;
+  border-color: var(--accent, var(--accent-10));
+  box-shadow: 0 0 0 3px var(--accent-bg, var(--accent-10-soft));
 }

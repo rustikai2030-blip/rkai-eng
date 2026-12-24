@@ -125,14 +125,14 @@
 997: function buildMonthsViewHtml() {
 1054: function buildYearsViewHtml() {
 --- ./src/components/admin.js ---
-34: function ensureAdminModalElement() {
-60: function hideAdminModalDom() {
-74: function handleProfileBackToList() {
-156: function getTabButtonStyle(tabName) {
-172: function renderAdminMainView() {
-214: function renderPhrasesTab() {
-363: function filterAndRenderUsers(searchTerm) {
-403: function renderFunnelCardHtml(funnel, diag, funnelReadError = null) {
+38: function ensureAdminModalElement() {
+64: function hideAdminModalDom() {
+78: function handleProfileBackToList() {
+160: function getTabButtonStyle(tabName) {
+176: function renderAdminMainView() {
+218: function renderPhrasesTab() {
+367: function filterAndRenderUsers(searchTerm) {
+441: function renderFunnelCardHtml(funnel, diag, funnelReadError = null) {
 --- ./src/components/keyboard.js ---
 4: function shouldAutoCapitalize(getInputState) {
 --- ./src/components/howToLearnModal.js ---
@@ -198,28 +198,28 @@
 --- ./src/components/authModal.js ---
 9: function ensureStyles() {
 --- ./src/auth/usernameAuth.js ---
-74: function extractAuthErrorCode(error) {
+97: function extractAuthErrorCode(error) {
 --- ./src/config/gameConfig.js ---
 23: function sanitizePositiveInt(value, fallback, min = 1) {
 31: function sanitizeNonNegativeInt(value, fallback, min = 0) {
 39: function normalizeLevelKey(level) {
 --- ./src/main.js ---
-133: function readSavedEntryStage() {
-141: function saveEntryStage(stage) {
-147: function readSavedInputMode() {
-155: function saveInputMode(mode) {
-161: function readModeTabsUnlocked() {
-169: function saveModeTabsUnlocked(unlocked) {
-175: function readHasRegisteredBefore() {
-183: function markHasRegisteredBefore() {
-189: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+134: function readSavedEntryStage() {
+142: function saveEntryStage(stage) {
+148: function readSavedInputMode() {
+156: function saveInputMode(mode) {
+162: function readModeTabsUnlocked() {
+170: function saveModeTabsUnlocked(unlocked) {
+176: function readHasRegisteredBefore() {
+184: function markHasRegisteredBefore() {
+190: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
 18: function extractDate(rawVal) {
 34: function addNestedNumericMap(target, source) {
 44: function extractDottedBucket(docData, prefix) {
 66: function buildRowsFromSteps(stepsTotals = {}) {
 136: function ingestSourceMap(targetMap, docItem, prefix) {
-426: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
+476: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
 --- ./src/utils/speechFeedback.js ---
 29: function pickVoiceByLang(langPrefix, preferredKeywords = []) {
 --- ./src/utils/statsTracker.js ---

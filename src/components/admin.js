@@ -328,7 +328,12 @@ async function renderSettingsTab() {
   const contentContainer = document.getElementById('admin-tab-content');
   if (!contentContainer) return;
   const activeVer = getLocalAppliedVersion();
-  const baseStyleVal = Number.isFinite(Number(gameConfig.baseStyleLevel)) ? Number(gameConfig.baseStyleLevel) : DEFAULT_GAME_CONFIG.baseStyleLevel;
+  const baseStyleVal = Number.isFinite(Number(gameConfig.baseStyleLevel))
+    ? Number(gameConfig.baseStyleLevel)
+    : DEFAULT_GAME_CONFIG.baseStyleLevel;
+  const stepStyleVal = Number.isFinite(Number(gameConfig.stepPerStyleLevel))
+    ? Number(gameConfig.stepPerStyleLevel)
+    : DEFAULT_GAME_CONFIG.stepPerStyleLevel;
 
   contentContainer.innerHTML = `
     <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px; margin-bottom: 16px;">
@@ -336,7 +341,14 @@ async function renderSettingsTab() {
       <button type="button" id="force-update-all-btn" style="width: 100%; background: #0284c7; color: #fff; border: none; padding: 13px; border-radius: 25px; font-size: 15px; font-weight: 700; cursor: pointer;">🔄 Обновить приложение у всех пользователей</button>
     </div>
     <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px;">
-      <div style="margin-bottom: 12px;"><label style="font-size: 13px; font-weight: 600;">Стартовый уровень стиля</label><input type="number" id="setting-base-style-input" value="${escapeAttr(baseStyleVal)}" style="width: 100%; padding: 10px; border-radius: 10px; border: 1px solid #cbd5e1;" /></div>
+      <div style="margin-bottom: 12px;">
+        <label for="setting-base-style-input" style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Стартовый уровень стиля</label>
+        <input type="number" id="setting-base-style-input" min="0" value="${escapeAttr(baseStyleVal)}" style="width: 100%; padding: 10px; border-radius: 10px; border: 1px solid #cbd5e1; box-sizing: border-box;" />
+      </div>
+      <div style="margin-bottom: 16px;">
+        <label for="setting-step-style-input" style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Через сколько заданий менять цвет стиля</label>
+        <input type="number" id="setting-step-style-input" min="1" value="${escapeAttr(stepStyleVal)}" style="width: 100%; padding: 10px; border-radius: 10px; border: 1px solid #cbd5e1; box-sizing: border-box;" />
+      </div>
       <button type="button" id="save-settings-btn" style="width: 100%; background: #22c55e; color: #fff; border: none; padding: 14px; border-radius: 25px; font-size: 16px; font-weight: 700; cursor: pointer;">Сохранить настройки</button>
     </div>
   `;
@@ -348,7 +360,15 @@ async function renderSettingsTab() {
   };
   contentContainer.querySelector('#save-settings-btn').onclick = async () => {
     const baseStyleValInput = parseInt(document.getElementById('setting-base-style-input').value, 10);
-    await saveGameSettings({ baseStyleLevel: baseStyleValInput });
+    const stepStyleValInput = parseInt(document.getElementById('setting-step-style-input').value, 10);
+    const safeStepStyle = Number.isFinite(stepStyleValInput) && stepStyleValInput >= 1
+      ? stepStyleValInput
+      : DEFAULT_GAME_CONFIG.stepPerStyleLevel;
+
+    await saveGameSettings({
+      baseStyleLevel: baseStyleValInput,
+      stepPerStyleLevel: safeStepStyle
+    });
     alert("Настройки сохранены!");
   };
 }

@@ -96,57 +96,15 @@
   overflow-wrap: anywhere;
 }
 
-/* Кнопка перехода на тест: из яркого CTA в сдержанную вторичную кнопку */
-#start-test-btn {
-  background: color-mix(in srgb, var(--btn-bg, transparent) 82%, transparent) !important;
-  color: var(--text, currentColor) !important;
-  border: 1px solid color-mix(in srgb, var(--btn-border, currentColor) 45%, transparent) !important;
-  box-shadow: none !important;
-  font-weight: 600 !important;
-  opacity: 0.78;
-  transition: opacity 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
-}
-
-#start-test-btn:hover,
-#start-test-btn:focus-visible {
-  opacity: 1;
-  border-color: color-mix(in srgb, var(--accent, currentColor) 55%, transparent) !important;
-}
-
-/* Фильтры форм («Утверждение», «Отрицание», «Вопрос») */
-#category-filters-container button,
-#category-filters-container .cat-filter-btn {
-  flex: 1;
-  padding: clamp(6px, 1.1dvh, 9px) 4px;
-  font-size: clamp(12px, 1.9dvh, 14px);
-  border-radius: var(--border-radius, 8px);
-  background: transparent !important;
-  color: var(--text, currentColor) !important;
-  border: 1px solid color-mix(in srgb, var(--btn-border, currentColor) 32%, transparent) !important;
-  box-shadow: none !important;
-  font-weight: 500 !important;
-  opacity: 0.62;
-  cursor: pointer;
-}
-
-#category-filters-container button[aria-pressed="true"],
-#category-filters-container button.active,
-#category-filters-container .cat-filter-btn.active,
-#category-filters-container .cat-filter-btn--active {
-  opacity: 0.92;
-  border-color: color-mix(in srgb, var(--accent, currentColor) 48%, transparent) !important;
-  background: color-mix(in srgb, var(--accent-bg, transparent) 55%, transparent) !important;
-}
-
-/* Клавиша Shift: деликатный сигнал без неоновой заливки */
+/* Клавиша Shift */
 #keyboard .kb-shift-btn {
   font-weight: 600;
   opacity: 0.72;
-  border-color: color-mix(in srgb, var(--btn-border, currentColor) 40%, transparent);
+  border-color: color-mix(in srgb, var(--btn-border, var(--border-30)) 65%, transparent);
 }
 
 #keyboard .kb-shift-btn[data-shift-active="true"] {
-  opacity: 0.95;
-  border-color: color-mix(in srgb, var(--accent, currentColor) 65%, transparent);
-  box-shadow: inset 0 -2px 0 var(--accent, currentColor);
+  opacity: 0.96;
+  border-color: var(--accent, var(--accent-10));
+  box-shadow: inset 0 -2px 0 var(--accent, var(--accent-10));
 }
