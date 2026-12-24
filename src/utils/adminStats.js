@@ -155,13 +155,44 @@ function ingestSourceMap(targetMap, docItem, prefix) {
   });
 }
 
-export function computeFunnelReport(funnelDocs = [], daysCount = 14, selectedSource = 'all') {
-  const safeDays = Math.max(1, Math.min(90, Number(daysCount) || 14));
+export function normalizePeriodKey(period = '14d') {
+  const normalized = String(period || '14d').toLowerCase();
+  if (['1h', '1d', '7d', '14d', '30d'].includes(normalized)) {
+    return normalized;
+  }
+  const asNum = Number(period);
+  if (asNum === 1) return '1d';
+  if (asNum === 7) return '7d';
+  if (asNum === 30) return '30d';
+  return '14d';
+}
+
+export function getPeriodLabel(period = '14d') {
+  const key = normalizePeriodKey(period);
+  if (key === '1h') return '1ч';
+  if (key === '1d') return '1д';
+  if (key === '7d') return '7д';
+  if (key === '30d') return '30д';
+  return '14д';
+}
+
+export function getCutoffDateKey(periodOrDays = '14d') {
+  const key = normalizePeriodKey(periodOrDays);
+  const daysMap = { '1h': 1, '1d': 1, '7d': 7, '14d': 14, '30d': 30 };
+  const safeDays = daysMap[key] || 14;
   const now = new Date();
   const cutoff = new Date(now);
   cutoff.setHours(0, 0, 0, 0);
   cutoff.setDate(cutoff.getDate() - (safeDays - 1));
-  const cutoffKey = getLocalDateKey(cutoff);
+  return getLocalDateKey(cutoff);
+}
+
+export function computeFunnelReport(funnelDocs = [], periodOrDays = '14d', selectedSource = 'all') {
+  const period = normalizePeriodKey(periodOrDays);
+  const isHourly = period === '1h';
+  const periodLabel = getPeriodLabel(period);
+  const cutoffKey = getCutoffDateKey(period);
+  const todayKey = getLocalDateKey(new Date());
 
   const stepsTotals = {};
   const exitTotals = {};
@@ -177,7 +208,11 @@ export function computeFunnelReport(funnelDocs = [], daysCount = 14, selectedSou
 
   (Array.isArray(funnelDocs) ? funnelDocs : []).forEach((docItem) => {
     const dateKey = String(docItem?.date || docItem?.id || '');
-    if (dateKey && dateKey < cutoffKey) return;
+    if (isHourly) {
+      if (dateKey && dateKey !== todayKey) return;
+    } else if (dateKey && dateKey < cutoffKey) {
+      return;
+    }
     docsCount++;
 
     pwaStandaloneOpens += Math.max(0, Number(docItem?.pwaStandaloneOpens) || 0);
@@ -205,7 +240,8 @@ export function computeFunnelReport(funnelDocs = [], daysCount = 14, selectedSou
   const sources = Object.entries(sourcesStepsMap)
     .map(([source, sMap]) => {
       const opens = Math.max(0, Number(sMap.landing_open) || 0);
-      const authSuccess = Math.max(0, Number(sMap.auth_success) || 0);
+      const rawAuthSuccess = Math.max(0, Number(sMap.auth_success) || 0);
+      const authSuccess = opens > 0 ? Math.min(rawAuthSuccess, opens) : rawAuthSuccess;
       const firstSubmit = Math.max(0, Number(sMap.first_answer_submit) || 0);
       const modalOpened = Math.max(0, Number(sMap.auth_modal_opened) || 0);
       const conversionPct = opens > 0 ? Math.round((authSuccess / opens) * 1000) / 10 : 0;
@@ -217,6 +253,7 @@ export function computeFunnelReport(funnelDocs = [], daysCount = 14, selectedSou
         firstSubmit,
         modalOpened,
         authSuccess,
+        rawAuthSuccess,
         conversionPct,
         biggestDropoff: srcCore.biggestDropoff
       };
@@ -227,7 +264,8 @@ export function computeFunnelReport(funnelDocs = [], daysCount = 14, selectedSou
   const campaigns = Object.entries(campaignsStepsMap)
     .map(([key, cMap]) => {
       const opens = Math.max(0, Number(cMap.landing_open) || 0);
-      const authSuccess = Math.max(0, Number(cMap.auth_success) || 0);
+      const rawAuthSuccess = Math.max(0, Number(cMap.auth_success) || 0);
+      const authSuccess = opens > 0 ? Math.min(rawAuthSuccess, opens) : rawAuthSuccess;
       const conversionPct = opens > 0 ? Math.round((authSuccess / opens) * 1000) / 10 : 0;
       return { key, label: key.replace('__', ' / '), opens, authSuccess, conversionPct };
     })
@@ -268,12 +306,16 @@ export function computeFunnelReport(funnelDocs = [], daysCount = 14, selectedSou
     .sort((a, b) => b.count - a.count);
 
   return {
-    daysCount: safeDays,
+    period,
+    periodLabel,
+    isHourlyFunnelApproximate: isHourly,
+    daysCount: period === '1h' || period === '1d' ? 1 : period === '7d' ? 7 : period === '30d' ? 30 : 14,
     selectedSource: activeSourceKey || 'all',
     sourceFallbackApplied: Boolean(requestedSource && !hasSelectedSource),
     docsCount,
     opens: coreFunnel.opens,
     authSuccessCount: coreFunnel.authSuccessCount,
+    rawAuthSuccessCount: coreFunnel.rawAuthSuccessCount,
     overallConversionPct: coreFunnel.overallConversionPct,
     pwaStandaloneOpens,
     biggestDropoff: coreFunnel.biggestDropoff,
@@ -335,6 +377,7 @@ export function computeAdminAnalytics(usersList = [], daysCount = 12) {
   const totalUsers = safeUsers.length;
 
   const now = new Date();
+  const oneHourAgoMs = now.getTime() - 60 * 60 * 1000;
   const todayKey = getLocalDateKey(now);
   const sevenDaysAgo = new Date(now);
   sevenDaysAgo.setHours(0, 0, 0, 0);
@@ -344,6 +387,8 @@ export function computeAdminAnalytics(usersList = [], daysCount = 12) {
   let totalCorrect = 0;
   let totalIncorrect = 0;
   let totalSeconds = 0;
+  let active1hCount = 0;
+  let reg1hCount = 0;
   let active7dCount = 0;
 
   const dauByDay = {};
@@ -373,12 +418,14 @@ export function computeAdminAnalytics(usersList = [], daysCount = 12) {
       const actKey = getLocalDateKey(activityDate);
       dauByDay[actKey] = (dauByDay[actKey] || 0) + 1;
       if (actKey >= sevenDaysAgoKey && actKey <= todayKey) active7dCount++;
+      if (activityDate.getTime() >= oneHourAgoMs) active1hCount++;
     }
 
     const regDate = extractDate(user.createdAt);
     if (regDate) {
       const regKey = getLocalDateKey(regDate);
       regByDay[regKey] = (regByDay[regKey] || 0) + 1;
+      if (regDate.getTime() >= oneHourAgoMs) reg1hCount++;
     }
   });
 
@@ -411,7 +458,10 @@ export function computeAdminAnalytics(usersList = [], daysCount = 12) {
 
   return {
     totalUsers,
+    active1hCount,
+    reg1hCount,
     activeToday: dauByDay[todayKey] || 0,
+    regToday: regByDay[todayKey] || 0,
     active7dCount,
     totalCorrect,
     totalIncorrect,
@@ -465,16 +515,23 @@ export function renderAnalyticsChart(canvas, series = {}) {
   const dauSeries = Array.isArray(series.dauSeries) ? series.dauSeries : [];
   const regSeries = Array.isArray(series.regSeries) ? series.regSeries : [];
 
+  const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
   const parentWidth = canvas.parentElement ? canvas.parentElement.clientWidth - 24 : 320;
-  const w = canvas.width = Math.max(260, parentWidth);
-  const h = canvas.height = 210;
+  const w = Math.max(260, parentWidth);
+  const h = 210;
+
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   ctx.clearRect(0, 0, w, h);
 
   const padLeft = 34;
   const padRight = 14;
   const padTop = 16;
-  const padBottom = 34;
+  const padBottom = 36;
   const plotWidth = Math.max(40, w - padLeft - padRight);
   const plotHeight = Math.max(40, h - padTop - padBottom);
 
@@ -506,17 +563,15 @@ export function renderAnalyticsChart(canvas, series = {}) {
 
   if (labels.length > 0) {
     const stepX = labels.length > 1 ? plotWidth / (labels.length - 1) : 0;
+    const labelStride = labels.length > 10 ? 2 : 1;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     labels.forEach((lbl, idx) => {
+      if (idx % labelStride !== 0 && idx !== labels.length - 1) return;
       const x = labels.length > 1 ? padLeft + idx * stepX : padLeft + plotWidth / 2;
-      ctx.save();
-      ctx.translate(x, padTop + plotHeight + 8);
-      ctx.rotate(-Math.PI / 5);
       ctx.fillStyle = '#64748b';
-      ctx.font = '9px sans-serif';
-      ctx.fillText(lbl, -8, 0);
-      ctx.restore();
+      ctx.font = '10px sans-serif';
+      ctx.fillText(lbl, x, padTop + plotHeight + 8);
     });
   }
 }

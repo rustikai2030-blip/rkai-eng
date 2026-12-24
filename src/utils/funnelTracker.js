@@ -264,8 +264,9 @@ export async function flushFunnelNow() {
 
   isFlushing = true;
   try {
+    const nextPending = { ...pending };
     for (const dateKey of dateKeys.slice(0, MAX_BATCH_DATES)) {
-      const fields = pending[dateKey];
+      const fields = nextPending[dateKey];
       if (!fields || typeof fields !== 'object') continue;
 
       const payload = {
@@ -283,15 +284,15 @@ export async function flushFunnelNow() {
       }
 
       if (!hasIncrements) {
-        delete pending[dateKey];
+        delete nextPending[dateKey];
         continue;
       }
 
       const ref = doc(db, 'funnelDaily', dateKey);
       await setDoc(ref, payload, { merge: true });
-      delete pending[dateKey];
+      delete nextPending[dateKey];
+      writePendingDeltas(nextPending);
     }
-    writePendingDeltas(pending);
     saveDiagnostic({ lastFlushOkAt: new Date().toISOString(), lastError: null });
   } catch (err) {
     saveDiagnostic({
@@ -317,6 +318,8 @@ export function initFunnelLifecycle(getLastStepFn) {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       handleExit();
+    } else if (document.visibilityState === 'visible') {
+      void flushFunnelNow();
     }
   });
 

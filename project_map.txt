@@ -132,7 +132,7 @@
 172: function renderAdminMainView() {
 214: function renderPhrasesTab() {
 363: function filterAndRenderUsers(searchTerm) {
-403: function renderFunnelCardHtml(funnel, diag) {
+403: function renderFunnelCardHtml(funnel, diag, funnelReadError = null) {
 --- ./src/components/keyboard.js ---
 4: function shouldAutoCapitalize(getInputState) {
 --- ./src/components/howToLearnModal.js ---
@@ -219,7 +219,7 @@
 44: function extractDottedBucket(docData, prefix) {
 66: function buildRowsFromSteps(stepsTotals = {}) {
 136: function ingestSourceMap(targetMap, docItem, prefix) {
-423: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
+426: function drawSeriesLine(ctx, values, color, plotLeft, plotTop, plotWidth, plotHeight, maxY) {
 --- ./src/utils/speechFeedback.js ---
 29: function pickVoiceByLang(langPrefix, preferredKeywords = []) {
 --- ./src/utils/statsTracker.js ---
@@ -255,19 +255,21 @@
 51: function ensureAuthPromptStyles() {
 93: function getOrCreateModalElement() {
 --- ./src/utils/funnelTracker.js ---
-37: function safeSessionGet(key) {
-45: function safeSessionSet(key, val) {
-51: function getOrCreateSessionId() {
-60: function getOrCreateAttribution() {
-78: function readSeenSteps() {
-88: function writeSeenSteps(setObj) {
-92: function readPendingDeltas() {
-102: function writePendingDeltas(mapObj) {
-113: function addPendingDelta(dateKey, fieldPath, delta = 1) {
-120: function saveDiagnostic(patch) {
-152: function getPlatformBucket() {
-160: function isStandalonePwa() {
-230: function scheduleFlush() {
+38: function safeSessionGet(key) {
+46: function safeSessionSet(key, val) {
+52: function isDebugFunnelEnabled() {
+60: function shouldTrackFunnel(meta = {}) {
+64: function getOrCreateSessionId() {
+73: function getOrCreateAttribution() {
+91: function readSeenSteps() {
+101: function writeSeenSteps(setObj) {
+105: function readPendingDeltas() {
+115: function writePendingDeltas(mapObj) {
+126: function addPendingDelta(dateKey, fieldPath, delta = 1) {
+133: function saveDiagnostic(patch) {
+171: function getPlatformBucket() {
+179: function isStandalonePwa() {
+249: function scheduleFlush() {
 --- ./src/utils/externalAnalytics.js ---
 9: function hasValidMetrikaId(counterId) {
 14: function injectExternalScript(src, { async = true, defer = false, id = '' } = {}) {

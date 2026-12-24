@@ -1,5 +1,5 @@
 // src/components/admin.js
-import { collection, getDocs, doc, getDoc, updateDoc, deleteDoc, query, orderBy } from "firebase/firestore";
+import { collection, getDocs, doc, getDoc, updateDoc, deleteDoc, query, orderBy, where } from "firebase/firestore";
 import { db, auth } from "../firebase.js";
 import { DEFAULT_GAME_CONFIG, gameConfig, saveGameSettings, getTestSettingsForLevel } from "../config/gameConfig.js";
 import { getRegisteredLevelNumbers, ensureAllLevelsLoaded, getLevelConfig } from "../levels/registry.js";
@@ -8,6 +8,8 @@ import { resetUserStatsAndCounters } from "../utils/statsTracker.js";
 import {
   computeAdminAnalytics,
   computeFunnelReport,
+  getCutoffDateKey,
+  normalizePeriodKey,
   renderAnalyticsChart,
   formatUserMetricsSummary
 } from "../utils/adminStats.js";
@@ -23,13 +25,15 @@ import { registerOverlayOpen, closeOverlayByUi, isOverlayOpen } from "../utils/o
 const ADMIN_MODAL_ID = 'admin-modal';
 const ADMIN_OVERLAY_KEY = 'admin-modal';
 const ADMIN_PROFILE_OVERLAY_KEY = 'admin-user-profile';
+const FUNNEL_PERIODS = ['1h', '1d', '7d', '14d', '30d'];
 
 let allUsers = [];
 let currentActiveTab = 'users';
-let currentFunnelDays = 14;
+let currentFunnelPeriod = '14d';
 let currentFunnelSource = 'all';
 let currentOnCloseCallback = null;
 let activeProfileUid = null;
+let isClearingFunnel = false;
 
 function ensureAdminModalElement() {
   let adminModal = document.getElementById(ADMIN_MODAL_ID);
@@ -400,6 +404,40 @@ async function openUserProfileView(uid, { isRefresh = false } = {}) {
   document.getElementById('delete-user-data-btn').onclick = async () => { await resetUserStatsAndCounters(uid); await deleteDoc(ref); closeUserProfileToList(); };
 }
 
+async function clearFunnelDocs({ allHistory = false } = {}) {
+  if (isClearingFunnel) return;
+
+  const periodText = allHistory ? 'ВСЮ историю funnelDaily' : `воронку за период (${currentFunnelPeriod})`;
+  if (!confirm(`Удалить ${periodText}? Действие необратимо.`)) return;
+  if (allHistory && !confirm("Подтвердите повторно: удалить ВСЕ документы коллекции funnelDaily?")) return;
+
+  isClearingFunnel = true;
+  renderAnalyticsTab();
+
+  try {
+    const snap = allHistory
+      ? await getDocs(collection(db, "funnelDaily"))
+      : await getDocs(query(collection(db, "funnelDaily"), where("date", ">=", getCutoffDateKey(currentFunnelPeriod))));
+
+    let deletedCount = 0;
+    const deletions = [];
+    snap.forEach((docSnap) => {
+      deletedCount++;
+      deletions.push(deleteDoc(docSnap.ref));
+    });
+    await Promise.all(deletions);
+
+    currentFunnelSource = 'all';
+    alert(`Удалено документов воронки: ${deletedCount}.`);
+  } catch (err) {
+    console.error("Ошибка очистки funnelDaily:", err);
+    alert(`Не удалось очистить воронку: ${err?.message || err}`);
+  } finally {
+    isClearingFunnel = false;
+    renderAnalyticsTab();
+  }
+}
+
 function renderFunnelCardHtml(funnel, diag, funnelReadError = null) {
   const biggest = funnel.biggestDropoff;
   const biggestHtml = biggest
@@ -410,6 +448,12 @@ function renderFunnelCardHtml(funnel, diag, funnelReadError = null) {
         Недостаточно данных для выявления главного отвала.
       </div>`;
 
+  const hourlyNoteHtml = funnel.isHourlyFunnelApproximate
+    ? `<div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; font-size: 12px; color: #1e40af;">
+        Для воронки за <b>1ч</b> показаны данные за текущий день (почасовой срез в funnelDaily ещё не ведётся).
+      </div>`
+    : '';
+
   const readErrHtml = funnelReadError
     ? `<div style="background: #fef2f2; border: 1px solid #fca5a5; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; color: #991b1b;">
         <b>Ошибка чтения funnelDaily:</b> ${escapeHtml(funnelReadError)}
@@ -418,7 +462,7 @@ function renderFunnelCardHtml(funnel, diag, funnelReadError = null) {
 
   const fallbackNoteHtml = funnel.sourceFallbackApplied
     ? `<div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; font-size: 12px; color: #1e40af;">
-        Выбранный источник не встречался за последние ${escapeHtml(funnel.daysCount)} д. — показаны общие данные.
+        Выбранный источник не встречался за период (${escapeHtml(funnel.periodLabel)}) — показаны общие данные.
       </div>`
     : '';
 
@@ -505,13 +549,15 @@ function renderFunnelCardHtml(funnel, diag, funnelReadError = null) {
       </div>`
     : '';
 
+  const periodLabels = { '1h': '1ч', '1d': '1д', '7d': '7д', '14d': '14д', '30d': '30д' };
+
   return `
     <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 16px;">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
         <div style="font-size: 15px; font-weight: 800; color: #0f172a;">Воронка рекламы и отвалов</div>
-        <div style="display: flex; gap: 4px;">
-          ${[7, 14, 30].map((d) => `
-            <button type="button" class="funnel-days-btn" data-days="${d}" style="padding: 4px 9px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; cursor: pointer; background: ${currentFunnelDays === d ? '#0284c7' : '#f8fafc'}; color: ${currentFunnelDays === d ? '#fff' : '#334155'};">${d}д</button>
+        <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+          ${FUNNEL_PERIODS.map((p) => `
+            <button type="button" class="funnel-period-btn" data-period="${p}" style="padding: 4px 8px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; cursor: pointer; background: ${currentFunnelPeriod === p ? '#0284c7' : '#f8fafc'}; color: ${currentFunnelPeriod === p ? '#fff' : '#334155'};">${periodLabels[p]}</button>
           `).join('')}
         </div>
       </div>
@@ -522,6 +568,7 @@ function renderFunnelCardHtml(funnel, diag, funnelReadError = null) {
         </select>
       </div>
 
+      ${hourlyNoteHtml}
       ${readErrHtml}
       ${fallbackNoteHtml}
       ${diagHtml}
@@ -535,7 +582,7 @@ function renderFunnelCardHtml(funnel, diag, funnelReadError = null) {
           <div style="font-size: 18px; font-weight: 800; color: #16a34a;">${escapeHtml(funnel.authSuccessCount)}</div>
           <div style="font-size: 11px; color: #64748b;">Рег./входов</div>
         </div>
-        <div style="background: #f8fafc; border-radius: 10px; padding: 8px;">
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px;">
           <div style="font-size: 18px; font-weight: 800; color: #0284c7;">${escapeHtml(funnel.overallConversionPct)}%</div>
           <div style="font-size: 11px; color: #64748b;">Конверсия</div>
         </div>
@@ -559,8 +606,33 @@ function renderFunnelCardHtml(funnel, diag, funnelReadError = null) {
 
       ${campaignsHtml}
       ${signalsHtml}
+
+      <div style="display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap;">
+        <button type="button" id="clear-funnel-period-btn" ${isClearingFunnel ? 'disabled' : ''} style="flex: 1; min-width: 140px; padding: 9px 12px; border-radius: 10px; border: 1px solid #fca5a5; background: #fef2f2; color: #b91c1c; font-size: 12px; font-weight: 700; cursor: pointer;">
+          ${isClearingFunnel ? 'Очистка...' : `Очистить за ${periodLabels[currentFunnelPeriod]}`}
+        </button>
+        <button type="button" id="clear-funnel-all-btn" ${isClearingFunnel ? 'disabled' : ''} style="flex: 1; min-width: 140px; padding: 9px 12px; border-radius: 10px; border: none; background: #ef4444; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;">
+          ${isClearingFunnel ? 'Очистка...' : 'Очистить всю воронку'}
+        </button>
+      </div>
     </div>
   `;
+}
+
+async function fetchFunnelDocsForPeriod(period) {
+  const cutoffKey = getCutoffDateKey(period);
+  try {
+    const q = query(collection(db, "funnelDaily"), where("date", ">=", cutoffKey));
+    const snap = await getDocs(q);
+    const docs = [];
+    snap.forEach((docSnap) => docs.push({ id: docSnap.id, ...docSnap.data() }));
+    return { docs, error: null };
+  } catch (_) {
+    const snap = await getDocs(collection(db, "funnelDaily"));
+    const docs = [];
+    snap.forEach((docSnap) => docs.push({ id: docSnap.id, ...docSnap.data() }));
+    return { docs, error: null };
+  }
 }
 
 async function renderAnalyticsTab() {
@@ -570,46 +642,54 @@ async function renderAnalyticsTab() {
 
   try {
     let funnelReadError = null;
-    const [usersSnap, funnelSnap] = await Promise.all([
+    const [usersSnap, funnelResult] = await Promise.all([
       getDocs(collection(db, "users")),
-      getDocs(collection(db, "funnelDaily")).catch((err) => {
+      fetchFunnelDocsForPeriod(currentFunnelPeriod).catch((err) => {
         funnelReadError = String(err?.code || err?.message || err || 'read_failed');
-        return null;
+        return { docs: [], error: funnelReadError };
       })
     ]);
 
     const usersList = [];
     usersSnap.forEach((docSnap) => usersList.push({ id: docSnap.id, ...docSnap.data() }));
 
-    const funnelDocs = [];
-    if (funnelSnap) {
-      funnelSnap.forEach((docSnap) => funnelDocs.push({ id: docSnap.id, ...docSnap.data() }));
-    }
-
+    const funnelDocs = funnelResult?.docs || [];
     const summary = computeAdminAnalytics(usersList, 12);
-    const funnel = computeFunnelReport(funnelDocs, currentFunnelDays, currentFunnelSource);
+    const funnel = computeFunnelReport(funnelDocs, currentFunnelPeriod, currentFunnelSource);
     currentFunnelSource = funnel.selectedSource;
     const diag = getFunnelDiagnostics();
+
+    const activePeriodLabel = currentFunnelPeriod === '1h'
+      ? `За 1ч (${summary.active1hCount} акт. / ${summary.reg1hCount} рег.)`
+      : currentFunnelPeriod === '1d'
+        ? `За 1д (${summary.activeToday} акт. / ${summary.regToday} рег.)`
+        : `За 7д (${summary.active7dCount} акт.)`;
 
     contentContainer.innerHTML = `
       ${renderFunnelCardHtml(funnel, diag, funnelReadError)}
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;">
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;"><div style="font-size: 22px; font-weight: 800;">${escapeHtml(summary.totalUsers)}</div><div style="font-size: 12px; color: #64748b;">Всего пользователей</div></div>
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;"><div style="font-size: 22px; font-weight: 800; color: #16a34a;">${escapeHtml(summary.active7dCount)}</div><div style="font-size: 12px; color: #64748b;">Активных за 7 дней</div></div>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;"><div style="font-size: 22px; font-weight: 800; color: #16a34a;">${escapeHtml(currentFunnelPeriod === '1h' ? summary.active1hCount : currentFunnelPeriod === '1d' ? summary.activeToday : summary.active7dCount)}</div><div style="font-size: 12px; color: #64748b;">${escapeHtml(activePeriodLabel)}</div></div>
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;"><div style="font-size: 22px; font-weight: 800; color: #0284c7;">${escapeHtml(summary.accuracyPercent)}%</div><div style="font-size: 12px; color: #64748b;">Точность ответов</div></div>
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; text-align: center;"><div style="font-size: 20px; font-weight: 800;">${escapeHtml(summary.totalTimeFormatted)}</div><div style="font-size: 12px; color: #64748b;">Суммарное время</div></div>
       </div>
       <div style="background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 16px;">
-        <div style="font-size: 14px; font-weight: 700; margin-bottom: 10px;">Динамика за 12 дней</div>
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
+          <div style="font-size: 14px; font-weight: 700;">Динамика за 12 дней</div>
+          <div style="display: flex; gap: 10px; font-size: 11px; color: #475569;">
+            <span><span style="color:#22c55e;">●</span> Активность</span>
+            <span><span style="color:#38bdf8;">●</span> Регистрации</span>
+          </div>
+        </div>
         <canvas id="analytics-chart" style="width: 100%; height: 210px; display: block;"></canvas>
       </div>
     `;
 
-    contentContainer.querySelectorAll('.funnel-days-btn').forEach((btn) => {
+    contentContainer.querySelectorAll('.funnel-period-btn').forEach((btn) => {
       btn.onclick = () => {
-        const nextDays = parseInt(btn.getAttribute('data-days'), 10);
-        if ([7, 14, 30].includes(nextDays) && nextDays !== currentFunnelDays) {
-          currentFunnelDays = nextDays;
+        const nextPeriod = normalizePeriodKey(btn.getAttribute('data-period'));
+        if (FUNNEL_PERIODS.includes(nextPeriod) && nextPeriod !== currentFunnelPeriod) {
+          currentFunnelPeriod = nextPeriod;
           renderAnalyticsTab();
         }
       };
@@ -629,6 +709,16 @@ async function renderAnalyticsTab() {
         await flushFunnelNow();
         renderAnalyticsTab();
       };
+    }
+
+    const clearPeriodBtn = contentContainer.querySelector('#clear-funnel-period-btn');
+    if (clearPeriodBtn) {
+      clearPeriodBtn.onclick = () => clearFunnelDocs({ allHistory: false });
+    }
+
+    const clearAllBtn = contentContainer.querySelector('#clear-funnel-all-btn');
+    if (clearAllBtn) {
+      clearAllBtn.onclick = () => clearFunnelDocs({ allHistory: true });
     }
 
     renderAnalyticsChart(document.getElementById('analytics-chart'), summary.series);
