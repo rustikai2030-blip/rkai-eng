@@ -17,13 +17,10 @@ import {
 import { getCyclicTask, resetTaskPools } from './data/tasks.js';
 import {
   getTasksForLevel,
-  ensureLevelLoaded,
-  getWordBankForLevel,
-  isWordBuilderAvailableForLevel
+  ensureLevelLoaded
 } from './levels/registry.js';
 import { getWrongPhrases } from './data/wrongPhrases.js';
 import { setupKeyboard } from './components/keyboard.js';
-import { setupWordBuilder } from './components/wordBuilder.js';
 import { setupModals } from './components/modals.js';
 import { openSimpleHint } from './components/simpleHint.js';
 import {
@@ -126,50 +123,6 @@ import {
 
 const REGISTERED_FLAG_STORAGE_KEY = 'rkai_has_registered_google';
 const INPUT_MODE_STORAGE_KEY = 'rkai_answer_input_mode';
-const ENTRY_STAGE_STORAGE_KEY = 'rkai_entry_stage';
-const MODE_TABS_UNLOCKED_KEY = 'rkai_mode_tabs_unlocked';
-const WORDS_TO_LETTERS_THRESHOLD = 5;
-
-function readSavedEntryStage() {
-  try {
-    localStorage.setItem(ENTRY_STAGE_STORAGE_KEY, 'words');
-  } catch (_) {}
-  return 'words';
-}
-
-function saveEntryStage(_stage) {
-  try {
-    localStorage.setItem(ENTRY_STAGE_STORAGE_KEY, 'words');
-  } catch (_) {}
-}
-
-function readSavedInputMode() {
-  try {
-    return localStorage.getItem(INPUT_MODE_STORAGE_KEY) === 'letters' ? 'letters' : 'words';
-  } catch (_) {
-    return 'words';
-  }
-}
-
-function saveInputMode(mode) {
-  try {
-    localStorage.setItem(INPUT_MODE_STORAGE_KEY, mode === 'words' ? 'words' : 'letters');
-  } catch (_) {}
-}
-
-function readModeTabsUnlocked() {
-  try {
-    return localStorage.getItem(MODE_TABS_UNLOCKED_KEY) === 'true';
-  } catch (_) {
-    return false;
-  }
-}
-
-function saveModeTabsUnlocked(unlocked) {
-  try {
-    localStorage.setItem(MODE_TABS_UNLOCKED_KEY, unlocked ? 'true' : 'false');
-  } catch (_) {}
-}
 
 function readHasRegisteredBefore() {
   try {
@@ -185,6 +138,12 @@ function markHasRegisteredBefore() {
   } catch (_) {}
 }
 
+function persistLettersOnlyMode() {
+  try {
+    localStorage.setItem(INPUT_MODE_STORAGE_KEY, 'letters');
+  } catch (_) {}
+}
+
 function getAuthActionButtonLabel(user, hasRegisteredBefore) {
   if (user) {
     return 'Выйти';
@@ -194,6 +153,7 @@ function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 
 document.addEventListener('DOMContentLoaded', () => {
   const app = document.querySelector('#app');
+  persistLettersOnlyMode();
   syncIndexingMeta();
   initViewportAdaptation();
   applyDynamicSplashScreen().catch(() => {});
@@ -244,11 +204,6 @@ document.addEventListener('DOMContentLoaded', () => {
   let correctlyTranslatedPhrasesCount = 0;
   let hasPromptedRegistrationAfterTest = false;
 
-  let wordsCorrectCountForPrompt = 0;
-  let hasPromptedLettersUpgrade = false;
-  let isLettersUpgradeModalOpen = false;
-  let modeTabsUnlocked = readModeTabsUnlocked();
-
   const initialCounters = getLocalCounters(null);
   let totalCorrectAnswers = initialCounters.correct;
   let totalIncorrectAnswers = initialCounters.incorrect;
@@ -257,8 +212,6 @@ document.addEventListener('DOMContentLoaded', () => {
   let pendingDirectionErrors = { ruEn: 0, enRu: 0 };
   let unsyncedAnswersCount = 0;
   const CLOUD_SYNC_BATCH_SIZE = 10;
-
-  let entryStage = readSavedEntryStage();
 
   let sessionIndex = 0;
   let currentLevel = 1;
@@ -269,9 +222,6 @@ document.addEventListener('DOMContentLoaded', () => {
   let hasShownFirstCorrectPraise = false;
   let currentTask = null;
   let isEnglishToRussian = false;
-  let preferredInputMode = readSavedInputMode();
-  let wordBuilderTokens = [];
-  let activeWordBuilder = null;
   let currentInput = "";
   let lastFeedback = "";
   let lastFeedbackColor = "";
@@ -314,149 +264,8 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
-  function unlockModeTabs() {
-    if (!modeTabsUnlocked) {
-      modeTabsUnlocked = true;
-      saveModeTabsUnlocked(true);
-    }
-  }
-
-  function openLettersUpgradeModal() {
-    if (isLettersUpgradeModalOpen) return;
-    isLettersUpgradeModalOpen = true;
-
-    const existing = document.getElementById('letters-upgrade-modal');
-    if (existing) existing.remove();
-
-    const backdrop = document.createElement('div');
-    backdrop.id = 'letters-upgrade-modal';
-    backdrop.setAttribute('role', 'dialog');
-    backdrop.setAttribute('aria-modal', 'true');
-    backdrop.setAttribute('aria-labelledby', 'letters-upgrade-title');
-    backdrop.style.cssText = [
-      'position:fixed',
-      'inset:0',
-      'z-index:2000',
-      'display:flex',
-      'align-items:center',
-      'justify-content:center',
-      'padding:16px',
-      'background:rgba(15,23,42,0.58)',
-      'backdrop-filter:blur(3px)'
-    ].join(';');
-
-    const card = document.createElement('div');
-    card.style.cssText = [
-      'width:100%',
-      'max-width:420px',
-      'padding:22px 20px',
-      'border-radius:16px',
-      'background:var(--bg,#fff)',
-      'color:var(--text-h,#0f172a)',
-      'border:1px solid var(--border-30,rgba(148,163,184,0.35))',
-      'box-shadow:0 20px 50px rgba(0,0,0,0.28)',
-      'text-align:left',
-      'display:flex',
-      'flex-direction:column',
-      'gap:12px'
-    ].join(';');
-
-    card.innerHTML = `
-      <div style="display:inline-flex;align-self:flex-start;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:800;color:#0284c7;background:rgba(2,132,199,0.12);">
-        ${WORDS_TO_LETTERS_THRESHOLD} правильных ответов подряд
-      </div>
-      <h2 id="letters-upgrade-title" style="margin:0;font-size:20px;line-height:1.25;">
-        Готовы к продвинутому уровню?
-      </h2>
-      <p style="margin:0;font-size:15px;line-height:1.5;opacity:0.9;">
-        Вы уже уверенно собираете фразы из готовых слов — фундамент заложен. На продвинутом этапе ответы печатаются <strong>полностью по буквам</strong>: так быстрее включается мышечная память и формируется живая речь без подсказок.
-      </p>
-      <p style="margin:0;font-size:13px;line-height:1.45;opacity:0.75;">
-        В любом случае сверху появятся вкладки <strong>«Слова»</strong> и <strong>«Буквы»</strong> — вы сможете переключаться между ними в любой момент.
-      </p>
-      <div style="display:flex;flex-direction:column;gap:8px;margin-top:6px;">
-        <button type="button" id="letters-upgrade-accept" style="min-height:46px;padding:10px 14px;border-radius:11px;border:none;background:var(--accent,#0284c7);color:#fff;font-size:15px;font-weight:700;cursor:pointer;">
-          Перейти на «Буквы»
-        </button>
-        <button type="button" id="letters-upgrade-stay" style="min-height:44px;padding:10px 14px;border-radius:11px;border:1.5px solid var(--border-30,rgba(148,163,184,0.45));background:transparent;color:inherit;font-size:15px;font-weight:700;cursor:pointer;">
-          Остаться в «Словах»
-        </button>
-      </div>
-    `;
-
-    backdrop.appendChild(card);
-    document.body.appendChild(backdrop);
-
-    const cleanup = () => {
-      document.removeEventListener('keydown', onKeyDown);
-      isLettersUpgradeModalOpen = false;
-      backdrop.remove();
-    };
-
-    const chooseStay = () => {
-      unlockModeTabs();
-      cleanup();
-      renderTrainer();
-    };
-
-    const chooseLetters = () => {
-      unlockModeTabs();
-      preferredInputMode = 'letters';
-      saveInputMode('letters');
-      recordStep('letters_mode_opened', { oncePerSession: true });
-      clearAnswerBuffers();
-      lastFeedback = '';
-      cleanup();
-      renderTrainer();
-      const inputEl = document.getElementById('answer-display');
-      syncInputWithoutAutoCaret(inputEl);
-    };
-
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        chooseStay();
-      }
-    };
-
-    document.addEventListener('keydown', onKeyDown);
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) {
-        chooseStay();
-      }
-    });
-
-    card.querySelector('#letters-upgrade-accept')?.addEventListener('click', chooseLetters);
-    card.querySelector('#letters-upgrade-stay')?.addEventListener('click', chooseStay);
-  }
-
-  function maybePromptLettersUpgradeAfterWordBuilderCorrect() {
-    if (
-      isTestMode ||
-      isEnglishToRussian ||
-      entryStage !== 'words' ||
-      getEffectiveInputMode(currentLevel) !== 'words' ||
-      !isWordBuilderAvailableForLevel(currentLevel) ||
-      hasPromptedLettersUpgrade
-    ) {
-      return;
-    }
-
-    if (wordsCorrectCountForPrompt >= WORDS_TO_LETTERS_THRESHOLD) {
-      hasPromptedLettersUpgrade = true;
-      openLettersUpgradeModal();
-    }
-  }
-
   function getActiveLevelTestConfig(lvl = currentLevel) {
     return getTestSettingsForLevel(lvl, gameConfig);
-  }
-
-  function getEffectiveInputMode(lvl = currentLevel) {
-    if (preferredInputMode === 'words' && isWordBuilderAvailableForLevel(lvl)) {
-      return 'words';
-    }
-    return 'letters';
   }
 
   function destroyActiveCaretHandle() {
@@ -466,16 +275,8 @@ document.addEventListener('DOMContentLoaded', () => {
     activeCaretHandle = null;
   }
 
-  function destroyActiveWordBuilder() {
-    if (activeWordBuilder && typeof activeWordBuilder.destroy === 'function') {
-      activeWordBuilder.destroy();
-    }
-    activeWordBuilder = null;
-  }
-
   function clearAnswerBuffers() {
     currentInput = "";
-    wordBuilderTokens = [];
   }
 
   function resetViewportPosition() {
@@ -498,8 +299,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function syncInputWithoutAutoCaret(inputEl, fallbackCaret = null) {
-    const activeInputMode = getEffectiveInputMode(currentLevel);
-    if (!inputEl || isEnglishToRussian || activeInputMode !== 'letters' || isAdvancingAfterSpeech) return;
+    if (!inputEl || isEnglishToRussian || isAdvancingAfterSpeech) return;
     applyCustomKeyboardInputGuards(inputEl);
     const caretPos = typeof fallbackCaret === 'number'
       ? Math.max(0, Math.min(fallbackCaret, inputEl.value.length))
@@ -555,6 +355,7 @@ document.addEventListener('DOMContentLoaded', () => {
     readinessTracker.reset();
     clearReadinessStorage(null);
     resetAuthPromptSessionState();
+    persistLettersOnlyMode();
 
     const guestTestSettings = getTestSettingsForLevel(1, gameConfig);
     const resetState = buildGuestResetState({
@@ -562,8 +363,6 @@ document.addEventListener('DOMContentLoaded', () => {
       resetGuestStorage: true
     });
 
-    entryStage = 'words';
-    saveEntryStage('words');
     currentUser = resetState.currentUser;
     isAdminUser = resetState.isAdminUser;
     lastTrackedAuthUid = null;
@@ -573,10 +372,6 @@ document.addEventListener('DOMContentLoaded', () => {
     guestCorrectTranslationsCount = 0;
     correctlyTranslatedPhrasesCount = 0;
     hasPromptedRegistrationAfterTest = false;
-    wordsCorrectCountForPrompt = 0;
-    hasPromptedLettersUpgrade = false;
-    modeTabsUnlocked = false;
-    saveModeTabsUnlocked(false);
     hasShownFirstCorrectPraise = false;
 
     totalCorrectAnswers = resetState.totalCorrectAnswers;
@@ -900,7 +695,6 @@ document.addEventListener('DOMContentLoaded', () => {
     clearPendingAdvance();
     stopErrorSpeech();
     destroyActiveCaretHandle();
-    destroyActiveWordBuilder();
     persistCurrentReadiness();
     syncUserProgressToCloud(true);
     flushFunnelNow();
@@ -1253,9 +1047,6 @@ document.addEventListener('DOMContentLoaded', () => {
     stopErrorSpeech();
     stopTestTimerIfRunning();
 
-    entryStage = 'words';
-    saveEntryStage('words');
-
     const levelTestCfg = getActiveLevelTestConfig(currentLevel);
     isTestMode = true;
     isExitTestDialogOpen = false;
@@ -1434,7 +1225,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!currentUser && !isTestMode) {
       guestCorrectTranslationsCount++;
     }
-    maybePromptLettersUpgradeAfterWordBuilderCorrect();
   }
 
   async function submitRuEnAnswer(rawAnswer) {
@@ -1538,9 +1328,6 @@ document.addEventListener('DOMContentLoaded', () => {
       hideHelpBubble();
       stopErrorSpeech();
       sessionCorrectAnswers++;
-      if (!isEnglishToRussian && entryStage === 'words' && getEffectiveInputMode(currentLevel) === 'words') {
-        wordsCorrectCountForPrompt = Math.min(WORDS_TO_LETTERS_THRESHOLD, wordsCorrectCountForPrompt + 1);
-      }
       saveAcceptedTaskToSessionHistory(
         acceptedAnswerText || getExpectedAnswerForCurrentTask()
       );
@@ -1667,7 +1454,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function renderTrainer() {
     destroyActiveCaretHandle();
-    destroyActiveWordBuilder();
 
     if (!currentTask) {
       pickNewTask();
@@ -1676,23 +1462,6 @@ document.addEventListener('DOMContentLoaded', () => {
     syncReadinessThresholdFromConfig();
     syncViewportMetrics();
     updateStyleLevel();
-
-    const canUseWordBuilder = isWordBuilderAvailableForLevel(currentLevel);
-    const activeInputMode = getEffectiveInputMode(currentLevel);
-    const showModeTabs = canUseWordBuilder && modeTabsUnlocked && !isTestMode;
-    const showWordsGoalCounter =
-      canUseWordBuilder &&
-      !isTestMode &&
-      !isEnglishToRussian &&
-      entryStage === 'words' &&
-      activeInputMode === 'words' &&
-      !hasPromptedLettersUpgrade;
-    const clampedWordsProgress = Math.min(WORDS_TO_LETTERS_THRESHOLD, Math.max(0, wordsCorrectCountForPrompt));
-    const wordsProgressPercent = Math.round((clampedWordsProgress / WORDS_TO_LETTERS_THRESHOLD) * 100);
-
-    if (!canUseWordBuilder && wordBuilderTokens.length > 0) {
-      wordBuilderTokens = [];
-    }
 
     const elementLevel = getUnifiedElementLevel(gameConfig);
     const levelTestCfg = getActiveLevelTestConfig(currentLevel);
@@ -1787,7 +1556,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
         ` : ''}
 
-        ${deferredPrompt && hasPromptedLettersUpgrade && !isTestMode ? `
+        ${deferredPrompt && !isTestMode ? `
           <div style="margin-bottom: var(--ui-gap);">
             <button id="install-pwa-btn" style="width: 100%; padding: 8px; font-size: 14px; font-weight: bold; cursor: pointer; border-radius: 8px;">📲 Установить приложение</button>
           </div>
@@ -1809,30 +1578,7 @@ document.addEventListener('DOMContentLoaded', () => {
               ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #dc2626;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
             </div>
 
-            ${showModeTabs ? `
-              <div class="mode-switch-bar" role="tablist" aria-label="Режим ввода ответа">
-                <button type="button" id="mode-words-btn" class="mode-switch-btn ${activeInputMode === 'words' ? 'is-active' : ''}">Слова</button>
-                <button type="button" id="mode-letters-btn" class="mode-switch-btn ${activeInputMode === 'letters' ? 'is-active' : ''}">Буквы</button>
-              </div>
-            ` : ''}
-
-            ${showWordsGoalCounter ? `
-              <div class="word-builder-progress" aria-label="Прогресс до открытия PRO-режима">
-                <div class="word-builder-progress__top">
-                  <span>До открытия PRO-режима</span>
-                  <span class="word-builder-progress__count">${escapeHtml(clampedWordsProgress)} / ${escapeHtml(WORDS_TO_LETTERS_THRESHOLD)}</span>
-                </div>
-                <div class="word-builder-progress__track">
-                  <div class="word-builder-progress__fill" style="width: ${escapeHtml(wordsProgressPercent)}%;"></div>
-                </div>
-              </div>
-            ` : ''}
-
-            ${activeInputMode === 'letters' ? `
-              <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${escapeAttr(answerPlaceholder)}" aria-label="${escapeAttr(answerAriaLabel)}" value="${escapeAttr(currentInput)}" />
-            ` : `
-              <div id="word-builder"></div>
-            `}
+            <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${escapeAttr(answerPlaceholder)}" aria-label="${escapeAttr(answerAriaLabel)}" value="${escapeAttr(currentInput)}" />
 
             ${visibility.showFeedback || lastFeedback ? `
               <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${safeFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px);">${escapeHtml(lastFeedback)}</div>
@@ -1927,199 +1673,143 @@ document.addEventListener('DOMContentLoaded', () => {
       onToggleCategory: handleToggleCategory
     });
 
-    const kbContainer = document.getElementById('keyboard');
-
     if (!isEnglishToRussian) {
-      const modeLettersBtn = document.getElementById('mode-letters-btn');
-      const modeWordsBtn = document.getElementById('mode-words-btn');
+      const inputEl = document.getElementById('answer-display');
+      let refreshShift = () => {};
 
-      if (modeLettersBtn) {
-        modeLettersBtn.onclick = () => {
-          if (preferredInputMode === 'letters' && activeInputMode === 'letters') return;
-          unlockModeTabs();
-          preferredInputMode = 'letters';
-          saveInputMode('letters');
-          recordStep('first_interaction', { oncePerSession: true });
-          recordStep('letters_mode_opened', { oncePerSession: true });
-          clearAnswerBuffers();
-          lastFeedback = '';
-          renderTrainer();
-        };
-      }
+      if (inputEl) {
+        applyCustomKeyboardInputGuards(inputEl);
 
-      if (modeWordsBtn) {
-        modeWordsBtn.onclick = () => {
-          if (!canUseWordBuilder) return;
-          if (preferredInputMode === 'words' && activeInputMode === 'words') return;
-          unlockModeTabs();
-          preferredInputMode = 'words';
-          saveInputMode('words');
-          recordStep('first_interaction', { oncePerSession: true });
-          recordStep('words_stage_opened', { oncePerSession: true });
-          clearAnswerBuffers();
-          lastFeedback = '';
-          renderTrainer();
-        };
-      }
-
-      if (activeInputMode === 'words') {
-        if (kbContainer) {
-          kbContainer.innerHTML = '';
-        }
-        activeWordBuilder = setupWordBuilder({
-          containerId: 'word-builder',
-          wordBank: getWordBankForLevel(currentLevel),
-          tokens: wordBuilderTokens,
-          disabled: isAdvancingAfterSpeech,
-          onChange: (nextTokens, sentence) => {
-            recordStep('first_interaction', { oncePerSession: true });
-            wordBuilderTokens = nextTokens;
-            currentInput = sentence;
-          },
-          onSubmit: async (nextTokens, sentence) => {
-            wordBuilderTokens = nextTokens;
-            currentInput = sentence;
-            await submitRuEnAnswer(sentence);
-          }
-        });
-      } else {
-        const inputEl = document.getElementById('answer-display');
-        let refreshShift = () => {};
-
-        if (inputEl) {
-          applyCustomKeyboardInputGuards(inputEl);
-
-          activeCaretHandle = attachCaretDragHandle(inputEl, {
-            isEnabled: () => !isEnglishToRussian && activeInputMode === 'letters' && !isAdvancingAfterSpeech && inputEl.isConnected
-          });
-
-          if (!isAdvancingAfterSpeech) {
-            setCustomInputValueWithCaret(inputEl, currentInput, currentInput.length);
-            syncInputWithoutAutoCaret(inputEl, currentInput.length);
-          }
-
-          const placeCaretAtClientX = (clientX) => {
-            if (isAdvancingAfterSpeech || typeof clientX !== 'number') return;
-            recordStep('first_interaction', { oncePerSession: true });
-            currentInput = inputEl.value;
-            const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
-            setCustomInputValueWithCaret(inputEl, currentInput, targetCaret);
-            ensureCaretVisibleInInput(inputEl, targetCaret);
-            if (activeCaretHandle) {
-              activeCaretHandle.activateByTouch(targetCaret);
-            }
-            resetViewportPosition();
-            refreshShift();
-          };
-
-          inputEl.addEventListener('click', (e) => {
-            if (isAdvancingAfterSpeech) return;
-            if (typeof e.clientX === 'number') {
-              placeCaretAtClientX(e.clientX);
-            }
-          });
-
-          inputEl.addEventListener('keydown', (e) => {
-            if (e.key !== 'Tab' && e.key !== 'Enter') {
-              e.preventDefault();
-            }
-          });
-        }
-
-        const kbApi = setupKeyboard({
-          level: currentLevel,
-          getInputState: () => {
-            if (!inputEl) {
-              return { value: currentInput, selectionStart: currentInput.length, selectionEnd: currentInput.length };
-            }
-            const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-            const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-            return {
-              value: inputEl.value,
-              selectionStart: start,
-              selectionEnd: end
-            };
-          },
-          onInput: (char) => {
-            if (isAdvancingAfterSpeech || !inputEl) return;
-            recordStep('first_interaction', { oncePerSession: true });
-            const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-            const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-            const val = inputEl.value;
-
-            if (val.length < MAX_INPUT_LENGTH) {
-              const nextVal = val.substring(0, start) + char + val.substring(end);
-              const nextCaret = start + 1;
-              currentInput = nextVal;
-              setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-              ensureCaretVisibleInInput(inputEl, nextCaret);
-              if (activeCaretHandle) {
-                activeCaretHandle.update(nextCaret, false);
-              }
-            }
-          },
-          onBackspace: () => {
-            if (isAdvancingAfterSpeech || !inputEl) return;
-            recordStep('first_interaction', { oncePerSession: true });
-            const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-            const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-            const val = inputEl.value;
-
-            if (start !== end) {
-              const nextVal = val.substring(0, start) + val.substring(end);
-              currentInput = nextVal;
-              setCustomInputValueWithCaret(inputEl, nextVal, start);
-              ensureCaretVisibleInInput(inputEl, start);
-              if (activeCaretHandle) {
-                activeCaretHandle.update(start, false);
-              }
-            } else if (start > 0) {
-              const nextVal = val.substring(0, start - 1) + val.substring(start);
-              const nextCaret = start - 1;
-              currentInput = nextVal;
-              setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-              ensureCaretVisibleInInput(inputEl, nextCaret);
-              if (activeCaretHandle) {
-                activeCaretHandle.update(nextCaret, false);
-              }
-            } else {
-              currentInput = val;
-              setCustomInputValueWithCaret(inputEl, val, 0);
-              ensureCaretVisibleInInput(inputEl, 0);
-              if (activeCaretHandle) {
-                activeCaretHandle.update(0, false);
-              }
-            }
-          },
-          onSpace: () => {
-            if (isAdvancingAfterSpeech || !inputEl) return;
-            recordStep('first_interaction', { oncePerSession: true });
-            const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-            const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-            const val = inputEl.value;
-
-            if (val.length < MAX_INPUT_LENGTH) {
-              const nextVal = val.substring(0, start) + " " + val.substring(end);
-              const nextCaret = start + 1;
-              currentInput = nextVal;
-              setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-              ensureCaretVisibleInInput(inputEl, nextCaret);
-              if (activeCaretHandle) {
-                activeCaretHandle.update(nextCaret, false);
-              }
-            }
-          },
-          onOk: async () => {
-            if (isAdvancingAfterSpeech) return;
-            if (inputEl) currentInput = inputEl.value;
-            await submitRuEnAnswer(currentInput);
-          }
+        activeCaretHandle = attachCaretDragHandle(inputEl, {
+          isEnabled: () => !isEnglishToRussian && !isAdvancingAfterSpeech && inputEl.isConnected
         });
 
-        if (kbApi && typeof kbApi.refreshShiftState === 'function') {
-          refreshShift = kbApi.refreshShiftState;
+        if (!isAdvancingAfterSpeech) {
+          setCustomInputValueWithCaret(inputEl, currentInput, currentInput.length);
+          syncInputWithoutAutoCaret(inputEl, currentInput.length);
+        }
+
+        const placeCaretAtClientX = (clientX) => {
+          if (isAdvancingAfterSpeech || typeof clientX !== 'number') return;
+          recordStep('first_interaction', { oncePerSession: true });
+          currentInput = inputEl.value;
+          const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
+          setCustomInputValueWithCaret(inputEl, currentInput, targetCaret);
+          ensureCaretVisibleInInput(inputEl, targetCaret);
+          if (activeCaretHandle) {
+            activeCaretHandle.activateByTouch(targetCaret);
+          }
+          resetViewportPosition();
           refreshShift();
+        };
+
+        inputEl.addEventListener('click', (e) => {
+          if (isAdvancingAfterSpeech) return;
+          if (typeof e.clientX === 'number') {
+            placeCaretAtClientX(e.clientX);
+          }
+        });
+
+        inputEl.addEventListener('keydown', (e) => {
+          if (e.key !== 'Tab' && e.key !== 'Enter') {
+            e.preventDefault();
+          }
+        });
+      }
+
+      const kbApi = setupKeyboard({
+        level: currentLevel,
+        getInputState: () => {
+          if (!inputEl) {
+            return { value: currentInput, selectionStart: currentInput.length, selectionEnd: currentInput.length };
+          }
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          return {
+            value: inputEl.value,
+            selectionStart: start,
+            selectionEnd: end
+          };
+        },
+        onInput: (char) => {
+          if (isAdvancingAfterSpeech || !inputEl) return;
+          recordStep('first_interaction', { oncePerSession: true });
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          const val = inputEl.value;
+
+          if (val.length < MAX_INPUT_LENGTH) {
+            const nextVal = val.substring(0, start) + char + val.substring(end);
+            const nextCaret = start + 1;
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+            ensureCaretVisibleInInput(inputEl, nextCaret);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(nextCaret, false);
+            }
+          }
+        },
+        onBackspace: () => {
+          if (isAdvancingAfterSpeech || !inputEl) return;
+          recordStep('first_interaction', { oncePerSession: true });
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          const val = inputEl.value;
+
+          if (start !== end) {
+            const nextVal = val.substring(0, start) + val.substring(end);
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, start);
+            ensureCaretVisibleInInput(inputEl, start);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(start, false);
+            }
+          } else if (start > 0) {
+            const nextVal = val.substring(0, start - 1) + val.substring(start);
+            const nextCaret = start - 1;
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+            ensureCaretVisibleInInput(inputEl, nextCaret);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(nextCaret, false);
+            }
+          } else {
+            currentInput = val;
+            setCustomInputValueWithCaret(inputEl, val, 0);
+            ensureCaretVisibleInInput(inputEl, 0);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(0, false);
+            }
+          }
+        },
+        onSpace: () => {
+          if (isAdvancingAfterSpeech || !inputEl) return;
+          recordStep('first_interaction', { oncePerSession: true });
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          const val = inputEl.value;
+
+          if (val.length < MAX_INPUT_LENGTH) {
+            const nextVal = val.substring(0, start) + " " + val.substring(end);
+            const nextCaret = start + 1;
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+            ensureCaretVisibleInInput(inputEl, nextCaret);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(nextCaret, false);
+            }
+          }
+        },
+        onOk: async () => {
+          if (isAdvancingAfterSpeech) return;
+          if (inputEl) currentInput = inputEl.value;
+          await submitRuEnAnswer(currentInput);
         }
+      });
+
+      if (kbApi && typeof kbApi.refreshShiftState === 'function') {
+        refreshShift = kbApi.refreshShiftState;
+        refreshShift();
       }
     } else {
       setupOptions();
