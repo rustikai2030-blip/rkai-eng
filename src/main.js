@@ -24,7 +24,6 @@ import {
 import { getWrongPhrases } from './data/wrongPhrases.js';
 import { setupKeyboard } from './components/keyboard.js';
 import { setupWordBuilder } from './components/wordBuilder.js';
-import { setupTenseMatchLevel } from './components/tenseMatchLevel.js';
 import { setupModals } from './components/modals.js';
 import { openSimpleHint } from './components/simpleHint.js';
 import {
@@ -133,15 +132,14 @@ const WORDS_TO_LETTERS_THRESHOLD = 5;
 
 function readSavedEntryStage() {
   try {
-    return localStorage.getItem(ENTRY_STAGE_STORAGE_KEY) === 'words' ? 'words' : 'tense_match';
-  } catch (_) {
-    return 'tense_match';
-  }
+    localStorage.setItem(ENTRY_STAGE_STORAGE_KEY, 'words');
+  } catch (_) {}
+  return 'words';
 }
 
-function saveEntryStage(stage) {
+function saveEntryStage(_stage) {
   try {
-    localStorage.setItem(ENTRY_STAGE_STORAGE_KEY, stage === 'words' ? 'words' : 'tense_match');
+    localStorage.setItem(ENTRY_STAGE_STORAGE_KEY, 'words');
   } catch (_) {}
 }
 
@@ -261,8 +259,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const CLOUD_SYNC_BATCH_SIZE = 10;
 
   let entryStage = readSavedEntryStage();
-  let tensePronounCursor = 0;
-  let activeTenseMatch = null;
 
   let sessionIndex = 0;
   let currentLevel = 1;
@@ -452,21 +448,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function switchToWordsStage() {
-    if (activeTenseMatch && typeof activeTenseMatch.getPronounIndex === 'function') {
-      tensePronounCursor = activeTenseMatch.getPronounIndex();
-    }
-    entryStage = 'words';
-    saveEntryStage('words');
-    recordStep('first_interaction', { oncePerSession: true });
-    recordStep('words_stage_opened', { oncePerSession: true });
-    if (isWordBuilderAvailableForLevel(currentLevel)) {
-      preferredInputMode = 'words';
-      saveInputMode('words');
-    }
-    renderTrainer();
-  }
-
   function getActiveLevelTestConfig(lvl = currentLevel) {
     return getTestSettingsForLevel(lvl, gameConfig);
   }
@@ -490,18 +471,6 @@ document.addEventListener('DOMContentLoaded', () => {
       activeWordBuilder.destroy();
     }
     activeWordBuilder = null;
-  }
-
-  function destroyActiveTenseMatch() {
-    if (activeTenseMatch) {
-      if (typeof activeTenseMatch.getPronounIndex === 'function') {
-        tensePronounCursor = activeTenseMatch.getPronounIndex();
-      }
-      if (typeof activeTenseMatch.destroy === 'function') {
-        activeTenseMatch.destroy();
-      }
-    }
-    activeTenseMatch = null;
   }
 
   function clearAnswerBuffers() {
@@ -593,6 +562,8 @@ document.addEventListener('DOMContentLoaded', () => {
       resetGuestStorage: true
     });
 
+    entryStage = 'words';
+    saveEntryStage('words');
     currentUser = resetState.currentUser;
     isAdminUser = resetState.isAdminUser;
     lastTrackedAuthUid = null;
@@ -930,7 +901,6 @@ document.addEventListener('DOMContentLoaded', () => {
     stopErrorSpeech();
     destroyActiveCaretHandle();
     destroyActiveWordBuilder();
-    destroyActiveTenseMatch();
     persistCurrentReadiness();
     syncUserProgressToCloud(true);
     flushFunnelNow();
@@ -1698,7 +1668,6 @@ document.addEventListener('DOMContentLoaded', () => {
   function renderTrainer() {
     destroyActiveCaretHandle();
     destroyActiveWordBuilder();
-    destroyActiveTenseMatch();
 
     if (!currentTask) {
       pickNewTask();
@@ -1708,7 +1677,6 @@ document.addEventListener('DOMContentLoaded', () => {
     syncViewportMetrics();
     updateStyleLevel();
 
-    const isTenseMatchActive = entryStage === 'tense_match' && !isTestMode;
     const canUseWordBuilder = isWordBuilderAvailableForLevel(currentLevel);
     const activeInputMode = getEffectiveInputMode(currentLevel);
     const showModeTabs = canUseWordBuilder && modeTabsUnlocked && !isTestMode;
@@ -1799,13 +1767,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
         <div id="timer-status-bar-container"></div>
 
-        ${!isTenseMatchActive && visibility.showTestButton ? `
+        ${visibility.showTestButton ? `
           <div style="margin-bottom: var(--ui-gap);">
             <button id="start-test-btn" style="width: 100%; padding: clamp(7px, 1.2dvh, 10px); font-weight: 600; font-size: clamp(13px, 2dvh, 15px); cursor: pointer; border-radius: 8px;">Перейти на ${escapeHtml(currentLevel + 1)} уровень (тест)</button>
           </div>
         ` : ''}
 
-        ${!isTenseMatchActive ? `<div id="category-filters-container"></div>` : ''}
+        <div id="category-filters-container"></div>
 
         ${isTestMode ? `
           <div style="margin-bottom: var(--ui-gap); background: var(--surface-60-elevated); padding: 8px 10px; border: 1px solid var(--border-30); border-radius: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -1833,9 +1801,7 @@ document.addEventListener('DOMContentLoaded', () => {
       </div>
 
       <div class="app-main">
-        ${isTenseMatchActive ? `
-          <div id="tense-match-root"></div>
-        ` : !isEnglishToRussian ? `
+        ${!isEnglishToRussian ? `
           <div>
             <div style="display: flex; justify-content: center; align-items: center; gap: 20px; margin-bottom: var(--ui-gap);">
               ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #16a34a;">${escapeHtml(sessionCorrectAnswers)}</div>` : ''}
@@ -1904,8 +1870,8 @@ document.addEventListener('DOMContentLoaded', () => {
       showSoundToggle: visibility.showSoundToggle,
       isSoundEnabled,
       showSettingsButton: visibility.showSettingsButton,
-      showWordsButton: !isTenseMatchActive,
-      showPreviousTaskButton: !isTenseMatchActive && visibility.showPreviousTaskButton,
+      showWordsButton: true,
+      showPreviousTaskButton: visibility.showPreviousTaskButton,
       hasPreviousTask: hasCompletedTasksHistory(),
       isTestMode,
       readiness: readinessData,
@@ -1952,43 +1918,18 @@ document.addEventListener('DOMContentLoaded', () => {
       onExitTest: cancelTestMode
     });
 
-    if (!isTenseMatchActive) {
-      renderCategoryFilters({
-        containerId: 'category-filters-container',
-        currentLevel,
-        activeCategories,
-        isTestMode,
-        visible: visibility.showCategoryFilters,
-        onToggleCategory: handleToggleCategory
-      });
-    }
+    renderCategoryFilters({
+      containerId: 'category-filters-container',
+      currentLevel,
+      activeCategories,
+      isTestMode,
+      visible: visibility.showCategoryFilters,
+      onToggleCategory: handleToggleCategory
+    });
 
     const kbContainer = document.getElementById('keyboard');
 
-    if (isTenseMatchActive) {
-      if (kbContainer) kbContainer.innerHTML = '';
-      activeTenseMatch = setupTenseMatchLevel({
-        containerId: 'tense-match-root',
-        initialPronounIndex: tensePronounCursor,
-        onPlaySuccessSound: () => {
-          recordStep('first_interaction', { oncePerSession: true });
-          if (isSoundEnabled) playSound('success');
-        },
-        onSpeakPhrase: (phrase) => {
-          if (isEnglishPhraseSpeechActive && phrase) {
-            speakEnglishWord(phrase, { rate: 0.92, pitch: 1.0 });
-          }
-        },
-        onRoundComplete: ({ nextPronounIndex }) => {
-          tensePronounCursor = nextPronounIndex;
-        },
-        onGoToWords: switchToWordsStage,
-        onOpenHelp: () => {
-          recordStep('first_interaction', { oncePerSession: true });
-          openSimpleHint(currentLevel);
-        }
-      });
-    } else if (!isEnglishToRussian) {
+    if (!isEnglishToRussian) {
       const modeLettersBtn = document.getElementById('mode-letters-btn');
       const modeWordsBtn = document.getElementById('mode-words-btn');
 

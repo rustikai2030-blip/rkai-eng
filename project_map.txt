@@ -131,8 +131,8 @@
 160: function getTabButtonStyle(tabName) {
 176: function renderAdminMainView() {
 218: function renderPhrasesTab() {
-367: function filterAndRenderUsers(searchTerm) {
-441: function renderFunnelCardHtml(funnel, diag, funnelReadError = null) {
+387: function filterAndRenderUsers(searchTerm) {
+461: function renderFunnelCardHtml(funnel, diag, funnelReadError = null) {
 --- ./src/components/keyboard.js ---
 4: function shouldAutoCapitalize(getInputState) {
 --- ./src/components/howToLearnModal.js ---
