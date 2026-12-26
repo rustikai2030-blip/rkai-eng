@@ -37,6 +37,8 @@
 ./src/components/previousTaskModal.js
 ./src/components/settingsModal.js
 ./src/components/simpleHint.js
+./src/components/splashSlides.css
+./src/components/splashSlides.js
 ./src/components/teachersModal.js
 ./src/components/timerStatusBar.js
 ./src/components/wordBuilder.css
@@ -137,6 +139,8 @@
 60: function ensureHowToLearnStyles() {
 156: function getHowToLearnModalElement() {
 167: function hideHowToLearnModalDom() {
+--- ./src/components/splashSlides.js ---
+33: function escapeText(value) {
 --- ./src/components/simpleHint.js ---
 107: function getHintConfigForLevel(level = 1) {
 130: function ensureHintStyles() {
@@ -198,10 +202,10 @@
 31: function sanitizeNonNegativeInt(value, fallback, min = 0) {
 39: function normalizeLevelKey(level) {
 --- ./src/main.js ---
-127: function readHasRegisteredBefore() {
-135: function markHasRegisteredBefore() {
-141: function persistLettersOnlyMode() {
-147: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
+129: function readHasRegisteredBefore() {
+137: function markHasRegisteredBefore() {
+143: function persistLettersOnlyMode() {
+149: function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 --- ./src/utils/adminStats.js ---
 18: function extractDate(rawVal) {
 34: function addNestedNumericMap(target, source) {
@@ -244,21 +248,21 @@
 51: function ensureAuthPromptStyles() {
 93: function getOrCreateModalElement() {
 --- ./src/utils/funnelTracker.js ---
-38: function safeSessionGet(key) {
-46: function safeSessionSet(key, val) {
-52: function isDebugFunnelEnabled() {
-60: function shouldTrackFunnel(meta = {}) {
-64: function getOrCreateSessionId() {
-73: function getOrCreateAttribution() {
-91: function readSeenSteps() {
-101: function writeSeenSteps(setObj) {
-105: function readPendingDeltas() {
-115: function writePendingDeltas(mapObj) {
-126: function addPendingDelta(dateKey, fieldPath, delta = 1) {
-133: function saveDiagnostic(patch) {
-171: function getPlatformBucket() {
-179: function isStandalonePwa() {
-249: function scheduleFlush() {
+40: function safeSessionGet(key) {
+48: function safeSessionSet(key, val) {
+54: function isDebugFunnelEnabled() {
+62: function shouldTrackFunnel(meta = {}) {
+66: function getOrCreateSessionId() {
+75: function getOrCreateAttribution() {
+93: function readSeenSteps() {
+103: function writeSeenSteps(setObj) {
+107: function readPendingDeltas() {
+117: function writePendingDeltas(mapObj) {
+128: function addPendingDelta(dateKey, fieldPath, delta = 1) {
+135: function saveDiagnostic(patch) {
+173: function getPlatformBucket() {
+181: function isStandalonePwa() {
+251: function scheduleFlush() {
 --- ./src/utils/externalAnalytics.js ---
 9: function hasValidMetrikaId(counterId) {
 14: function injectExternalScript(src, { async = true, defer = false, id = '' } = {}) {

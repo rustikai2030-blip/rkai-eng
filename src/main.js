@@ -3,6 +3,8 @@ import './styles/evolution.css';
 import './styles/calm-hud.css';
 import './styles/theme-60-30-10.css';
 import './components/wordBuilder.css';
+import './components/splashSlides.css';
+import { showSplashSlides } from './components/splashSlides.js';
 import { auth, googleProvider, db } from './firebase.js';
 import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, increment } from "firebase/firestore";
@@ -165,6 +167,9 @@ document.addEventListener('DOMContentLoaded', () => {
     trackFunnelStep(step, options);
   };
   initFunnelLifecycle(() => lastFunnelStep);
+
+  let isSplashActive = true;
+  let splashController = null;
 
   const readinessTracker = createReadinessTracker({
     windowSize: gameConfig.readinessWindowSize,
@@ -695,6 +700,7 @@ document.addEventListener('DOMContentLoaded', () => {
     clearPendingAdvance();
     stopErrorSpeech();
     destroyActiveCaretHandle();
+    if (splashController) splashController.destroy();
     persistCurrentReadiness();
     syncUserProgressToCloud(true);
     flushFunnelNow();
@@ -1030,7 +1036,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function startTimer() {
-    if (timerInterval) return;
+    if (timerInterval || isSplashActive) return;
     timerInterval = setInterval(() => {
       secondsElapsed++;
       const timerEl = document.getElementById('timer-display');
@@ -1919,4 +1925,19 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
   }
+
+  renderTrainer();
+
+  splashController = showSplashSlides({
+    onComplete: () => {
+      isSplashActive = false;
+      splashController = null;
+      resetViewportPosition();
+      if (!isTestMode) {
+        startTimer();
+      }
+      const inputEl = document.getElementById('answer-display');
+      syncInputWithoutAutoCaret(inputEl);
+    }
+  });
 });

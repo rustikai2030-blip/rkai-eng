@@ -22,6 +22,8 @@ export const FUNNEL_STEPS = Object.freeze([
   'words_stage_opened',
   'letters_mode_opened',
   'intro_opened',
+  'splash_shown',
+  'splash_completed',
   'test_started',
   'test_aborted',
   'test_passed',

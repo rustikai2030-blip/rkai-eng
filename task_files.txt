@@ -1,10 +1,805 @@
 
-=== FILE: src/main.js ===
+=== FILE: ./src/components/splashSlides.js ===
+// src/components/splashSlides.js
+import { trackFunnelStep } from '../utils/funnelTracker.js';
+
+const SPLASH_OVERLAY_ID = 'pareto-splash-overlay';
+const AUTO_ADVANCE_MS = 4200;
+const SWIPE_THRESHOLD_PX = 42;
+
+const SPLASH_SLIDES = Object.freeze([
+  {
+    id: 'essence',
+    badge: 'Экран 1 · Суть',
+    title: 'Быстрый старт в английском',
+    body: 'Доведите до автоматизма базу из 12 вариантов глагола — этого хватит для уверенного начала.',
+    isLast: false
+  },
+  {
+    id: 'why',
+    badge: 'Экран 2 · Зачем тренажёр',
+    title: 'Английская логика вместо русской',
+    body: 'Мы привыкли собирать фразы по правилам русского языка. Тренажёр переучивает мозг строить предложения по законам английского.',
+    isLast: false
+  },
+  {
+    id: 'lesson-cta',
+    badge: 'Экран 3 · Связка с уроком',
+    title: 'Усиливает учителя, а не заменяет',
+    body: 'Отработайте базу здесь, чтобы приходить на занятия с готовым фундаментом.',
+    ctaLabel: 'Начать тренировку',
+    isLast: true
+  }
+]);
+
+function escapeText(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/**
+ * Показывает полноэкранную заставку из 3 слайдов с автопереключением
+ * и свайпами вверх/вниз и влево/вправо.
+ * @param {Object} [options]
+ * @param {Function} [options.onComplete] - Вызывается после закрытия заставки или нажатия CTA.
+ * @param {number} [options.autoAdvanceMs] - Интервал автопереключения между слайдами.
+ * @returns {{ goTo: Function, destroy: Function }}
+ */
+export function showSplashSlides({ onComplete, autoAdvanceMs = AUTO_ADVANCE_MS } = {}) {
+  if (typeof document === 'undefined') {
+    if (typeof onComplete === 'function') onComplete();
+    return { goTo: () => {}, destroy: () => {} };
+  }
+
+  const existing = document.getElementById(SPLASH_OVERLAY_ID);
+  if (existing) {
+    existing.remove();
+  }
+
+  trackFunnelStep('splash_shown', { oncePerSession: true });
+
+  let currentIndex = 0;
+  let isCompleted = false;
+  let isDragging = false;
+  let pointerId = null;
+  let startX = 0;
+  let startY = 0;
+  let deltaX = 0;
+  let deltaY = 0;
+  let autoTimerId = null;
+  let leaveTimerId = null;
+
+  const overlay = document.createElement('section');
+  overlay.id = SPLASH_OVERLAY_ID;
+  overlay.className = 'splash-overlay';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', 'Введение в тренажёр Pareto English');
+
+  overlay.innerHTML = `
+    <header class="splash-topbar">
+      <span class="splash-brand">Pareto English</span>
+      <button type="button" class="splash-skip-btn" id="splash-skip-btn">Пропустить</button>
+    </header>
+
+    <div class="splash-viewport" id="splash-viewport">
+      <div class="splash-track" id="splash-track">
+        ${SPLASH_SLIDES.map((slide, idx) => `
+          <article class="splash-slide" data-slide-index="${idx}" aria-label="${escapeText(slide.badge)}">
+            <span class="splash-step-badge">${escapeText(slide.badge)}</span>
+            <h1 class="splash-title">${escapeText(slide.title)}</h1>
+            <p class="splash-body">${escapeText(slide.body)}</p>
+            ${slide.isLast ? `
+              <div class="splash-cta-wrap">
+                <button type="button" class="splash-cta-btn" id="splash-start-btn">${escapeText(slide.ctaLabel)}</button>
+              </div>
+            ` : ''}
+          </article>
+        `).join('')}
+      </div>
+    </div>
+
+    <footer class="splash-footer">
+      <div class="splash-dots" role="tablist" aria-label="Навигация по слайдам">
+        ${SPLASH_SLIDES.map((slide, idx) => `
+          <button
+            type="button"
+            class="splash-dot"
+            role="tab"
+            data-dot-index="${idx}"
+            aria-selected="${idx === 0 ? 'true' : 'false'}"
+            aria-label="${escapeText(slide.badge)}"
+          ></button>
+        `).join('')}
+      </div>
+      <p class="splash-hint" id="splash-hint">Свайпните влево/вправо или вверх/вниз</p>
+    </footer>
+  `;
+
+  document.body.appendChild(overlay);
+
+  const trackEl = overlay.querySelector('#splash-track');
+  const viewportEl = overlay.querySelector('#splash-viewport');
+  const dots = Array.from(overlay.querySelectorAll('.splash-dot'));
+  const skipBtn = overlay.querySelector('#splash-skip-btn');
+  const startBtn = overlay.querySelector('#splash-start-btn');
+  const hintEl = overlay.querySelector('#splash-hint');
+
+  function stopAutoAdvance() {
+    if (autoTimerId !== null) {
+      window.clearTimeout(autoTimerId);
+      autoTimerId = null;
+    }
+  }
+
+  function scheduleAutoAdvance() {
+    stopAutoAdvance();
+    if (isCompleted || currentIndex >= SPLASH_SLIDES.length - 1) return;
+
+    autoTimerId = window.setTimeout(() => {
+      if (isCompleted || isDragging) return;
+      goTo(currentIndex + 1, { fromAuto: true });
+    }, autoAdvanceMs);
+  }
+
+  function syncSlideUi(dragOffsetPx = 0) {
+    if (!trackEl) return;
+    const width = viewportEl ? viewportEl.clientWidth : overlay.clientWidth;
+    const baseOffset = -currentIndex * width;
+    trackEl.style.transform = `translate3d(${baseOffset + dragOffsetPx}px, 0, 0)`;
+
+    dots.forEach((dot, idx) => {
+      dot.setAttribute('aria-selected', idx === currentIndex ? 'true' : 'false');
+    });
+
+    if (hintEl) {
+      hintEl.textContent = currentIndex === SPLASH_SLIDES.length - 1
+        ? 'Нажмите «Начать тренировку» или свайпните для возврата'
+        : 'Свайпните влево/вправо или вверх/вниз';
+    }
+  }
+
+  function goTo(index, { fromAuto = false } = {}) {
+    if (isCompleted) return;
+    const clamped = Math.max(0, Math.min(SPLASH_SLIDES.length - 1, index));
+    currentIndex = clamped;
+    if (trackEl) {
+      trackEl.classList.remove('is-dragging');
+    }
+    syncSlideUi(0);
+
+    if (!fromAuto) {
+      stopAutoAdvance();
+    } else {
+      scheduleAutoAdvance();
+    }
+  }
+
+  function finishSplash(reason) {
+    if (isCompleted) return;
+    isCompleted = true;
+    stopAutoAdvance();
+    cleanupListeners();
+
+    trackFunnelStep('splash_completed', {
+      oncePerSession: true,
+      meta: { reason: reason || 'cta', slideIndex: currentIndex }
+    });
+
+    overlay.classList.add('is-leaving');
+    leaveTimerId = window.setTimeout(() => {
+      overlay.remove();
+      if (typeof onComplete === 'function') {
+        onComplete();
+      }
+    }, 260);
+  }
+
+  function handlePointerDown(event) {
+    if (isCompleted) return;
+    if (event.target && event.target.closest('button')) return;
+
+    pointerId = event.pointerId;
+    isDragging = true;
+    startX = event.clientX;
+    startY = event.clientY;
+    deltaX = 0;
+    deltaY = 0;
+    stopAutoAdvance();
+
+    if (trackEl) {
+      trackEl.classList.add('is-dragging');
+    }
+    if (viewportEl && typeof viewportEl.setPointerCapture === 'function') {
+      try {
+        viewportEl.setPointerCapture(pointerId);
+      } catch (_) {}
+    }
+  }
+
+  function handlePointerMove(event) {
+    if (!isDragging || event.pointerId !== pointerId) return;
+    deltaX = event.clientX - startX;
+    deltaY = event.clientY - startY;
+
+    const dominantX = Math.abs(deltaX) >= Math.abs(deltaY);
+    const previewOffset = dominantX ? deltaX * 0.65 : 0;
+    syncSlideUi(previewOffset);
+  }
+
+  function handlePointerUp(event) {
+    if (!isDragging || event.pointerId !== pointerId) return;
+    isDragging = false;
+    pointerId = null;
+
+    if (trackEl) {
+      trackEl.classList.remove('is-dragging');
+    }
+
+    const absX = Math.abs(deltaX);
+    const absY = Math.abs(deltaY);
+
+    if (absX >= SWIPE_THRESHOLD_PX || absY >= SWIPE_THRESHOLD_PX) {
+      const primaryDelta = absX >= absY ? deltaX : deltaY;
+      if (primaryDelta < 0) {
+        if (currentIndex < SPLASH_SLIDES.length - 1) {
+          goTo(currentIndex + 1, { fromAuto: false });
+        } else {
+          syncSlideUi(0);
+        }
+      } else {
+        goTo(currentIndex - 1, { fromAuto: false });
+      }
+    } else {
+      syncSlideUi(0);
+    }
+  }
+
+  function handleKeyDown(event) {
+    if (isCompleted) return;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      goTo(currentIndex + 1, { fromAuto: false });
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      goTo(currentIndex - 1, { fromAuto: false });
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      finishSplash('escape');
+    }
+  }
+
+  function handleResize() {
+    if (!isCompleted) {
+      syncSlideUi(0);
+    }
+  }
+
+  const dotHandlers = dots.map((dot, idx) => {
+    const handler = () => goTo(idx, { fromAuto: false });
+    dot.addEventListener('click', handler);
+    return { dot, handler };
+  });
+
+  const onSkipClick = () => finishSplash('skip');
+  const onStartClick = () => finishSplash('cta');
+
+  if (skipBtn) skipBtn.addEventListener('click', onSkipClick);
+  if (startBtn) startBtn.addEventListener('click', onStartClick);
+  if (viewportEl) {
+    viewportEl.addEventListener('pointerdown', handlePointerDown);
+    viewportEl.addEventListener('pointermove', handlePointerMove);
+    viewportEl.addEventListener('pointerup', handlePointerUp);
+    viewportEl.addEventListener('pointercancel', handlePointerUp);
+  }
+  window.addEventListener('keydown', handleKeyDown);
+  window.addEventListener('resize', handleResize);
+
+  function cleanupListeners() {
+    if (skipBtn) skipBtn.removeEventListener('click', onSkipClick);
+    if (startBtn) startBtn.removeEventListener('click', onStartClick);
+    dotHandlers.forEach(({ dot, handler }) => dot.removeEventListener('click', handler));
+    if (viewportEl) {
+      viewportEl.removeEventListener('pointerdown', handlePointerDown);
+      viewportEl.removeEventListener('pointermove', handlePointerMove);
+      viewportEl.removeEventListener('pointerup', handlePointerUp);
+      viewportEl.removeEventListener('pointercancel', handlePointerUp);
+    }
+    window.removeEventListener('keydown', handleKeyDown);
+    window.removeEventListener('resize', handleResize);
+  }
+
+  function destroy() {
+    isCompleted = true;
+    stopAutoAdvance();
+    if (leaveTimerId !== null) {
+      window.clearTimeout(leaveTimerId);
+      leaveTimerId = null;
+    }
+    cleanupListeners();
+    overlay.remove();
+  }
+
+  syncSlideUi(0);
+  scheduleAutoAdvance();
+
+  return {
+    goTo: (idx) => goTo(idx, { fromAuto: false }),
+    destroy
+  };
+}
+=== FILE: ./src/components/splashSlides.css ===
+/* src/components/splashSlides.css */
+/* Полноэкранная заставка из 3 слайдов (модульный слой, 60-30-10, mobile-first) */
+
+.splash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  height: 100dvh;
+  padding:
+    max(18px, env(safe-area-inset-top))
+    max(18px, env(safe-area-inset-right))
+    max(20px, env(safe-area-inset-bottom))
+    max(18px, env(safe-area-inset-left));
+  box-sizing: border-box;
+  background: var(--surface-60, #f8fafc);
+  color: var(--text-30-strong, #0f172a);
+  font-family: var(--sans, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  overflow: hidden;
+  opacity: 1;
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+
+.splash-overlay.is-leaving {
+  opacity: 0;
+  transform: translateY(-10px);
+  pointer-events: none;
+}
+
+.splash-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 640px;
+  width: 100%;
+  margin: 0 auto;
+  flex-shrink: 0;
+}
+
+.splash-brand {
+  font-size: clamp(14px, 3.6vw, 16px);
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  color: var(--accent-10, #0284c7);
+  background: var(--surface-60-elevated, #ffffff);
+  border: 1px solid var(--border-30, #cbd5e1);
+  border-radius: 999px;
+  padding: 6px 12px;
+}
+
+.splash-skip-btn {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--border-30, #cbd5e1);
+  color: var(--text-30-muted, #475569);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: clamp(14px, 3.6vw, 15px);
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.splash-skip-btn:active {
+  background: var(--surface-30, #e2e8f0);
+  color: var(--text-30-strong, #0f172a);
+}
+
+.splash-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 640px;
+  margin: 14px auto;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--surface-60-elevated, #ffffff);
+  border: 1px solid var(--border-30, #cbd5e1);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+}
+
+.splash-track {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.splash-track.is-dragging {
+  transition: none;
+}
+
+.splash-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  padding: clamp(24px, 6vw, 44px) clamp(20px, 5.5vw, 36px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  text-align: left;
+  gap: clamp(14px, 3vh, 24px);
+}
+
+.splash-step-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: clamp(14px, 3.6vw, 15px);
+  font-weight: 700;
+  color: var(--accent-10, #0284c7);
+  background: var(--accent-10-soft, rgba(2, 132, 199, 0.12));
+}
+
+.splash-title {
+  margin: 0;
+  font-size: clamp(28px, 7.6vw, 42px);
+  line-height: 1.14;
+  letter-spacing: -0.02em;
+  font-weight: 800;
+  color: var(--text-30-strong, #0f172a);
+}
+
+.splash-body {
+  margin: 0;
+  font-size: clamp(19px, 5.1vw, 24px);
+  line-height: 1.42;
+  font-weight: 500;
+  color: var(--text-30-muted, #475569);
+  max-width: 28ch;
+}
+
+.splash-cta-wrap {
+  width: 100%;
+  margin-top: clamp(6px, 2vh, 14px);
+}
+
+.splash-cta-btn {
+  appearance: none;
+  width: 100%;
+  min-height: 56px;
+  padding: 15px 22px;
+  border: none;
+  border-radius: 16px;
+  background: var(--accent-10, #0284c7);
+  color: var(--accent-10-contrast, #ffffff);
+  font-size: clamp(19px, 5vw, 22px);
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 10px 24px rgba(2, 132, 199, 0.25);
+  transition: transform 0.12s ease, background-color 0.18s ease;
+}
+
+.splash-cta-btn:active {
+  transform: scale(0.985);
+  background: var(--accent-10-hover, #0369a1);
+}
+
+.splash-footer {
+  max-width: 640px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.splash-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.splash-dot {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--border-30, #cbd5e1);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: width 0.28s ease, background-color 0.28s ease;
+}
+
+.splash-dot[aria-selected="true"] {
+  width: 30px;
+  background: var(--accent-10, #0284c7);
+}
+
+.splash-hint {
+  margin: 0;
+  font-size: clamp(13px, 3.4vw, 15px);
+  color: var(--text-30-muted, #475569);
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash-overlay,
+  .splash-track,
+  .splash-dot,
+  .splash-cta-btn {
+    transition: none;
+  }
+}
+=== FILE: ./src/components/onboarding.js ===
+// src/components/onboarding.js
+import { openSimpleHint } from './simpleHint.js';
+import { shareProjectContent, buildProjectShareText, SHARE_APP_URL } from '../utils/share.js';
+import { trackFunnelStep } from '../utils/funnelTracker.js';
+import {
+  registerOverlayOpen,
+  closeOverlayByUi,
+  isOverlayOpen
+} from '../utils/overlayStack.js';
+
+const HIDE_INTRO_STORAGE_KEY = 'rkai_hide_intro';
+const INTRO_OVERLAY_KEY = 'intro-presentation';
+
+let activeIntroOnClose = null;
+
+export const projectPresentationHtml = `
+  <div style="font-size: 19px; color: #1e293b; display: flex; flex-direction: column; gap: 18px; line-height: 1.65;">
+    <p style="margin: 0;">Сейчас существует множество отличных приложений для изучения английского языка.</p>
+
+    <p style="margin: 0;">Но знаете ли вы, какой у них процент отсева? <b style="color: #0f172a;">Более 95% пользователей</b> бросают занятия в первые один-два месяца.</p>
+
+    <p style="margin: 0;">На это есть серьёзная причина. Именно она не позволяет вам заговорить по-английски, даже если вы учите язык уже не первый год.</p>
+
+    <div style="background: #ffffff; border-left: 4px solid #0284c7; padding: 14px 16px; border-radius: 0 10px 10px 0; border-top: 1px solid #cbd5e1; border-right: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1;">
+      <p style="margin: 0; font-size: 20px; color: #0f172a;"><b>Не стоит начинать обучение, пока вы не разберётесь в этой причине.</b></p>
+    </div>
+
+    <p style="margin: 0;">А причина в следующем.<br>В русском языке слова связываются между собой с помощью окончаний.<br>В английском эту роль берёт на себя глагол — практически вся грамматика строится вокруг его различных форм.</p>
+
+    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #0f172a; font-size: 21px; line-height: 1.35; margin: 0 0 12px 0;">Давайте посчитаем, сколько форм глагола нужно освоить, чтобы знать английский:</h3>
+      <p style="margin: 0 0 10px 0;">В английском языке существует 4 группы времён: <b style="color: #0f172a;">Simple, Continuous, Perfect, Perfect Continuous</b>.</p>
+      <ul style="margin: 0 0 12px 0; padding-left: 24px; display: flex; flex-direction: column; gap: 8px;">
+        <li>В каждой группе — 9 форм (настоящее, прошедшее и будущее время в утверждении, отрицании и вопросе).</li>
+        <li>Для каждой из этих ячеек используется 7 основных местоимений.</li>
+      </ul>
+      <p style="margin: 0 0 10px 0;">Получается <b style="color: #0f172a;">4 × 9 × 7 = 252 варианта</b>.<br>И это только активный залог. Если добавить пассивный залог, количество вариантов удваивается — до <b style="color: #0f172a;">504 форм</b>, которые приходится заучивать ученику, плюс хотя бы 1 000 базовых слов.</p>
+      <p style="margin: 0; color: #475569;">Неудивительно, что при таком объёме материала почти все учащиеся быстро бросают занятия.</p>
+    </div>
+
+    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #0f172a; font-size: 21px; line-height: 1.35; margin: 0 0 12px 0;">Мы же пойдём другим путём:</h3>
+      <p style="margin: 0 0 10px 0;">Применим <b style="color: #0284c7;">принцип Парето (80/20)</b>:</p>
+      <ul style="margin: 0 0 12px 0; padding-left: 24px; display: flex; flex-direction: column; gap: 10px;">
+        <li>Полностью отбрасываем пассивный залог, так как в живой речи на него приходится не более 10%. Остаётся <b style="color: #0f172a;">252 варианта</b>.</li>
+        <li>Берём только базовую группу времён — <b style="color: #0f172a;">Simple</b> (на неё приходится до 80% повседневной речи), а остальные 3 группы времён временно убираем. Остаётся <b style="color: #0f172a;">63 варианта</b>.</li>
+        <li>В группе Simple все местоимения делятся всего на 2 группы (вместо 7). Считаем: <code style="font-size: 17px; padding: 3px 8px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">63 ÷ 7 × 2 = <b>18 вариантов</b></code>.</li>
+      </ul>
+      <p style="margin: 0 0 10px 0; font-size: 20px; color: #0f172a;"><b>В итоге вместо 504 сложных форм остаётся всего 18, которые покрывают 80% разговорного языка.</b></p>
+      <p style="margin: 0; color: #475569;">Звучит невероятно, но мы действительно упрощаем старт обучения в 28 раз.</p>
+    </div>
+
+    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #0f172a; font-size: 21px; line-height: 1.35; margin: 0 0 12px 0;">Почему не нужно учить 1 000 слов на старте</h3>
+      <p style="margin: 0 0 10px 0;">При этом нам не нужно на старте учить 1 000 слов.</p>
+      <p style="margin: 0 0 10px 0;">Чтобы довести до автоматизма базу (Simple), достаточно 7 обычных местоимений и одного глагола — например, <code style="font-size: 17px; padding: 2px 7px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">work</code> («работать»). Сначала доводим до автоматизма базу, а потом уже можно спокойно добавлять новые слова. Это логично и, главное, интересно.</p>
+      <p style="margin: 0;">Когда вы сразу начинаете заучивать большое количество слов, вы пытаетесь решить задачу в обратном порядке. Выученные слова быстро забываются, если не применять их на практике, а применять их сложно, пока построение простых предложений не доведено до максимального автоматизма.</p>
+    </div>
+
+    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px 18px;">
+      <h3 style="color: #0f172a; font-size: 21px; line-height: 1.35; margin: 0 0 12px 0;">Главный секрет успеха</h3>
+      <p style="margin: 0 0 10px 0;">Но эти 18 конструкций нужно не просто выучить, а довести их использование до полного автоматизма. Именно этого мы и добиваемся на наших тренажёрах.</p>
+      <p style="margin: 0 0 10px 0;">Английскому языку нужно не столько обучать, сколько тренировать его. Обычная зубрёжка правил бесполезна: вы не сможете свободно говорить, пока не доведёте грамматику до автоматизма — как в родном языке. И помочь в этом могут только регулярные тренировки.</p>
+      <p style="margin: 0;">Как только мы отработаем базу до автоматизма, мы добавим ещё пару правил и охватим до 95–96% языка.</p>
+    </div>
+
+    <div style="background: #f0f9ff; border: 2px solid #0284c7; padding: 18px; border-radius: 14px; text-align: center; margin-top: 4px;">
+      <p style="font-weight: bold; font-size: 20px; line-height: 1.45; color: #0369a1; margin: 0;">Добро пожаловать в Pareto English — эффективный тренажёр английского языка. Обучение полностью бесплатное.</p>
+    </div>
+  </div>
+`;
+
+export const helpGuideHtml = `
+  <div style="font-size: 18px; color: #1e293b; display: flex; flex-direction: column; gap: 16px; line-height: 1.6;">
+    <button id="open-simple-scheme-btn" style="width: 100%; padding: 14px 18px; background: #0284c7; color: #ffffff; border: none; border-radius: 12px; font-size: 17px; font-weight: 700; cursor: pointer;">
+      Открыть схему форм Simple
+    </button>
+
+    <div style="background: #ffffff; padding: 16px 18px; border-radius: 14px; border: 1px solid #cbd5e1;">
+      <h3 style="color: #0f172a; font-size: 20px; margin: 0 0 10px 0;">Как устроен тренажёр</h3>
+      <p style="margin: 0 0 10px 0;">Задания идут циклами: <b style="color: #0f172a;">7 переводов с русского на английский</b> (набор на встроенной клавиатуре) и <b style="color: #0f172a;">3 с английского на русский</b> (выбор варианта).</p>
+      <p style="margin: 0;">Клавиша <code style="font-size: 16px; padding: 2px 7px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">⇧</code> ставит заглавную букву (по умолчанию активна в начале строки), <code style="font-size: 16px; padding: 2px 7px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">⌫</code> удаляет символ (при удержании — непрерывно), <code style="font-size: 16px; padding: 2px 7px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">✓</code> проверяет ответ.</p>
+    </div>
+
+    <div style="background: #ffffff; padding: 16px 18px; border-radius: 14px; border: 1px solid #cbd5e1;">
+      <h3 style="color: #0f172a; font-size: 20px; margin: 0 0 10px 0;">Уровни, фильтры и тест</h3>
+      <p style="margin: 0 0 10px 0;">По мере прогресса открываются отрицания и вопросы, а также появляются кнопки фильтров категорий — можно тренировать нужный тип отдельно.</p>
+      <p style="margin: 0;">Когда откроется кнопка перехода на следующий уровень, нажмите её для запуска теста на время. Для перехода нужно набрать не менее 90% правильных ответов.</p>
+    </div>
+
+    <div style="background: #ffffff; padding: 16px 18px; border-radius: 14px; border: 1px solid #cbd5e1;">
+      <h3 style="color: #0f172a; font-size: 20px; margin: 0 0 10px 0;">Сохранение прогресса и PWA</h3>
+      <p style="margin: 0 0 10px 0;">Войдите через Google, чтобы сохранять прогресс и статистику в облаке. Без входа тренировка работает в гостевом режиме.</p>
+      <p style="margin: 0;">Сайт можно установить на экран смартфона как приложение через кнопку установки или меню браузера.</p>
+    </div>
+
+    <button id="reopen-intro-btn" style="width: 100%; padding: 14px 18px; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 12px; font-size: 17px; font-weight: 700; cursor: pointer;">
+      Показать презентацию «О проекте "Pareto English"»
+    </button>
+  </div>
+`;
+
+export function bindHelpGuideActions(onRequestCloseParentModal) {
+  const schemeBtn = document.getElementById('open-simple-scheme-btn');
+  if (schemeBtn) {
+    schemeBtn.onclick = () => {
+      if (typeof onRequestCloseParentModal === 'function') {
+        onRequestCloseParentModal();
+      }
+      openSimpleHint(1);
+    };
+  }
+}
+
+export function isIntroHidden() {
+  try {
+    return localStorage.getItem(HIDE_INTRO_STORAGE_KEY) === 'true';
+  } catch (_) {
+    return false;
+  }
+}
+
+export function setIntroHidden(hidden) {
+  try {
+    localStorage.setItem(HIDE_INTRO_STORAGE_KEY, hidden ? 'true' : 'false');
+  } catch (_) {}
+}
+
+function hideIntroModalDom() {
+  const introModal = document.getElementById('intro-presentation-modal');
+  const checkbox = document.getElementById('dont-show-intro-checkbox');
+  if (checkbox) {
+    setIntroHidden(checkbox.checked);
+  }
+  if (introModal) {
+    introModal.style.display = 'none';
+  }
+  const onCloseCallback = activeIntroOnClose;
+  activeIntroOnClose = null;
+  if (typeof onCloseCallback === 'function') {
+    onCloseCallback();
+  }
+}
+
+export function closeProjectPresentation() {
+  closeOverlayByUi(INTRO_OVERLAY_KEY, hideIntroModalDom);
+}
+
+export function showProjectPresentation({ onClose } = {}) {
+  trackFunnelStep('intro_opened', { oncePerSession: true });
+
+  let introModal = document.getElementById('intro-presentation-modal');
+  const wasAlreadyOpen =
+    Boolean(introModal && introModal.style.display === 'flex') ||
+    isOverlayOpen(INTRO_OVERLAY_KEY);
+
+  if (!introModal) {
+    introModal = document.createElement('div');
+    introModal.id = 'intro-presentation-modal';
+    introModal.style.cssText = [
+      'display: none;',
+      'position: fixed;',
+      'inset: 0;',
+      'width: 100%;',
+      'height: 100dvh;',
+      'background: #f8fafc;',
+      'color: #0f172a;',
+      'box-sizing: border-box;',
+      'z-index: 2500;',
+      'flex-direction: column;',
+      'font-family: system-ui, -apple-system, sans-serif;'
+    ].join(' ');
+
+    introModal.innerHTML = `
+      <div style="max-width: 680px; width: 100%; height: 100%; margin: 0 auto; display: flex; flex-direction: column; padding: max(18px, env(safe-area-inset-top)) 20px max(18px, env(safe-area-inset-bottom)); box-sizing: border-box;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #cbd5e1; flex-shrink: 0;">
+          <h2 id="intro-modal-title" style="margin: 0; font-size: 22px; font-weight: 700; color: #0f172a; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">О проекте "Pareto English"</h2>
+          <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+            <button id="intro-share-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 16px; color: inherit; padding: 4px 6px; line-height: 1;">📤</button>
+            <button id="intro-close-top-btn" style="padding: 9px 15px; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer;">✕</button>
+          </div>
+        </div>
+
+        <div id="intro-modal-body" style="flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 18px 2px; text-align: left;">
+          ${projectPresentationHtml}
+        </div>
+
+        <div style="flex-shrink: 0; padding-top: 12px; border-top: 1px solid #cbd5e1; display: flex; flex-direction: column; gap: 10px; background: #f8fafc;">
+          <label style="display: flex; align-items: center; gap: 10px; font-size: 17px; color: #1e293b; cursor: pointer; user-select: none;">
+            <input type="checkbox" id="dont-show-intro-checkbox" style="width: 20px; height: 20px; accent-color: #0284c7; cursor: pointer;" />
+            <span>Не показывать при следующем входе</span>
+          </label>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(introModal);
+  }
+
+  activeIntroOnClose = typeof onClose === 'function' ? onClose : null;
+
+  const checkbox = document.getElementById('dont-show-intro-checkbox');
+  if (checkbox) {
+    checkbox.checked = isIntroHidden();
+    checkbox.onchange = () => {
+      setIntroHidden(checkbox.checked);
+    };
+  }
+
+  const closeIntroByButton = () => {
+    closeOverlayByUi(INTRO_OVERLAY_KEY, hideIntroModalDom);
+  };
+
+  const closeTopBtn = document.getElementById('intro-close-top-btn');
+  const shareBtn = document.getElementById('intro-share-btn');
+
+  if (closeTopBtn) closeTopBtn.onclick = closeIntroByButton;
+  if (shareBtn) {
+    shareBtn.onclick = () => {
+      shareProjectContent({
+        title: "Pareto English — Тренажёр английского языка",
+        text: buildProjectShareText(),
+        url: SHARE_APP_URL
+      });
+    };
+  }
+
+  introModal.style.display = 'flex';
+  const bodyEl = document.getElementById('intro-modal-body');
+  if (bodyEl) bodyEl.scrollTop = 0;
+
+  if (!wasAlreadyOpen) {
+    registerOverlayOpen(INTRO_OVERLAY_KEY, hideIntroModalDom);
+  }
+}
+=== FILE: ./src/main.js ===
 // src/main.js
 import './styles/evolution.css';
 import './styles/calm-hud.css';
 import './styles/theme-60-30-10.css';
 import './components/wordBuilder.css';
+import './components/splashSlides.css';
+import { showSplashSlides } from './components/splashSlides.js';
 import { auth, googleProvider, db } from './firebase.js';
 import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc, onSnapshot, serverTimestamp, increment } from "firebase/firestore";
@@ -19,13 +814,10 @@ import {
 import { getCyclicTask, resetTaskPools } from './data/tasks.js';
 import {
   getTasksForLevel,
-  ensureLevelLoaded,
-  getWordBankForLevel,
-  isWordBuilderAvailableForLevel
+  ensureLevelLoaded
 } from './levels/registry.js';
 import { getWrongPhrases } from './data/wrongPhrases.js';
 import { setupKeyboard } from './components/keyboard.js';
-import { setupWordBuilder } from './components/wordBuilder.js';
 import { setupModals } from './components/modals.js';
 import { openSimpleHint } from './components/simpleHint.js';
 import {
@@ -128,50 +920,6 @@ import {
 
 const REGISTERED_FLAG_STORAGE_KEY = 'rkai_has_registered_google';
 const INPUT_MODE_STORAGE_KEY = 'rkai_answer_input_mode';
-const ENTRY_STAGE_STORAGE_KEY = 'rkai_entry_stage';
-const MODE_TABS_UNLOCKED_KEY = 'rkai_mode_tabs_unlocked';
-const WORDS_TO_LETTERS_THRESHOLD = 5;
-
-function readSavedEntryStage() {
-  try {
-    localStorage.setItem(ENTRY_STAGE_STORAGE_KEY, 'words');
-  } catch (_) {}
-  return 'words';
-}
-
-function saveEntryStage(_stage) {
-  try {
-    localStorage.setItem(ENTRY_STAGE_STORAGE_KEY, 'words');
-  } catch (_) {}
-}
-
-function readSavedInputMode() {
-  try {
-    return localStorage.getItem(INPUT_MODE_STORAGE_KEY) === 'letters' ? 'letters' : 'words';
-  } catch (_) {
-    return 'words';
-  }
-}
-
-function saveInputMode(mode) {
-  try {
-    localStorage.setItem(INPUT_MODE_STORAGE_KEY, mode === 'words' ? 'words' : 'letters');
-  } catch (_) {}
-}
-
-function readModeTabsUnlocked() {
-  try {
-    return localStorage.getItem(MODE_TABS_UNLOCKED_KEY) === 'true';
-  } catch (_) {
-    return false;
-  }
-}
-
-function saveModeTabsUnlocked(unlocked) {
-  try {
-    localStorage.setItem(MODE_TABS_UNLOCKED_KEY, unlocked ? 'true' : 'false');
-  } catch (_) {}
-}
 
 function readHasRegisteredBefore() {
   try {
@@ -187,6 +935,12 @@ function markHasRegisteredBefore() {
   } catch (_) {}
 }
 
+function persistLettersOnlyMode() {
+  try {
+    localStorage.setItem(INPUT_MODE_STORAGE_KEY, 'letters');
+  } catch (_) {}
+}
+
 function getAuthActionButtonLabel(user, hasRegisteredBefore) {
   if (user) {
     return 'Выйти';
@@ -196,6 +950,7 @@ function getAuthActionButtonLabel(user, hasRegisteredBefore) {
 
 document.addEventListener('DOMContentLoaded', () => {
   const app = document.querySelector('#app');
+  persistLettersOnlyMode();
   syncIndexingMeta();
   initViewportAdaptation();
   applyDynamicSplashScreen().catch(() => {});
@@ -207,6 +962,9 @@ document.addEventListener('DOMContentLoaded', () => {
     trackFunnelStep(step, options);
   };
   initFunnelLifecycle(() => lastFunnelStep);
+
+  let isSplashActive = true;
+  let splashController = null;
 
   const readinessTracker = createReadinessTracker({
     windowSize: gameConfig.readinessWindowSize,
@@ -246,11 +1004,6 @@ document.addEventListener('DOMContentLoaded', () => {
   let correctlyTranslatedPhrasesCount = 0;
   let hasPromptedRegistrationAfterTest = false;
 
-  let wordsCorrectCountForPrompt = 0;
-  let hasPromptedLettersUpgrade = false;
-  let isLettersUpgradeModalOpen = false;
-  let modeTabsUnlocked = readModeTabsUnlocked();
-
   const initialCounters = getLocalCounters(null);
   let totalCorrectAnswers = initialCounters.correct;
   let totalIncorrectAnswers = initialCounters.incorrect;
@@ -259,8 +1012,6 @@ document.addEventListener('DOMContentLoaded', () => {
   let pendingDirectionErrors = { ruEn: 0, enRu: 0 };
   let unsyncedAnswersCount = 0;
   const CLOUD_SYNC_BATCH_SIZE = 10;
-
-  let entryStage = readSavedEntryStage();
 
   let sessionIndex = 0;
   let currentLevel = 1;
@@ -271,9 +1022,6 @@ document.addEventListener('DOMContentLoaded', () => {
   let hasShownFirstCorrectPraise = false;
   let currentTask = null;
   let isEnglishToRussian = false;
-  let preferredInputMode = readSavedInputMode();
-  let wordBuilderTokens = [];
-  let activeWordBuilder = null;
   let currentInput = "";
   let lastFeedback = "";
   let lastFeedbackColor = "";
@@ -316,149 +1064,8 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
-  function unlockModeTabs() {
-    if (!modeTabsUnlocked) {
-      modeTabsUnlocked = true;
-      saveModeTabsUnlocked(true);
-    }
-  }
-
-  function openLettersUpgradeModal() {
-    if (isLettersUpgradeModalOpen) return;
-    isLettersUpgradeModalOpen = true;
-
-    const existing = document.getElementById('letters-upgrade-modal');
-    if (existing) existing.remove();
-
-    const backdrop = document.createElement('div');
-    backdrop.id = 'letters-upgrade-modal';
-    backdrop.setAttribute('role', 'dialog');
-    backdrop.setAttribute('aria-modal', 'true');
-    backdrop.setAttribute('aria-labelledby', 'letters-upgrade-title');
-    backdrop.style.cssText = [
-      'position:fixed',
-      'inset:0',
-      'z-index:2000',
-      'display:flex',
-      'align-items:center',
-      'justify-content:center',
-      'padding:16px',
-      'background:rgba(15,23,42,0.58)',
-      'backdrop-filter:blur(3px)'
-    ].join(';');
-
-    const card = document.createElement('div');
-    card.style.cssText = [
-      'width:100%',
-      'max-width:420px',
-      'padding:22px 20px',
-      'border-radius:16px',
-      'background:var(--bg,#fff)',
-      'color:var(--text-h,#0f172a)',
-      'border:1px solid var(--border-30,rgba(148,163,184,0.35))',
-      'box-shadow:0 20px 50px rgba(0,0,0,0.28)',
-      'text-align:left',
-      'display:flex',
-      'flex-direction:column',
-      'gap:12px'
-    ].join(';');
-
-    card.innerHTML = `
-      <div style="display:inline-flex;align-self:flex-start;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:800;color:#0284c7;background:rgba(2,132,199,0.12);">
-        ${WORDS_TO_LETTERS_THRESHOLD} правильных ответов подряд
-      </div>
-      <h2 id="letters-upgrade-title" style="margin:0;font-size:20px;line-height:1.25;">
-        Готовы к продвинутому уровню?
-      </h2>
-      <p style="margin:0;font-size:15px;line-height:1.5;opacity:0.9;">
-        Вы уже уверенно собираете фразы из готовых слов — фундамент заложен. На продвинутом этапе ответы печатаются <strong>полностью по буквам</strong>: так быстрее включается мышечная память и формируется живая речь без подсказок.
-      </p>
-      <p style="margin:0;font-size:13px;line-height:1.45;opacity:0.75;">
-        В любом случае сверху появятся вкладки <strong>«Слова»</strong> и <strong>«Буквы»</strong> — вы сможете переключаться между ними в любой момент.
-      </p>
-      <div style="display:flex;flex-direction:column;gap:8px;margin-top:6px;">
-        <button type="button" id="letters-upgrade-accept" style="min-height:46px;padding:10px 14px;border-radius:11px;border:none;background:var(--accent,#0284c7);color:#fff;font-size:15px;font-weight:700;cursor:pointer;">
-          Перейти на «Буквы»
-        </button>
-        <button type="button" id="letters-upgrade-stay" style="min-height:44px;padding:10px 14px;border-radius:11px;border:1.5px solid var(--border-30,rgba(148,163,184,0.45));background:transparent;color:inherit;font-size:15px;font-weight:700;cursor:pointer;">
-          Остаться в «Словах»
-        </button>
-      </div>
-    `;
-
-    backdrop.appendChild(card);
-    document.body.appendChild(backdrop);
-
-    const cleanup = () => {
-      document.removeEventListener('keydown', onKeyDown);
-      isLettersUpgradeModalOpen = false;
-      backdrop.remove();
-    };
-
-    const chooseStay = () => {
-      unlockModeTabs();
-      cleanup();
-      renderTrainer();
-    };
-
-    const chooseLetters = () => {
-      unlockModeTabs();
-      preferredInputMode = 'letters';
-      saveInputMode('letters');
-      recordStep('letters_mode_opened', { oncePerSession: true });
-      clearAnswerBuffers();
-      lastFeedback = '';
-      cleanup();
-      renderTrainer();
-      const inputEl = document.getElementById('answer-display');
-      syncInputWithoutAutoCaret(inputEl);
-    };
-
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        chooseStay();
-      }
-    };
-
-    document.addEventListener('keydown', onKeyDown);
-    backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) {
-        chooseStay();
-      }
-    });
-
-    card.querySelector('#letters-upgrade-accept')?.addEventListener('click', chooseLetters);
-    card.querySelector('#letters-upgrade-stay')?.addEventListener('click', chooseStay);
-  }
-
-  function maybePromptLettersUpgradeAfterWordBuilderCorrect() {
-    if (
-      isTestMode ||
-      isEnglishToRussian ||
-      entryStage !== 'words' ||
-      getEffectiveInputMode(currentLevel) !== 'words' ||
-      !isWordBuilderAvailableForLevel(currentLevel) ||
-      hasPromptedLettersUpgrade
-    ) {
-      return;
-    }
-
-    if (wordsCorrectCountForPrompt >= WORDS_TO_LETTERS_THRESHOLD) {
-      hasPromptedLettersUpgrade = true;
-      openLettersUpgradeModal();
-    }
-  }
-
   function getActiveLevelTestConfig(lvl = currentLevel) {
     return getTestSettingsForLevel(lvl, gameConfig);
-  }
-
-  function getEffectiveInputMode(lvl = currentLevel) {
-    if (preferredInputMode === 'words' && isWordBuilderAvailableForLevel(lvl)) {
-      return 'words';
-    }
-    return 'letters';
   }
 
   function destroyActiveCaretHandle() {
@@ -468,16 +1075,8 @@ document.addEventListener('DOMContentLoaded', () => {
     activeCaretHandle = null;
   }
 
-  function destroyActiveWordBuilder() {
-    if (activeWordBuilder && typeof activeWordBuilder.destroy === 'function') {
-      activeWordBuilder.destroy();
-    }
-    activeWordBuilder = null;
-  }
-
   function clearAnswerBuffers() {
     currentInput = "";
-    wordBuilderTokens = [];
   }
 
   function resetViewportPosition() {
@@ -500,8 +1099,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function syncInputWithoutAutoCaret(inputEl, fallbackCaret = null) {
-    const activeInputMode = getEffectiveInputMode(currentLevel);
-    if (!inputEl || isEnglishToRussian || activeInputMode !== 'letters' || isAdvancingAfterSpeech) return;
+    if (!inputEl || isEnglishToRussian || isAdvancingAfterSpeech) return;
     applyCustomKeyboardInputGuards(inputEl);
     const caretPos = typeof fallbackCaret === 'number'
       ? Math.max(0, Math.min(fallbackCaret, inputEl.value.length))
@@ -557,6 +1155,7 @@ document.addEventListener('DOMContentLoaded', () => {
     readinessTracker.reset();
     clearReadinessStorage(null);
     resetAuthPromptSessionState();
+    persistLettersOnlyMode();
 
     const guestTestSettings = getTestSettingsForLevel(1, gameConfig);
     const resetState = buildGuestResetState({
@@ -564,8 +1163,6 @@ document.addEventListener('DOMContentLoaded', () => {
       resetGuestStorage: true
     });
 
-    entryStage = 'words';
-    saveEntryStage('words');
     currentUser = resetState.currentUser;
     isAdminUser = resetState.isAdminUser;
     lastTrackedAuthUid = null;
@@ -575,10 +1172,6 @@ document.addEventListener('DOMContentLoaded', () => {
     guestCorrectTranslationsCount = 0;
     correctlyTranslatedPhrasesCount = 0;
     hasPromptedRegistrationAfterTest = false;
-    wordsCorrectCountForPrompt = 0;
-    hasPromptedLettersUpgrade = false;
-    modeTabsUnlocked = false;
-    saveModeTabsUnlocked(false);
     hasShownFirstCorrectPraise = false;
 
     totalCorrectAnswers = resetState.totalCorrectAnswers;
@@ -902,7 +1495,7 @@ document.addEventListener('DOMContentLoaded', () => {
     clearPendingAdvance();
     stopErrorSpeech();
     destroyActiveCaretHandle();
-    destroyActiveWordBuilder();
+    if (splashController) splashController.destroy();
     persistCurrentReadiness();
     syncUserProgressToCloud(true);
     flushFunnelNow();
@@ -1238,7 +1831,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function startTimer() {
-    if (timerInterval) return;
+    if (timerInterval || isSplashActive) return;
     timerInterval = setInterval(() => {
       secondsElapsed++;
       const timerEl = document.getElementById('timer-display');
@@ -1254,9 +1847,6 @@ document.addEventListener('DOMContentLoaded', () => {
     clearPendingAdvance();
     stopErrorSpeech();
     stopTestTimerIfRunning();
-
-    entryStage = 'words';
-    saveEntryStage('words');
 
     const levelTestCfg = getActiveLevelTestConfig(currentLevel);
     isTestMode = true;
@@ -1436,7 +2026,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!currentUser && !isTestMode) {
       guestCorrectTranslationsCount++;
     }
-    maybePromptLettersUpgradeAfterWordBuilderCorrect();
   }
 
   async function submitRuEnAnswer(rawAnswer) {
@@ -1540,9 +2129,6 @@ document.addEventListener('DOMContentLoaded', () => {
       hideHelpBubble();
       stopErrorSpeech();
       sessionCorrectAnswers++;
-      if (!isEnglishToRussian && entryStage === 'words' && getEffectiveInputMode(currentLevel) === 'words') {
-        wordsCorrectCountForPrompt = Math.min(WORDS_TO_LETTERS_THRESHOLD, wordsCorrectCountForPrompt + 1);
-      }
       saveAcceptedTaskToSessionHistory(
         acceptedAnswerText || getExpectedAnswerForCurrentTask()
       );
@@ -1669,7 +2255,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function renderTrainer() {
     destroyActiveCaretHandle();
-    destroyActiveWordBuilder();
 
     if (!currentTask) {
       pickNewTask();
@@ -1678,23 +2263,6 @@ document.addEventListener('DOMContentLoaded', () => {
     syncReadinessThresholdFromConfig();
     syncViewportMetrics();
     updateStyleLevel();
-
-    const canUseWordBuilder = isWordBuilderAvailableForLevel(currentLevel);
-    const activeInputMode = getEffectiveInputMode(currentLevel);
-    const showModeTabs = canUseWordBuilder && modeTabsUnlocked && !isTestMode;
-    const showWordsGoalCounter =
-      canUseWordBuilder &&
-      !isTestMode &&
-      !isEnglishToRussian &&
-      entryStage === 'words' &&
-      activeInputMode === 'words' &&
-      !hasPromptedLettersUpgrade;
-    const clampedWordsProgress = Math.min(WORDS_TO_LETTERS_THRESHOLD, Math.max(0, wordsCorrectCountForPrompt));
-    const wordsProgressPercent = Math.round((clampedWordsProgress / WORDS_TO_LETTERS_THRESHOLD) * 100);
-
-    if (!canUseWordBuilder && wordBuilderTokens.length > 0) {
-      wordBuilderTokens = [];
-    }
 
     const elementLevel = getUnifiedElementLevel(gameConfig);
     const levelTestCfg = getActiveLevelTestConfig(currentLevel);
@@ -1789,7 +2357,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
         ` : ''}
 
-        ${deferredPrompt && hasPromptedLettersUpgrade && !isTestMode ? `
+        ${deferredPrompt && !isTestMode ? `
           <div style="margin-bottom: var(--ui-gap);">
             <button id="install-pwa-btn" style="width: 100%; padding: 8px; font-size: 14px; font-weight: bold; cursor: pointer; border-radius: 8px;">📲 Установить приложение</button>
           </div>
@@ -1811,30 +2379,7 @@ document.addEventListener('DOMContentLoaded', () => {
               ${visibility.showCounters ? `<div style="font-size: var(--counter-font-size); font-weight: bold; color: #dc2626;">${escapeHtml(sessionIncorrectAnswers)}</div>` : ''}
             </div>
 
-            ${showModeTabs ? `
-              <div class="mode-switch-bar" role="tablist" aria-label="Режим ввода ответа">
-                <button type="button" id="mode-words-btn" class="mode-switch-btn ${activeInputMode === 'words' ? 'is-active' : ''}">Слова</button>
-                <button type="button" id="mode-letters-btn" class="mode-switch-btn ${activeInputMode === 'letters' ? 'is-active' : ''}">Буквы</button>
-              </div>
-            ` : ''}
-
-            ${showWordsGoalCounter ? `
-              <div class="word-builder-progress" aria-label="Прогресс до открытия PRO-режима">
-                <div class="word-builder-progress__top">
-                  <span>До открытия PRO-режима</span>
-                  <span class="word-builder-progress__count">${escapeHtml(clampedWordsProgress)} / ${escapeHtml(WORDS_TO_LETTERS_THRESHOLD)}</span>
-                </div>
-                <div class="word-builder-progress__track">
-                  <div class="word-builder-progress__fill" style="width: ${escapeHtml(wordsProgressPercent)}%;"></div>
-                </div>
-              </div>
-            ` : ''}
-
-            ${activeInputMode === 'letters' ? `
-              <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${escapeAttr(answerPlaceholder)}" aria-label="${escapeAttr(answerAriaLabel)}" value="${escapeAttr(currentInput)}" />
-            ` : `
-              <div id="word-builder"></div>
-            `}
+            <input type="text" id="answer-display" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${escapeAttr(answerPlaceholder)}" aria-label="${escapeAttr(answerAriaLabel)}" value="${escapeAttr(currentInput)}" />
 
             ${visibility.showFeedback || lastFeedback ? `
               <div id="feedback-msg" style="min-height: 22px; font-size: clamp(13px, 2dvh, 15px); font-weight: bold; color: ${safeFeedbackColor}; line-height: 1.15; margin-top: clamp(4px, 0.8dvh, 8px);">${escapeHtml(lastFeedback)}</div>
@@ -1929,199 +2474,143 @@ document.addEventListener('DOMContentLoaded', () => {
       onToggleCategory: handleToggleCategory
     });
 
-    const kbContainer = document.getElementById('keyboard');
-
     if (!isEnglishToRussian) {
-      const modeLettersBtn = document.getElementById('mode-letters-btn');
-      const modeWordsBtn = document.getElementById('mode-words-btn');
+      const inputEl = document.getElementById('answer-display');
+      let refreshShift = () => {};
 
-      if (modeLettersBtn) {
-        modeLettersBtn.onclick = () => {
-          if (preferredInputMode === 'letters' && activeInputMode === 'letters') return;
-          unlockModeTabs();
-          preferredInputMode = 'letters';
-          saveInputMode('letters');
-          recordStep('first_interaction', { oncePerSession: true });
-          recordStep('letters_mode_opened', { oncePerSession: true });
-          clearAnswerBuffers();
-          lastFeedback = '';
-          renderTrainer();
-        };
-      }
+      if (inputEl) {
+        applyCustomKeyboardInputGuards(inputEl);
 
-      if (modeWordsBtn) {
-        modeWordsBtn.onclick = () => {
-          if (!canUseWordBuilder) return;
-          if (preferredInputMode === 'words' && activeInputMode === 'words') return;
-          unlockModeTabs();
-          preferredInputMode = 'words';
-          saveInputMode('words');
-          recordStep('first_interaction', { oncePerSession: true });
-          recordStep('words_stage_opened', { oncePerSession: true });
-          clearAnswerBuffers();
-          lastFeedback = '';
-          renderTrainer();
-        };
-      }
-
-      if (activeInputMode === 'words') {
-        if (kbContainer) {
-          kbContainer.innerHTML = '';
-        }
-        activeWordBuilder = setupWordBuilder({
-          containerId: 'word-builder',
-          wordBank: getWordBankForLevel(currentLevel),
-          tokens: wordBuilderTokens,
-          disabled: isAdvancingAfterSpeech,
-          onChange: (nextTokens, sentence) => {
-            recordStep('first_interaction', { oncePerSession: true });
-            wordBuilderTokens = nextTokens;
-            currentInput = sentence;
-          },
-          onSubmit: async (nextTokens, sentence) => {
-            wordBuilderTokens = nextTokens;
-            currentInput = sentence;
-            await submitRuEnAnswer(sentence);
-          }
-        });
-      } else {
-        const inputEl = document.getElementById('answer-display');
-        let refreshShift = () => {};
-
-        if (inputEl) {
-          applyCustomKeyboardInputGuards(inputEl);
-
-          activeCaretHandle = attachCaretDragHandle(inputEl, {
-            isEnabled: () => !isEnglishToRussian && activeInputMode === 'letters' && !isAdvancingAfterSpeech && inputEl.isConnected
-          });
-
-          if (!isAdvancingAfterSpeech) {
-            setCustomInputValueWithCaret(inputEl, currentInput, currentInput.length);
-            syncInputWithoutAutoCaret(inputEl, currentInput.length);
-          }
-
-          const placeCaretAtClientX = (clientX) => {
-            if (isAdvancingAfterSpeech || typeof clientX !== 'number') return;
-            recordStep('first_interaction', { oncePerSession: true });
-            currentInput = inputEl.value;
-            const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
-            setCustomInputValueWithCaret(inputEl, currentInput, targetCaret);
-            ensureCaretVisibleInInput(inputEl, targetCaret);
-            if (activeCaretHandle) {
-              activeCaretHandle.activateByTouch(targetCaret);
-            }
-            resetViewportPosition();
-            refreshShift();
-          };
-
-          inputEl.addEventListener('click', (e) => {
-            if (isAdvancingAfterSpeech) return;
-            if (typeof e.clientX === 'number') {
-              placeCaretAtClientX(e.clientX);
-            }
-          });
-
-          inputEl.addEventListener('keydown', (e) => {
-            if (e.key !== 'Tab' && e.key !== 'Enter') {
-              e.preventDefault();
-            }
-          });
-        }
-
-        const kbApi = setupKeyboard({
-          level: currentLevel,
-          getInputState: () => {
-            if (!inputEl) {
-              return { value: currentInput, selectionStart: currentInput.length, selectionEnd: currentInput.length };
-            }
-            const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-            const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-            return {
-              value: inputEl.value,
-              selectionStart: start,
-              selectionEnd: end
-            };
-          },
-          onInput: (char) => {
-            if (isAdvancingAfterSpeech || !inputEl) return;
-            recordStep('first_interaction', { oncePerSession: true });
-            const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-            const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-            const val = inputEl.value;
-
-            if (val.length < MAX_INPUT_LENGTH) {
-              const nextVal = val.substring(0, start) + char + val.substring(end);
-              const nextCaret = start + 1;
-              currentInput = nextVal;
-              setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-              ensureCaretVisibleInInput(inputEl, nextCaret);
-              if (activeCaretHandle) {
-                activeCaretHandle.update(nextCaret, false);
-              }
-            }
-          },
-          onBackspace: () => {
-            if (isAdvancingAfterSpeech || !inputEl) return;
-            recordStep('first_interaction', { oncePerSession: true });
-            const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-            const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-            const val = inputEl.value;
-
-            if (start !== end) {
-              const nextVal = val.substring(0, start) + val.substring(end);
-              currentInput = nextVal;
-              setCustomInputValueWithCaret(inputEl, nextVal, start);
-              ensureCaretVisibleInInput(inputEl, start);
-              if (activeCaretHandle) {
-                activeCaretHandle.update(start, false);
-              }
-            } else if (start > 0) {
-              const nextVal = val.substring(0, start - 1) + val.substring(start);
-              const nextCaret = start - 1;
-              currentInput = nextVal;
-              setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-              ensureCaretVisibleInInput(inputEl, nextCaret);
-              if (activeCaretHandle) {
-                activeCaretHandle.update(nextCaret, false);
-              }
-            } else {
-              currentInput = val;
-              setCustomInputValueWithCaret(inputEl, val, 0);
-              ensureCaretVisibleInInput(inputEl, 0);
-              if (activeCaretHandle) {
-                activeCaretHandle.update(0, false);
-              }
-            }
-          },
-          onSpace: () => {
-            if (isAdvancingAfterSpeech || !inputEl) return;
-            recordStep('first_interaction', { oncePerSession: true });
-            const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
-            const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
-            const val = inputEl.value;
-
-            if (val.length < MAX_INPUT_LENGTH) {
-              const nextVal = val.substring(0, start) + " " + val.substring(end);
-              const nextCaret = start + 1;
-              currentInput = nextVal;
-              setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
-              ensureCaretVisibleInInput(inputEl, nextCaret);
-              if (activeCaretHandle) {
-                activeCaretHandle.update(nextCaret, false);
-              }
-            }
-          },
-          onOk: async () => {
-            if (isAdvancingAfterSpeech) return;
-            if (inputEl) currentInput = inputEl.value;
-            await submitRuEnAnswer(currentInput);
-          }
+        activeCaretHandle = attachCaretDragHandle(inputEl, {
+          isEnabled: () => !isEnglishToRussian && !isAdvancingAfterSpeech && inputEl.isConnected
         });
 
-        if (kbApi && typeof kbApi.refreshShiftState === 'function') {
-          refreshShift = kbApi.refreshShiftState;
+        if (!isAdvancingAfterSpeech) {
+          setCustomInputValueWithCaret(inputEl, currentInput, currentInput.length);
+          syncInputWithoutAutoCaret(inputEl, currentInput.length);
+        }
+
+        const placeCaretAtClientX = (clientX) => {
+          if (isAdvancingAfterSpeech || typeof clientX !== 'number') return;
+          recordStep('first_interaction', { oncePerSession: true });
+          currentInput = inputEl.value;
+          const targetCaret = resolveCaretIndexFromPoint(inputEl, clientX);
+          setCustomInputValueWithCaret(inputEl, currentInput, targetCaret);
+          ensureCaretVisibleInInput(inputEl, targetCaret);
+          if (activeCaretHandle) {
+            activeCaretHandle.activateByTouch(targetCaret);
+          }
+          resetViewportPosition();
           refreshShift();
+        };
+
+        inputEl.addEventListener('click', (e) => {
+          if (isAdvancingAfterSpeech) return;
+          if (typeof e.clientX === 'number') {
+            placeCaretAtClientX(e.clientX);
+          }
+        });
+
+        inputEl.addEventListener('keydown', (e) => {
+          if (e.key !== 'Tab' && e.key !== 'Enter') {
+            e.preventDefault();
+          }
+        });
+      }
+
+      const kbApi = setupKeyboard({
+        level: currentLevel,
+        getInputState: () => {
+          if (!inputEl) {
+            return { value: currentInput, selectionStart: currentInput.length, selectionEnd: currentInput.length };
+          }
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          return {
+            value: inputEl.value,
+            selectionStart: start,
+            selectionEnd: end
+          };
+        },
+        onInput: (char) => {
+          if (isAdvancingAfterSpeech || !inputEl) return;
+          recordStep('first_interaction', { oncePerSession: true });
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          const val = inputEl.value;
+
+          if (val.length < MAX_INPUT_LENGTH) {
+            const nextVal = val.substring(0, start) + char + val.substring(end);
+            const nextCaret = start + 1;
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+            ensureCaretVisibleInInput(inputEl, nextCaret);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(nextCaret, false);
+            }
+          }
+        },
+        onBackspace: () => {
+          if (isAdvancingAfterSpeech || !inputEl) return;
+          recordStep('first_interaction', { oncePerSession: true });
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          const val = inputEl.value;
+
+          if (start !== end) {
+            const nextVal = val.substring(0, start) + val.substring(end);
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, start);
+            ensureCaretVisibleInInput(inputEl, start);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(start, false);
+            }
+          } else if (start > 0) {
+            const nextVal = val.substring(0, start - 1) + val.substring(start);
+            const nextCaret = start - 1;
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+            ensureCaretVisibleInInput(inputEl, nextCaret);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(nextCaret, false);
+            }
+          } else {
+            currentInput = val;
+            setCustomInputValueWithCaret(inputEl, val, 0);
+            ensureCaretVisibleInInput(inputEl, 0);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(0, false);
+            }
+          }
+        },
+        onSpace: () => {
+          if (isAdvancingAfterSpeech || !inputEl) return;
+          recordStep('first_interaction', { oncePerSession: true });
+          const start = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+          const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+          const val = inputEl.value;
+
+          if (val.length < MAX_INPUT_LENGTH) {
+            const nextVal = val.substring(0, start) + " " + val.substring(end);
+            const nextCaret = start + 1;
+            currentInput = nextVal;
+            setCustomInputValueWithCaret(inputEl, nextVal, nextCaret);
+            ensureCaretVisibleInInput(inputEl, nextCaret);
+            if (activeCaretHandle) {
+              activeCaretHandle.update(nextCaret, false);
+            }
+          }
+        },
+        onOk: async () => {
+          if (isAdvancingAfterSpeech) return;
+          if (inputEl) currentInput = inputEl.value;
+          await submitRuEnAnswer(currentInput);
         }
+      });
+
+      if (kbApi && typeof kbApi.refreshShiftState === 'function') {
+        refreshShift = kbApi.refreshShiftState;
+        refreshShift();
       }
     } else {
       setupOptions();
@@ -2231,1098 +2720,587 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
   }
-});
-=== FILE: src/components/wordBuilder.js ===
-// src/components/wordBuilder.js
 
-const DEFAULT_WORD_BANK = Object.freeze({
-  pronounGroupLabel: 'Местоимения',
-  pronouns: ['I', 'you', 'we', 'they', 'he', 'she', 'it'],
-  words: ['work', 'worked', 'will', 'works']
-});
+  renderTrainer();
 
-export function normalizeWordBank(rawBank) {
-  if (!rawBank || typeof rawBank !== 'object') {
-    return {
-      pronounGroupLabel: DEFAULT_WORD_BANK.pronounGroupLabel,
-      pronouns: [...DEFAULT_WORD_BANK.pronouns],
-      words: [...DEFAULT_WORD_BANK.words]
-    };
-  }
-
-  const pronouns = Array.isArray(rawBank.pronouns) && rawBank.pronouns.length > 0
-    ? rawBank.pronouns.map((w) => String(w).trim()).filter(Boolean)
-    : [...DEFAULT_WORD_BANK.pronouns];
-
-  const words = Array.isArray(rawBank.words) && rawBank.words.length > 0
-    ? rawBank.words.map((w) => String(w).trim()).filter(Boolean)
-    : [...DEFAULT_WORD_BANK.words];
-
-  return {
-    pronounGroupLabel: String(rawBank.pronounGroupLabel || DEFAULT_WORD_BANK.pronounGroupLabel),
-    pronouns,
-    words
-  };
-}
-
-export function tokensToSentence(tokens) {
-  if (!Array.isArray(tokens) || tokens.length === 0) return '';
-  return tokens
-    .map((t) => String(t).trim())
-    .filter(Boolean)
-    .join(' ')
-    .replace(/\s+([?!.,:;])/g, '$1');
-}
-
-function textToTokens(text) {
-  const normalized = String(text ?? '')
-    .replace(/\s+([?!.,:;])/g, '$1')
-    .trim();
-  if (!normalized) return [];
-  return normalized.split(/\s+/);
-}
-
-export function setupWordBuilder({
-  containerId = 'word-builder',
-  wordBank,
-  tokens = [],
-  disabled = false,
-  onChange,
-  onSubmit
-}) {
-  const container = document.getElementById(containerId);
-  if (!container) {
-    return { destroy: () => {} };
-  }
-
-  const bank = normalizeWordBank(wordBank);
-  let selectedTokens = Array.isArray(tokens)
-    ? tokens.map((t) => String(t).trim()).filter(Boolean)
-    : [];
-  let textValue = tokensToSentence(selectedTokens);
-
-  let inputEl = null;
-  let undoBtnEl = null;
-  let clearBtnEl = null;
-
-  const syncActionStates = () => {
-    const hasText = Boolean(textValue.trim());
-    if (undoBtnEl) undoBtnEl.disabled = disabled || !hasText;
-    if (clearBtnEl) clearBtnEl.disabled = disabled || !hasText;
-  };
-
-  const notifyChange = () => {
-    selectedTokens = textToTokens(textValue);
-    syncActionStates();
-    if (typeof onChange === 'function') {
-      onChange([...selectedTokens], textValue.trim());
-    }
-  };
-
-  const appendToken = (token) => {
-    if (disabled) return;
-    const cleanToken = String(token ?? '').trim();
-    if (!cleanToken) return;
-
-    const needsSpace = textValue.length > 0 && !/\s$/.test(textValue);
-    textValue = `${textValue}${needsSpace ? ' ' : ''}${cleanToken}`;
-    if (inputEl) {
-      inputEl.value = textValue;
-    }
-    notifyChange();
-  };
-
-  function render() {
-    container.innerHTML = '';
-
-    const panel = document.createElement('div');
-    panel.className = 'word-builder-panel';
-
-    inputEl = document.createElement('input');
-    inputEl.type = 'text';
-    inputEl.className = 'word-builder-input';
-    inputEl.value = textValue;
-    inputEl.disabled = disabled;
-    inputEl.autocomplete = 'off';
-    inputEl.autocorrect = 'off';
-    inputEl.autocapitalize = 'off';
-    inputEl.spellcheck = false;
-    inputEl.setAttribute('aria-label', 'Собранный ответ');
-    inputEl.placeholder = 'Нажимайте на слова ниже, чтобы собрать ответ';
-    inputEl.addEventListener('input', () => {
-      textValue = inputEl.value;
-      notifyChange();
-    });
-    inputEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !disabled) {
-        e.preventDefault();
-        const sentence = textValue.trim();
-        if (typeof onSubmit === 'function') {
-          onSubmit(textToTokens(sentence), sentence);
-        }
+  splashController = showSplashSlides({
+    onComplete: () => {
+      isSplashActive = false;
+      splashController = null;
+      resetViewportPosition();
+      if (!isTestMode) {
+        startTimer();
       }
-    });
-
-    const controls = document.createElement('div');
-    controls.className = 'word-builder-controls';
-
-    const pronounsRow = document.createElement('div');
-    pronounsRow.className = 'word-builder-pronouns-row';
-    pronounsRow.setAttribute('role', 'group');
-    pronounsRow.setAttribute('aria-label', bank.pronounGroupLabel);
-
-    bank.pronouns.forEach((pronoun) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'word-chip word-chip--pronoun';
-      btn.textContent = pronoun;
-      btn.disabled = disabled;
-      btn.addEventListener('click', () => appendToken(pronoun));
-      pronounsRow.appendChild(btn);
-    });
-
-    const wordsRow = document.createElement('div');
-    wordsRow.className = 'word-builder-words-row';
-    wordsRow.setAttribute('role', 'group');
-    wordsRow.setAttribute('aria-label', 'Слова');
-
-    bank.words.forEach((word) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'word-chip';
-      btn.textContent = word;
-      btn.disabled = disabled;
-      btn.addEventListener('click', () => appendToken(word));
-      wordsRow.appendChild(btn);
-    });
-
-    controls.appendChild(pronounsRow);
-    controls.appendChild(wordsRow);
-
-    const actions = document.createElement('div');
-    actions.className = 'word-builder-actions';
-
-    undoBtnEl = document.createElement('button');
-    undoBtnEl.type = 'button';
-    undoBtnEl.className = 'word-builder-action-btn';
-    undoBtnEl.textContent = '⌫ Шаг назад';
-    undoBtnEl.addEventListener('click', () => {
-      const tokensNow = textToTokens(textValue);
-      tokensNow.pop();
-      textValue = tokensToSentence(tokensNow);
-      if (inputEl) inputEl.value = textValue;
-      notifyChange();
-    });
-
-    clearBtnEl = document.createElement('button');
-    clearBtnEl.type = 'button';
-    clearBtnEl.className = 'word-builder-action-btn';
-    clearBtnEl.textContent = 'Очистить';
-    clearBtnEl.addEventListener('click', () => {
-      textValue = '';
-      if (inputEl) inputEl.value = '';
-      notifyChange();
-    });
-
-    const submitBtn = document.createElement('button');
-    submitBtn.type = 'button';
-    submitBtn.className = 'word-builder-action-btn word-builder-submit-btn';
-    submitBtn.textContent = '✓ Проверить';
-    submitBtn.disabled = disabled;
-    submitBtn.addEventListener('click', () => {
-      const sentence = textValue.trim();
-      if (typeof onSubmit === 'function') {
-        onSubmit(textToTokens(sentence), sentence);
-      }
-    });
-
-    actions.appendChild(undoBtnEl);
-    actions.appendChild(clearBtnEl);
-    actions.appendChild(submitBtn);
-
-    panel.appendChild(inputEl);
-    panel.appendChild(controls);
-    panel.appendChild(actions);
-    container.appendChild(panel);
-
-    syncActionStates();
-  }
-
-  render();
-
-  return {
-    setTokens(nextTokens = []) {
-      selectedTokens = Array.isArray(nextTokens)
-        ? nextTokens.map((t) => String(t).trim()).filter(Boolean)
-        : [];
-      textValue = tokensToSentence(selectedTokens);
-      if (inputEl) inputEl.value = textValue;
-      syncActionStates();
-    },
-    getTokens() {
-      return textToTokens(textValue);
-    },
-    destroy() {
-      inputEl = null;
-      undoBtnEl = null;
-      clearBtnEl = null;
-      container.innerHTML = '';
+      const inputEl = document.getElementById('answer-display');
+      syncInputWithoutAutoCaret(inputEl);
     }
-  };
-}
-=== FILE: src/components/wordBuilder.css ===
-/* src/components/wordBuilder.css */
-.mode-switch-bar {
-  display: inline-flex;
-  gap: 6px;
-  padding: 3px;
-  margin-bottom: clamp(6px, 1dvh, 10px);
-  border-radius: 10px;
-  background: var(--surface-60-elevated, rgba(148, 163, 184, 0.14));
-  border: 1px solid var(--border-30, var(--border));
-}
-
-.mode-switch-btn {
-  padding: 6px 14px;
-  border-radius: 7px;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font-size: clamp(14px, 2.2dvh, 16px);
-  font-weight: 600;
-  cursor: pointer;
-  touch-action: manipulation;
-  white-space: nowrap;
-}
-
-.mode-switch-btn.is-active {
-  background: var(--accent, #0284c7);
-  color: #fff;
-}
-
-.word-builder-progress {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  margin-bottom: clamp(6px, 1dvh, 10px);
-  padding: 7px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--border-30, var(--border));
-  background: var(--surface-60-elevated, rgba(148, 163, 184, 0.08));
-}
-
-.word-builder-progress__top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: clamp(12px, 1.9dvh, 14px);
-  font-weight: 700;
-}
-
-.word-builder-progress__count {
-  color: var(--accent, #0284c7);
-  white-space: nowrap;
-}
-
-.word-builder-progress__track {
-  width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: rgba(148, 163, 184, 0.25);
-}
-
-.word-builder-progress__fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--accent, #0284c7);
-  transition: width 0.25s ease;
-}
-
-.word-builder-panel {
-  display: flex;
-  flex-direction: column;
-  gap: clamp(8px, 1.3dvh, 12px);
-  text-align: left;
-}
-
-.word-builder-input {
-  width: 100%;
-  min-height: clamp(52px, 7.6dvh, 66px);
-  padding: 10px 14px;
-  border-radius: 12px;
-  border: 1.5px solid var(--border-30, var(--border));
-  background: var(--bg);
-  color: var(--text-h);
-  font-size: clamp(18px, 2.8dvh, 23px);
-  font-weight: 600;
-  line-height: 1.25;
-  box-sizing: border-box;
-  outline: none;
-}
-
-.word-builder-input:focus {
-  border-color: var(--accent, #0284c7);
-  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.18);
-}
-
-.word-builder-input::placeholder {
-  font-size: clamp(15px, 2.3dvh, 19px);
-  font-weight: 400;
-  opacity: 0.65;
-}
-
-.word-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: clamp(42px, 6.2dvh, 52px);
-  padding: 9px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--border-30, var(--border));
-  background: var(--bg);
-  color: var(--text-h);
-  font-size: clamp(17px, 2.7dvh, 22px);
-  font-weight: 700;
-  line-height: 1.15;
-  cursor: pointer;
-  touch-action: manipulation;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
-  box-sizing: border-box;
-}
-
-.word-chip:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-.word-builder-controls {
-  display: flex;
-  flex-direction: column;
-  gap: clamp(8px, 1.2dvh, 10px);
-  width: 100%;
-}
-
-/* Первый ряд: местоимения I you we they he she it */
-.word-builder-pronouns-row {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: clamp(4px, 1vw, 8px);
-  width: 100%;
-}
-
-.word-chip--pronoun {
-  min-width: 0;
-  padding: 9px 4px;
-  font-size: clamp(15px, 2.4dvh, 20px);
-  border-color: var(--accent-border, rgba(2, 132, 199, 0.45));
-  background: var(--accent-bg, rgba(2, 132, 199, 0.1));
-}
-
-.word-builder-words-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-@media (max-width: 360px) {
-  .word-builder-pronouns-row {
-    grid-template-columns: repeat(7, minmax(42px, 1fr));
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: 2px;
-  }
-}
-
-.word-builder-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 2px;
-}
-
-.word-builder-action-btn {
-  flex: 1;
-  min-height: clamp(44px, 6.4dvh, 54px);
-  padding: 10px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  font-size: clamp(15px, 2.3dvh, 18px);
-  font-weight: 700;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.word-builder-submit-btn {
-  flex: 2;
-  background: var(--accent, #0284c7);
-  color: #fff;
-  border-color: transparent;
-}
-
-.header-nav-pills {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.header-nav-pill {
-  padding: 2px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border-30, var(--border));
-  background: var(--surface-60-elevated, rgba(148, 163, 184, 0.14));
-  color: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.header-nav-pill.is-active {
-  background: var(--accent, #0284c7);
-  border-color: transparent;
-  color: #fff;
-}
-=== FILE: src/components/keyboard.js ===
-// src/components/keyboard.js
-import { getKeyboardRowsForLevel } from '../levels/registry.js';
-
-function shouldAutoCapitalize(getInputState) {
-  if (typeof getInputState !== 'function') {
-    return true;
-  }
-
-  const state = getInputState();
-  if (!state) return true;
-
-  const value = String(state.value ?? '');
-  const start = typeof state.selectionStart === 'number' ? state.selectionStart : value.length;
-  const end = typeof state.selectionEnd === 'number' ? state.selectionEnd : start;
-
-  if (start !== end) {
-    return false;
-  }
-
-  if (start === 0) {
-    return true;
-  }
-
-  const textBeforeCursor = value.slice(0, start);
-  return /[.!?]\s+$/.test(textBeforeCursor);
-}
-
-export function setupKeyboard({ level = 1, rows, getInputState, onInput, onBackspace, onSpace, onOk }) {
-  const rowsData = Array.isArray(rows) && rows.length > 0
-    ? rows
-    : getKeyboardRowsForLevel(level);
-
-  const kbContainer = document.getElementById('keyboard');
-  if (!kbContainer) {
-    return { refreshShiftState: () => {} };
-  }
-  kbContainer.innerHTML = '';
-
-  const oldActionContainer = kbContainer.nextElementSibling;
-  if (oldActionContainer && (oldActionContainer.tagName === 'DIV' || oldActionContainer.style)) {
-    oldActionContainer.style.display = 'none';
-  }
-
-  let manualShiftOverride = null;
-
-  function isUpperCaseActive() {
-    if (manualShiftOverride !== null) {
-      return manualShiftOverride;
-    }
-    return shouldAutoCapitalize(getInputState);
-  }
-
-  function syncShiftVisual(shiftBtn) {
-    if (!shiftBtn) return;
-    const upper = isUpperCaseActive();
-    shiftBtn.setAttribute('data-shift-active', upper ? 'true' : 'false');
-    shiftBtn.setAttribute('aria-pressed', upper ? 'true' : 'false');
-    shiftBtn.style.background = '';
-    shiftBtn.style.color = '';
-  }
-
-  let shiftButtonRef = null;
-
-  function refreshShiftState() {
-    if (manualShiftOverride !== null && shouldAutoCapitalize(getInputState) && (!getInputState || getInputState().value === '')) {
-      manualShiftOverride = null;
-    }
-    syncShiftVisual(shiftButtonRef);
-    kbContainer.querySelectorAll('.kb-letter-btn').forEach((btn) => {
-      const baseChar = btn.getAttribute('data-key');
-      if (baseChar) {
-        btn.textContent = isUpperCaseActive() ? baseChar.toUpperCase() : baseChar;
-      }
-    });
-  }
-
-  function renderRows() {
-    kbContainer.innerHTML = '';
-    shiftButtonRef = null;
-
-    rowsData.forEach(rowKeys => {
-      if (rowKeys.length === 0) return;
-
-      const rowDiv = document.createElement('div');
-      rowDiv.className = 'kb-row';
-
-      rowKeys.forEach(key => {
-        const btn = document.createElement('button');
-        btn.className = 'kb-btn';
-
-        if (key === 'shift') {
-          btn.textContent = '⇧';
-          btn.classList.add('kb-shift-btn');
-          shiftButtonRef = btn;
-          syncShiftVisual(btn);
-          btn.onclick = () => {
-            manualShiftOverride = !isUpperCaseActive();
-            refreshShiftState();
-          };
-        } else if (key === 'backspace') {
-          btn.textContent = '⌫';
-
-          let backspaceInterval = null;
-          let backspaceTimeout = null;
-
-          const runBackspace = () => {
-            onBackspace();
-            manualShiftOverride = null;
-            refreshShiftState();
-          };
-
-          const startDeleting = (e) => {
-            e.preventDefault();
-            runBackspace();
-
-            backspaceTimeout = setTimeout(() => {
-              backspaceInterval = setInterval(() => {
-                runBackspace();
-              }, 100);
-            }, 500);
-          };
-
-          const stopDeleting = () => {
-            clearTimeout(backspaceTimeout);
-            clearInterval(backspaceInterval);
-          };
-
-          btn.addEventListener('mousedown', startDeleting);
-          btn.addEventListener('mouseup', stopDeleting);
-          btn.addEventListener('mouseleave', stopDeleting);
-
-          btn.addEventListener('touchstart', startDeleting);
-          btn.addEventListener('touchend', stopDeleting);
-          btn.addEventListener('touchcancel', stopDeleting);
-        } else if (key === 'space') {
-          btn.textContent = 'пробел';
-          btn.style.flex = '2';
-          btn.onclick = () => {
-            onSpace();
-            manualShiftOverride = null;
-            refreshShiftState();
-          };
-        } else if (key === 'ok') {
-          btn.textContent = '✓';
-          btn.classList.add('kb-ok-btn');
-          btn.style.flex = '1';
-          btn.style.fontWeight = 'bold';
-          btn.onclick = () => onOk();
-        } else if (key === "'" || key === '?') {
-          btn.textContent = key;
-          btn.style.flex = '1';
-          btn.addEventListener('click', () => {
-            onInput(key);
-            manualShiftOverride = null;
-            refreshShiftState();
-          });
-        } else {
-          const char = key;
-          btn.classList.add('kb-letter-btn');
-          btn.setAttribute('data-key', char);
-          btn.textContent = isUpperCaseActive() ? char.toUpperCase() : char;
-          btn.addEventListener('click', () => {
-            const charToAdd = isUpperCaseActive() ? char.toUpperCase() : char;
-            onInput(charToAdd);
-            manualShiftOverride = null;
-            refreshShiftState();
-          });
-        }
-        rowDiv.appendChild(btn);
-      });
-      kbContainer.appendChild(rowDiv);
-    });
-  }
-
-  renderRows();
-
-  return {
-    refreshShiftState
-  };
-}
-=== FILE: src/utils/answerChecker.js ===
-// src/utils/answerChecker.js
-
-const IRREGULAR_CONTRACTIONS_TO_FULL = [
-  { pattern: /\bwon't\b/g, replacement: 'will not' },
-  { pattern: /\bcan't\b/g, replacement: 'cannot' },
-  { pattern: /\bcan not\b/g, replacement: 'cannot' },
-  { pattern: /\bshan't\b/g, replacement: 'shall not' },
-  { pattern: /\blet's\b/g, replacement: 'let us' }
-];
-
-const REGULAR_CONTRACTION_RULES = [
-  // Отрицательные стяжения вида don't / doesn't / didn't / isn't / aren't / wasn't / weren't / haven't / hasn't / hadn't / wouldn't / couldn't / shouldn't / mustn't
-  { pattern: /\b([a-z]+)n't\b/g, replacement: '$1 not' },
-  // Личные местоимения + be / will / have / would
-  { pattern: /\bi'm\b/g, replacement: 'i am' },
-  { pattern: /\b(he|she|it)'s\b/g, replacement: '$1 is' },
-  { pattern: /\b(we|you|they)'re\b/g, replacement: '$1 are' },
-  { pattern: /\b([a-z]+)'ll\b/g, replacement: '$1 will' },
-  { pattern: /\b([a-z]+)'ve\b/g, replacement: '$1 have' },
-  { pattern: /\b([a-z]+)'d\b/g, replacement: '$1 would' }
-];
-
-/**
- * Убирает лишние пробелы, унифицирует апострофы и убирает случайную точку в конце.
- */
-export function normalizeTranslationInput(rawText) {
-  return String(rawText ?? '')
-    .replace(/[\u2018\u2019`´]/g, "'")
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/\s*'\s*/g, "'")
-    .replace(/\s*\?\s*/g, '?')
-    .replace(/\.+$/g, '')
-    .trim();
-}
-
-/**
- * Приводит английскую фразу к каноническому виду для сравнения:
- * разворачивает сокращения (don't -> do not, won't -> will not, doesn't -> does not и т.д.)
- * и нормализует пробелы и регистр.
- */
-export function canonicalizeEnglishPhrase(rawText) {
-  let normalized = normalizeTranslationInput(rawText).toLowerCase();
-
-  for (const rule of IRREGULAR_CONTRACTIONS_TO_FULL) {
-    normalized = normalized.replace(rule.pattern, rule.replacement);
-  }
-
-  for (const rule of REGULAR_CONTRACTION_RULES) {
-    normalized = normalized.replace(rule.pattern, rule.replacement);
-  }
-
-  return normalized.replace(/\s+/g, ' ').trim();
-}
-
-/**
- * Проверяет, что если в эталонном ответе есть местоимение "I",
- * то в вводе пользователя все отдельные токены "i" написаны с заглавной буквы "I".
- */
-export function hasValidPronounCapitalization(userInput, expectedAnswer) {
-  const normalizedUser = normalizeTranslationInput(userInput);
-  const normalizedExpected = normalizeTranslationInput(expectedAnswer);
-
-  const expectedHasPronounI = /\bI\b/.test(normalizedExpected);
-  if (!expectedHasPronounI) {
-    return true;
-  }
-
-  // Ищем все отдельные слова i / I в обоих регистрах (флаг 'gi')
-  const userPronounMatches = normalizedUser.match(/\bi\b/gi) || [];
-  if (userPronounMatches.length === 0) {
-    return false;
-  }
-
-  return userPronounMatches.every((token) => token === 'I');
-}
-
-/**
- * Полная проверка ответа пользователя с возвратом результата и опциональной подсказки.
- */
-export function evaluateTranslationAnswer(userInput, expectedAnswer) {
-  const normalizedUser = normalizeTranslationInput(userInput);
-  const normalizedExpected = normalizeTranslationInput(expectedAnswer);
-
-  if (!normalizedUser || !normalizedExpected) {
-    return { isCorrect: false, hint: '' };
-  }
-
-  const canonicalUser = canonicalizeEnglishPhrase(normalizedUser);
-  const canonicalExpected = canonicalizeEnglishPhrase(normalizedExpected);
-
-  if (canonicalUser !== canonicalExpected) {
-    return { isCorrect: false, hint: '' };
-  }
-
-  if (!hasValidPronounCapitalization(normalizedUser, normalizedExpected)) {
-    return {
-      isCorrect: false,
-      hint: 'Местоимение «I» в английском всегда пишется с большой буквы'
-    };
-  }
-
-  return { isCorrect: true, hint: '' };
-}
-
-/**
- * Булева обёртка для обратной совместимости.
- */
-export function isTranslationAnswerCorrect(userInput, expectedAnswer) {
-  return evaluateTranslationAnswer(userInput, expectedAnswer).isCorrect;
-}
-=== FILE: src/utils/inputHint.js ===
-// src/utils/inputHint.js
-
-/**
- * Базовые стандартизированные подсказки для поля ввода перевода.
- * Показываются только до достижения порога правильных ответов, после чего поле остаётся чистым.
- */
-const DEFAULT_INPUT_HINTS = Object.freeze({
-  ruEn: 'Введите перевод на английском...',
-  enRu: 'Введите перевод на русском...'
+  });
 });
+=== FILE: ./src/utils/funnelTracker.js ===
+// src/utils/funnelTracker.js
+import { doc, setDoc, increment, serverTimestamp } from 'firebase/firestore';
+import { db, isProductionHost } from '../firebase.js';
+import { getLocalDateKey } from './statsTracker.js';
+import {
+  FUNNEL_CORE_STEP_KEYS,
+  extractAdAttribution,
+  sanitizeKeyPart
+} from './funnelSchema.js';
 
-const STARTER_HINT_MAX_CORRECT = 5;
+const SESSION_STORAGE_KEY = 'rkai_funnel_sid_v1';
+const ATTRIBUTION_STORAGE_KEY = 'rkai_funnel_attr_v1';
+const SEEN_STEPS_KEY = 'rkai_funnel_seen_v1';
+const PENDING_DELTAS_KEY = 'rkai_funnel_pending_v1';
+const DIAGNOSTIC_STORAGE_KEY = 'rkai_funnel_diag_v1';
+const DEBUG_FLAG_KEY = 'rkai_funnel_debug';
+const FLUSH_DEBOUNCE_MS = 3500;
+const MAX_BATCH_DATES = 25;
 
-/**
- * Возвращает текст подсказки (placeholder) для поля ввода ответа.
- *
- * @param {object} options
- * @param {boolean} [options.isEnglishToRussian=false]
- * @param {boolean} [options.isTestMode=false]
- * @param {number} [options.correctAnswersCount=0]
- * @param {number} [options.maxCorrectAnswers=5]
- * @returns {string}
- */
-export function getAnswerInputPlaceholder({
-  isEnglishToRussian = false,
-  isTestMode = false,
-  correctAnswersCount = 0,
-  maxCorrectAnswers = STARTER_HINT_MAX_CORRECT
-} = {}) {
-  if (isTestMode) {
-    return '';
-  }
+export const FUNNEL_STEPS = Object.freeze([
+  ...FUNNEL_CORE_STEP_KEYS,
+  'words_stage_opened',
+  'letters_mode_opened',
+  'intro_opened',
+  'splash_shown',
+  'splash_completed',
+  'test_started',
+  'test_aborted',
+  'test_passed',
+  'auth_prompt_shown',
+  'auth_prompt_dismissed',
+  'auth_modal_cancelled',
+  'auth_submit_error'
+]);
 
-  const safeCorrectCount = Math.max(0, Number(correctAnswersCount) || 0);
-  const threshold = Math.max(0, Number(maxCorrectAnswers) || 0);
+let flushTimerId = null;
+let isFlushing = false;
+let lifecycleBound = false;
 
-  if (safeCorrectCount >= threshold) {
-    return '';
-  }
-
-  return isEnglishToRussian
-    ? DEFAULT_INPUT_HINTS.enRu
-    : DEFAULT_INPUT_HINTS.ruEn;
-}
-
-/**
- * Возвращает доступную метку (aria-label) для экранных читалок и ассистентов.
- *
- * @param {object} options
- * @param {string} [options.sourcePhrase='']
- * @param {boolean} [options.isEnglishToRussian=false]
- * @returns {string}
- */
-export function getAnswerInputAriaLabel({
-  sourcePhrase = '',
-  isEnglishToRussian = false
-} = {}) {
-  const directionLabel = isEnglishToRussian
-    ? 'Перевод на русский язык'
-    : 'Перевод на английский язык';
-
-  const cleanSource = String(sourcePhrase || '').trim();
-  return cleanSource ? `${directionLabel}: ${cleanSource}` : directionLabel;
-}
-=== FILE: src/config/gameConfig.js ===
-// src/config/gameConfig.js
-import { doc, getDoc, setDoc } from "firebase/firestore";
-import { db } from "../firebase.js";
-
-export const DEFAULT_GAME_CONFIG = Object.freeze({
-  stepPerStyleLevel: 5,
-  baseStyleLevel: 10,
-  stepPerElementLevel: 5,
-  testQuestionCount: 30,
-  testTimeSeconds: 120,
-  testPassThreshold: 0.9,
-  readinessWindowSize: 20,
-  readinessPauseThresholdSeconds: 25,
-  maxElementLevel: 7,
-  levelTestSettings: Object.freeze({})
-});
-
-export const gameConfig = {
-  ...DEFAULT_GAME_CONFIG,
-  levelTestSettings: {}
-};
-
-function sanitizePositiveInt(value, fallback, min = 1) {
-  const num = Number(value);
-  if (!Number.isFinite(num) || num < min) {
-    return fallback;
-  }
-  return Math.floor(num);
-}
-
-function sanitizeNonNegativeInt(value, fallback, min = 0) {
-  const num = Number(value);
-  if (!Number.isFinite(num) || num < min) {
-    return fallback;
-  }
-  return Math.floor(num);
-}
-
-function normalizeLevelKey(level) {
-  const num = Number(level);
-  if (!Number.isFinite(num) || num < 1) return null;
-  return String(Math.floor(num));
-}
-
-/**
- * Нормализует карту настроек тестов по уровням:
- * { "1": { questionCount: 20, timeSeconds: 90 }, ... }
- */
-export function normalizeLevelTestSettings(rawMap = {}, fallbackConfig = DEFAULT_GAME_CONFIG) {
-  const result = {};
-  if (!rawMap || typeof rawMap !== "object") {
-    return result;
-  }
-
-  const defaultQ = sanitizePositiveInt(
-    fallbackConfig.testQuestionCount,
-    DEFAULT_GAME_CONFIG.testQuestionCount,
-    1
-  );
-  const defaultSec = sanitizePositiveInt(
-    fallbackConfig.testTimeSeconds,
-    DEFAULT_GAME_CONFIG.testTimeSeconds,
-    10
-  );
-
-  for (const [key, entry] of Object.entries(rawMap)) {
-    const lvlKey = normalizeLevelKey(key);
-    if (!lvlKey || !entry || typeof entry !== "object") continue;
-
-    result[lvlKey] = {
-      questionCount: sanitizePositiveInt(entry.questionCount, defaultQ, 1),
-      timeSeconds: sanitizePositiveInt(entry.timeSeconds, defaultSec, 10)
-    };
-  }
-
-  return result;
-}
-
-/**
- * Возвращает параметры теста { questionCount, timeSeconds } для конкретного уровня.
- * Если для уровня нет индивидуальной настройки — берёт общие значения из gameConfig.
- */
-export function getTestSettingsForLevel(level = 1, cfg = gameConfig) {
-  const safeCfg = cfg || gameConfig;
-  const fallbackQ = sanitizePositiveInt(
-    safeCfg.testQuestionCount,
-    DEFAULT_GAME_CONFIG.testQuestionCount,
-    1
-  );
-  const fallbackSec = sanitizePositiveInt(
-    safeCfg.testTimeSeconds,
-    DEFAULT_GAME_CONFIG.testTimeSeconds,
-    10
-  );
-
-  const lvlKey = normalizeLevelKey(level);
-  const levelMap = safeCfg.levelTestSettings && typeof safeCfg.levelTestSettings === "object"
-    ? safeCfg.levelTestSettings
-    : {};
-
-  if (lvlKey && levelMap[lvlKey]) {
-    return {
-      questionCount: sanitizePositiveInt(levelMap[lvlKey].questionCount, fallbackQ, 1),
-      timeSeconds: sanitizePositiveInt(levelMap[lvlKey].timeSeconds, fallbackSec, 10)
-    };
-  }
-
-  return {
-    questionCount: fallbackQ,
-    timeSeconds: fallbackSec
-  };
-}
-
-export function applyGameSettings(rawData = {}) {
-  const safeData = rawData && typeof rawData === "object" ? rawData : {};
-
-  gameConfig.stepPerStyleLevel = sanitizePositiveInt(
-    safeData.stepPerStyleLevel,
-    DEFAULT_GAME_CONFIG.stepPerStyleLevel,
-    1
-  );
-  gameConfig.baseStyleLevel = sanitizeNonNegativeInt(
-    safeData.baseStyleLevel,
-    DEFAULT_GAME_CONFIG.baseStyleLevel,
-    0
-  );
-  gameConfig.stepPerElementLevel = sanitizePositiveInt(
-    safeData.stepPerElementLevel,
-    DEFAULT_GAME_CONFIG.stepPerElementLevel,
-    1
-  );
-  gameConfig.testQuestionCount = sanitizePositiveInt(
-    safeData.testQuestionCount,
-    DEFAULT_GAME_CONFIG.testQuestionCount,
-    1
-  );
-  gameConfig.testTimeSeconds = sanitizePositiveInt(
-    safeData.testTimeSeconds,
-    DEFAULT_GAME_CONFIG.testTimeSeconds,
-    10
-  );
-  gameConfig.readinessPauseThresholdSeconds = sanitizePositiveInt(
-    safeData.readinessPauseThresholdSeconds,
-    DEFAULT_GAME_CONFIG.readinessPauseThresholdSeconds,
-    5
-  );
-  gameConfig.levelTestSettings = normalizeLevelTestSettings(
-    safeData.levelTestSettings,
-    gameConfig
-  );
-
-  return gameConfig;
-}
-
-export async function loadGameSettings() {
+function safeSessionGet(key) {
   try {
-    const settingsRef = doc(db, "settings", "game");
-    const docSnap = await getDoc(settingsRef);
-    if (docSnap.exists()) {
-      applyGameSettings(docSnap.data());
-    }
-  } catch (err) {
-    console.warn("Не удалось загрузить настройки из Firestore:", err.message);
+    return sessionStorage.getItem(key);
+  } catch (_) {
+    return null;
   }
-  return gameConfig;
 }
 
-export async function saveGameSettings(nextValues = {}) {
-  const mergedLevelTestSettings = nextValues.levelTestSettings !== undefined
-    ? normalizeLevelTestSettings(nextValues.levelTestSettings, {
-        testQuestionCount: nextValues.testQuestionCount ?? gameConfig.testQuestionCount,
-        testTimeSeconds: nextValues.testTimeSeconds ?? gameConfig.testTimeSeconds
-      })
-    : normalizeLevelTestSettings(gameConfig.levelTestSettings, gameConfig);
+function safeSessionSet(key, val) {
+  try {
+    sessionStorage.setItem(key, val);
+  } catch (_) {}
+}
 
-  const normalized = {
-    stepPerStyleLevel: sanitizePositiveInt(
-      nextValues.stepPerStyleLevel,
-      gameConfig.stepPerStyleLevel,
-      1
-    ),
-    baseStyleLevel: sanitizeNonNegativeInt(
-      nextValues.baseStyleLevel,
-      gameConfig.baseStyleLevel,
+function isDebugFunnelEnabled() {
+  try {
+    return localStorage.getItem(DEBUG_FLAG_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function shouldTrackFunnel(meta = {}) {
+  return isProductionHost() || meta?.forceInDev === true || isDebugFunnelEnabled();
+}
+
+function getOrCreateSessionId() {
+  let sid = safeSessionGet(SESSION_STORAGE_KEY);
+  if (!sid) {
+    sid = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    safeSessionSet(SESSION_STORAGE_KEY, sid);
+  }
+  return sid;
+}
+
+function getOrCreateAttribution() {
+  try {
+    const raw = safeSessionGet(ATTRIBUTION_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.source) return parsed;
+    }
+  } catch (_) {}
+
+  const attr = extractAdAttribution();
+  safeSessionSet(ATTRIBUTION_STORAGE_KEY, JSON.stringify(attr));
+  return attr;
+}
+
+export function detectTrafficSource() {
+  return getOrCreateAttribution().source || 'direct';
+}
+
+function readSeenSteps() {
+  try {
+    const raw = safeSessionGet(SEEN_STEPS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function writeSeenSteps(setObj) {
+  safeSessionSet(SEEN_STEPS_KEY, JSON.stringify(Array.from(setObj).slice(-160)));
+}
+
+function readPendingDeltas() {
+  try {
+    const raw = localStorage.getItem(PENDING_DELTAS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function writePendingDeltas(mapObj) {
+  try {
+    const keys = Object.keys(mapObj || {});
+    if (keys.length === 0) {
+      localStorage.removeItem(PENDING_DELTAS_KEY);
+      return;
+    }
+    localStorage.setItem(PENDING_DELTAS_KEY, JSON.stringify(mapObj));
+  } catch (_) {}
+}
+
+function addPendingDelta(dateKey, fieldPath, delta = 1) {
+  const pending = readPendingDeltas();
+  if (!pending[dateKey]) pending[dateKey] = {};
+  pending[dateKey][fieldPath] = (pending[dateKey][fieldPath] || 0) + delta;
+  writePendingDeltas(pending);
+}
+
+function saveDiagnostic(patch) {
+  try {
+    const prevRaw = localStorage.getItem(DIAGNOSTIC_STORAGE_KEY);
+    const prev = prevRaw ? JSON.parse(prevRaw) : {};
+    const next = {
+      ...prev,
+      ...patch,
+      updatedAtIso: new Date().toISOString()
+    };
+    localStorage.setItem(DIAGNOSTIC_STORAGE_KEY, JSON.stringify(next));
+  } catch (_) {}
+}
+
+export function getFunnelDiagnostics() {
+  try {
+    const raw = localStorage.getItem(DIAGNOSTIC_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const pending = readPendingDeltas();
+    const pendingCount = Object.values(pending).reduce(
+      (acc, fields) => acc + Object.values(fields || {}).reduce((s, n) => s + (Number(n) || 0), 0),
       0
-    ),
-    stepPerElementLevel: sanitizePositiveInt(
-      nextValues.stepPerElementLevel,
-      gameConfig.stepPerElementLevel,
-      1
-    ),
-    testQuestionCount: sanitizePositiveInt(
-      nextValues.testQuestionCount,
-      gameConfig.testQuestionCount,
-      1
-    ),
-    testTimeSeconds: sanitizePositiveInt(
-      nextValues.testTimeSeconds,
-      gameConfig.testTimeSeconds,
-      10
-    ),
-    readinessPauseThresholdSeconds: sanitizePositiveInt(
-      nextValues.readinessPauseThresholdSeconds,
-      gameConfig.readinessPauseThresholdSeconds,
-      5
-    ),
-    levelTestSettings: mergedLevelTestSettings
-  };
-
-  const settingsRef = doc(db, "settings", "game");
-  await setDoc(settingsRef, normalized, { merge: true });
-  applyGameSettings(normalized);
-  return gameConfig;
+    );
+    return {
+      lastFlushOkAt: parsed.lastFlushOkAt || null,
+      lastError: parsed.lastError || null,
+      pendingDeltasCount: pendingCount,
+      trackingActive: shouldTrackFunnel()
+    };
+  } catch (_) {
+    return {
+      lastFlushOkAt: null,
+      lastError: null,
+      pendingDeltasCount: 0,
+      trackingActive: false
+    };
+  }
 }
 
-loadGameSettings();
-
-export function calculateStyleLevel(totalCorrect) {
-  const safeCorrect = Math.max(0, Number(totalCorrect) || 0);
-  const base = sanitizeNonNegativeInt(gameConfig.baseStyleLevel, DEFAULT_GAME_CONFIG.baseStyleLevel, 0);
-  return base + Math.floor(safeCorrect / gameConfig.stepPerStyleLevel);
+function getPlatformBucket() {
+  if (typeof navigator === 'undefined') return 'other';
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
+  if (/Android/i.test(ua)) return 'android';
+  return 'desktop';
 }
 
-/**
- * Все 7 уровней элементов интерфейса объединены в один максимальный уровень,
- * чтобы элементы отображались сразу независимо от числа выполненных заданий.
- */
-export function getUnifiedElementLevel(cfg = gameConfig) {
-  const safeCfg = cfg || gameConfig;
-  return sanitizePositiveInt(
-    safeCfg.maxElementLevel,
-    DEFAULT_GAME_CONFIG.maxElementLevel,
-    1
+function isStandalonePwa() {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia?.('(display-mode: standalone)')?.matches === true ||
+    window.navigator?.standalone === true
   );
 }
 
-export function calculateElementLevel(_totalCorrect) {
-  return getUnifiedElementLevel(gameConfig);
+export function trackFunnelStep(step, { oncePerSession = true, meta = {} } = {}) {
+  if (!step || typeof window === 'undefined') return;
+  if (!shouldTrackFunnel(meta)) return;
+
+  const sid = getOrCreateSessionId();
+  const dedupeKey = `${sid}:${step}:${meta?.dedupeSuffix || ''}`;
+
+  if (oncePerSession) {
+    const seen = readSeenSteps();
+    if (seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
+    writeSeenSteps(seen);
+  }
+
+  const dateKey = getLocalDateKey();
+  const attr = getOrCreateAttribution();
+  const sourceKey = sanitizeKeyPart(attr.source, 'direct', 32);
+  const campaignKey = sanitizeKeyPart(attr.campaign, 'none', 32);
+  const sourceCampaignKey = campaignKey !== 'none' ? `${sourceKey}__${campaignKey}` : sourceKey;
+  const platform = getPlatformBucket();
+
+  addPendingDelta(dateKey, `steps.${step}`, 1);
+  addPendingDelta(dateKey, `sources.${sourceKey}.${step}`, 1);
+  addPendingDelta(dateKey, `sourceCampaigns.${sourceCampaignKey}.${step}`, 1);
+  addPendingDelta(dateKey, `platforms.${platform}`, 1);
+
+  if (step === 'landing_open') {
+    addPendingDelta(dateKey, `clickIds.${sanitizeKeyPart(attr.clickId, 'none', 16)}`, 1);
+    if (isStandalonePwa()) {
+      addPendingDelta(dateKey, 'pwaStandaloneOpens', 1);
+    }
+  }
+
+  if (meta?.method) {
+    const methodKey = sanitizeKeyPart(meta.method, 'unknown', 24);
+    addPendingDelta(dateKey, `authMethods.${methodKey}`, 1);
+  }
+
+  scheduleFlush();
 }
-=== FILE: index.html ===
-<!DOCTYPE html>
-<html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Pareto English — Тренажер английского языка</title>
-    <meta name="description" content="Бесплатный онлайн-тренажёр английского языка по принципу Парето: доводите базовые грамматические конструкции и перевод до автоматизма." />
 
-    <!-- Управление индексацией (синхронизируется по хосту в src/utils/indexingControl.js и при сборке) -->
-    <meta id="pareto-robots-meta" name="robots" content="noindex, nofollow, noarchive, nosnippet" />
-    <link id="pareto-canonical-link" rel="canonical" href="https://eng80.com/" />
+export function trackFunnelExit(lastStep) {
+  if (!lastStep || typeof window === 'undefined') return;
+  if (!shouldTrackFunnel()) return;
 
-    <!-- OpenGraph метатеги для корректных превью -->
-    <meta property="og:type" content="website" />
-    <meta property="og:locale" content="ru_RU" />
-    <meta property="og:site_name" content="Pareto English" />
-    <meta property="og:title" content="Pareto English — Тренажер английского языка" />
-    <meta property="og:description" content="Бесплатный онлайн-тренажёр английского языка по принципу Парето: доводите базовые грамматические конструкции и перевод до автоматизма." />
-    <meta property="og:url" content="https://eng80.com/" />
-    <meta property="og:image" content="https://eng80.com/icon-512.png" />
+  const sid = getOrCreateSessionId();
+  const exitKey = `${sid}:exit:${lastStep}`;
+  const seen = readSeenSteps();
+  if (seen.has(exitKey)) return;
+  seen.add(exitKey);
+  writeSeenSteps(seen);
 
-    <!-- Подключение PWA манифеста -->
-    <link rel="manifest" href="/manifest.json" />
+  const dateKey = getLocalDateKey();
+  const attr = getOrCreateAttribution();
+  const sourceKey = sanitizeKeyPart(attr.source, 'direct', 32);
+  const stepKey = sanitizeKeyPart(lastStep, 'landing_open', 32);
 
-    <!-- Настройка цвета темы для браузера -->
-    <meta name="theme-color" content="#0284c7" />
+  addPendingDelta(dateKey, `exitAt.${stepKey}`, 1);
+  addPendingDelta(dateKey, `sourceExits.${sourceKey}.${stepKey}`, 1);
+  void flushFunnelNow();
+}
 
-    <!-- Настройки для iOS (Apple) -->
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Pareto English" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
-  </head>
-  <body data-level="0">
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
-</html>
-=== FILE: src/style.css ===
+function scheduleFlush() {
+  if (flushTimerId) return;
+  flushTimerId = setTimeout(() => {
+    flushTimerId = null;
+    void flushFunnelNow();
+  }, FLUSH_DEBOUNCE_MS);
+}
+
+export async function flushFunnelNow() {
+  if (isFlushing) return;
+  const pending = readPendingDeltas();
+  const dateKeys = Object.keys(pending);
+  if (dateKeys.length === 0) return;
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+  isFlushing = true;
+  try {
+    const nextPending = { ...pending };
+    for (const dateKey of dateKeys.slice(0, MAX_BATCH_DATES)) {
+      const fields = nextPending[dateKey];
+      if (!fields || typeof fields !== 'object') continue;
+
+      const payload = {
+        date: dateKey,
+        updatedAt: serverTimestamp()
+      };
+
+      let hasIncrements = false;
+      for (const [path, val] of Object.entries(fields)) {
+        const num = Number(val) || 0;
+        if (num > 0) {
+          payload[path] = increment(num);
+          hasIncrements = true;
+        }
+      }
+
+      if (!hasIncrements) {
+        delete nextPending[dateKey];
+        continue;
+      }
+
+      const ref = doc(db, 'funnelDaily', dateKey);
+      await setDoc(ref, payload, { merge: true });
+      delete nextPending[dateKey];
+      writePendingDeltas(nextPending);
+    }
+    saveDiagnostic({ lastFlushOkAt: new Date().toISOString(), lastError: null });
+  } catch (err) {
+    saveDiagnostic({
+      lastError: String(err?.code || err?.message || err || 'firestore_write_failed').slice(0, 180)
+    });
+  } finally {
+    isFlushing = false;
+  }
+}
+
+export function initFunnelLifecycle(getLastStepFn) {
+  if (lifecycleBound || typeof window === 'undefined') return;
+  lifecycleBound = true;
+
+  getOrCreateAttribution();
+  trackFunnelStep('landing_open', { oncePerSession: true });
+
+  const handleExit = () => {
+    const lastStep = typeof getLastStepFn === 'function' ? getLastStepFn() : 'landing_open';
+    trackFunnelExit(lastStep);
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      handleExit();
+    } else if (document.visibilityState === 'visible') {
+      void flushFunnelNow();
+    }
+  });
+
+  window.addEventListener('pagehide', handleExit);
+  window.addEventListener('online', () => {
+    void flushFunnelNow();
+  });
+}
+=== FILE: ./src/utils/funnelSchema.js ===
+// src/utils/funnelSchema.js
+
+export const FUNNEL_STEP_DEFINITIONS = Object.freeze([
+  { key: 'landing_open', label: '1. Заход по ссылке / рекламе', core: true },
+  { key: 'first_task_shown', label: '2. Показано 1-е задание', core: true },
+  { key: 'first_interaction', label: '3. Первое действие на экране', core: true },
+  { key: 'first_answer_submit', label: '4. Первая попытка ответа', core: true },
+  { key: 'first_correct_answer', label: '5. Первый верный ответ', core: true },
+  { key: 'auth_entry_clicked', label: '6. Нажали «Регистрация / Войти»', core: true },
+  { key: 'auth_modal_opened', label: '7. Открыто окно входа/рег.', core: true },
+  { key: 'auth_method_selected', label: '8. Выбран способ входа', core: true },
+  { key: 'auth_success', label: '9. Успешная рег. / вход', core: true }
+]);
+
+export const FUNNEL_CORE_STEP_KEYS = Object.freeze(
+  FUNNEL_STEP_DEFINITIONS.filter((s) => s.core).map((s) => s.key)
+);
+
+export const FUNNEL_SIGNAL_LABELS = Object.freeze({
+  registration_success: 'Новые регистрации',
+  login_success: 'Повторные входы',
+  words_stage_opened: 'Перешли на этап «Слова»',
+  letters_mode_opened: 'Открыли режим «Буквы»',
+  intro_opened: 'Открыли презентацию',
+  test_started: 'Начали тест уровня',
+  test_aborted: 'Прервали тест',
+  test_passed: 'Прошли тест уровня',
+  auth_prompt_shown: 'Показан попап после теста',
+  auth_prompt_dismissed: 'Закрыли попап после теста',
+  auth_modal_cancelled: 'Закрыли окно входа/рег.',
+  auth_submit_error: 'Ошибка / отказ при отправке'
+});
+
+export const FUNNEL_STEP_LABEL_MAP = Object.freeze(
+  Object.fromEntries([
+    ...FUNNEL_STEP_DEFINITIONS.map((d) => [d.key, d.label]),
+    ...Object.entries(FUNNEL_SIGNAL_LABELS)
+  ])
+);
+
+export function resolveAuthSuccessSignalKey(mode) {
+  if (mode === 'registration' || mode === 'signup' || mode === 'register') {
+    return 'registration_success';
+  }
+  if (mode === 'login' || mode === 'signin') {
+    return 'login_success';
+  }
+  return null;
+}
+
+export function sanitizeKeyPart(raw, fallback = 'unknown', maxLen = 40) {
+  const cleaned = String(raw || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, maxLen);
+  return cleaned || fallback;
+}
+
+/**
+ * Извлекает источник рекламы, кампанию и клик-идентификаторы (gclid/yclid/fbclid/ttclid).
+ */
+export function extractAdAttribution(locationLike = null) {
+  const fallback = {
+    source: 'direct',
+    medium: 'none',
+    campaign: 'none',
+    clickId: 'none',
+    label: 'direct'
+  };
+
+  if (typeof window === 'undefined' && !locationLike) return fallback;
+
+  try {
+    const loc = locationLike || window.location;
+    const params = new URLSearchParams(loc.search || '');
+
+    const utmSource = params.get('utm_source') || params.get('src') || '';
+    const utmMedium = params.get('utm_medium') || '';
+    const utmCampaign = params.get('utm_campaign') || params.get('campaign') || '';
+
+    let clickId = 'none';
+    let inferredSource = utmSource;
+
+    if (params.get('gclid')) {
+      clickId = 'gclid';
+      if (!inferredSource) inferredSource = 'google_ads';
+    } else if (params.get('yclid')) {
+      clickId = 'yclid';
+      if (!inferredSource) inferredSource = 'yandex_direct';
+    } else if (params.get('fbclid')) {
+      clickId = 'fbclid';
+      if (!inferredSource) inferredSource = 'meta_ads';
+    } else if (params.get('ttclid')) {
+      clickId = 'ttclid';
+      if (!inferredSource) inferredSource = 'tiktok_ads';
+    }
+
+    if (!inferredSource && typeof document !== 'undefined' && document.referrer) {
+      const host = new URL(document.referrer).hostname.toLowerCase();
+      if (host.includes('tiktok')) inferredSource = 'tiktok';
+      else if (host.includes('youtube') || host.includes('youtu.be')) inferredSource = 'youtube';
+      else if (host.includes('google')) inferredSource = 'google';
+      else if (host.includes('yandex') || host.includes('ya.ru')) inferredSource = 'yandex';
+      else if (host.includes('t.me') || host.includes('telegram')) inferredSource = 'telegram';
+      else inferredSource = host;
+    }
+
+    const source = sanitizeKeyPart(inferredSource, 'direct', 32);
+    const medium = sanitizeKeyPart(utmMedium || (clickId !== 'none' ? 'cpc' : 'none'), 'none', 24);
+    const campaign = sanitizeKeyPart(utmCampaign || 'none', 'none', 40);
+    const label = campaign !== 'none' ? `${source} / ${campaign}` : source;
+
+    return { source, medium, campaign, clickId, label };
+  } catch (_) {
+    return fallback;
+  }
+}
+=== FILE: ./src/styles/theme-60-30-10.css ===
+/* src/styles/theme-60-30-10.css */
+/* Единые дизайн-токены 60-30-10 (светлый режим, кроссплатформенный слой) */
+
+:root {
+  color-scheme: light;
+
+  /* 60% — нейтральный светлый фон */
+  --surface-60: #f8fafc;
+  --surface-60-elevated: #ffffff;
+
+  /* 30% — вторичные поверхности, рамки, текст */
+  --surface-30: #e2e8f0;
+  --border-30: #cbd5e1;
+  --text-30-muted: #475569;
+  --text-30-strong: #0f172a;
+
+  /* 10% — главный акцент (переопределяется темой уровня при необходимости) */
+  --accent-10: #0284c7;
+  --accent-10-hover: #0369a1;
+  --accent-10-soft: rgba(2, 132, 199, 0.12);
+  --accent-10-contrast: #ffffff;
+
+  /* Семантические статусы */
+  --status-success: #16a34a;
+  --status-error: #dc2626;
+  --status-warn: #ca8a04;
+}
+
+body,
+body[data-theme-mode="light"] {
+  --bg: var(--surface-60);
+  --text: var(--text-30-muted);
+  --text-h: var(--text-30-strong);
+  --border: var(--border-30);
+}
+
+/* Вторичные контролы по умолчанию */
+#words-btn,
+#rules-btn,
+#prev-task-btn,
+.cat-filter-btn,
+.option-btn {
+  background-color: var(--btn-bg, var(--surface-60-elevated));
+  color: var(--btn-color, var(--text-30-strong));
+  border-color: var(--btn-border, var(--border-30));
+  box-shadow: none;
+}
+
+/* Кнопка перехода на тест: сдержанная вторичная кнопка */
+#start-test-btn {
+  background-color: color-mix(in srgb, var(--btn-bg, var(--surface-60-elevated)) 82%, transparent);
+  color: var(--text, var(--text-30-muted));
+  border: 1px solid color-mix(in srgb, var(--btn-border, var(--border-30)) 65%, transparent);
+  box-shadow: none;
+  font-weight: 600;
+  opacity: 0.84;
+  transition: opacity 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+
+#start-test-btn:hover,
+#start-test-btn:focus-visible {
+  opacity: 1;
+  border-color: var(--accent, var(--accent-10));
+}
+
+/* Фильтры форм («Утверждение», «Отрицание», «Вопрос») */
+#category-filters-container button,
+#category-filters-container .cat-filter-btn {
+  flex: 1;
+  padding: clamp(6px, 1.1dvh, 9px) 4px;
+  font-size: clamp(12px, 1.9dvh, 14px);
+  border-radius: var(--border-radius, 8px);
+  background-color: transparent;
+  color: var(--text, var(--text-30-muted));
+  border: 1px solid color-mix(in srgb, var(--btn-border, var(--border-30)) 55%, transparent);
+  box-shadow: none;
+  font-weight: 500;
+  opacity: 0.68;
+  cursor: pointer;
+}
+
+#category-filters-container button[aria-pressed="true"],
+#category-filters-container button.active,
+#category-filters-container .cat-filter-btn.active,
+#category-filters-container .cat-filter-btn--active {
+  opacity: 0.96;
+  color: var(--text-h, var(--text-30-strong));
+  border-color: var(--accent, var(--accent-10));
+  background-color: var(--accent-bg, var(--accent-10-soft));
+}
+
+/* Единственное главное действие клавиатуры в 60-30-10: клавиша проверки ✓ */
+#keyboard .kb-ok-btn {
+  background-color: var(--accent, var(--accent-10));
+  color: var(--accent-10-contrast);
+  border-color: var(--accent, var(--accent-10));
+  font-weight: 800;
+}
+
+#keyboard .kb-ok-btn:active {
+  background-color: var(--accent-10-hover);
+  border-color: var(--accent-10-hover);
+}
+
+/* Фокус поля ввода */
+#answer-display:focus {
+  border-color: var(--accent, var(--accent-10));
+  box-shadow: 0 0 0 3px var(--accent-bg, var(--accent-10-soft));
+}
+=== FILE: ./src/style.css ===
 :root {
   --text: #6b6375;
   --text-h: #08060d;
@@ -3661,2468 +3639,4 @@ code {
     right: 0;
     border-right-color: var(--border);
   }
-}
-=== FILE: src/data/tasks.js ===
-// src/data/tasks.js
-import { level1RuEn, level1EnRu } from './levels/level1.js';
-import {
-  getDictionaryForLevel,
-  MAX_REGISTERED_LEVEL
-} from '../levels/registry.js';
-
-export function getFullDictionaryWords() {
-  const fullDict = getDictionaryForLevel(MAX_REGISTERED_LEVEL);
-  return [...fullDict.newWords, ...fullDict.previousWords];
-}
-
-export const dictionaryWords = getFullDictionaryWords();
-
-export const grammarRules = `
-  <h2>Правила (Simple)</h2>
-  <h3>1. Утвердительная форма (Уровень 1)</h3>
-  <p><b>Будущее:</b> I / You / We / They / He / She / It <b>will work</b>.</p>
-  <p><b>Настоящее:</b> I / You / We / They <b>work</b> | He / She / It <b>works</b></p>
-  <p><b>Прошедшее:</b> I / You / We / They / He / She / It <b>worked</b></p>
-
-  <h3>2. Отрицательная форма (Уровень 2)</h3>
-  <p><b>Настоящее:</b> I / You / We / They <b>don't work</b></p>
-  <p><b>Настоящее (He/She/It):</b> He / She / It <b>doesn't work</b></p>
-  <p><b>Прошедшее:</b> <b>didn't work</b></p>
-
-  <h3>3. Вопросительная форма (Уровень 3)</h3>
-  <p><b>Настоящее:</b> <b>Do / Does</b> ... <b>work?</b></p>
-  <p><b>Прошедшее:</b> <b>Did</b> ... <b>work?</b></p>
-`;
-
-export const level1Tasks = {
-  ruEn: level1RuEn,
-  enRu: level1EnRu
-};
-
-// Алгоритм Фишера — Йетса
-function shuffleArray(array) {
-  const arr = [...array];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
-
-let shuffledRuEnPool = [];
-let shuffledEnRuPool = [];
-
-// Сброс очередей при смене уровня или переключении фильтров
-export function resetTaskPools() {
-  shuffledRuEnPool = [];
-  shuffledEnRuPool = [];
-}
-
-function getNextTaskFromPool(poolType, sourcePool) {
-  if (poolType === 'ruEn') {
-    if (shuffledRuEnPool.length === 0) {
-      shuffledRuEnPool = shuffleArray(sourcePool);
-    }
-    return shuffledRuEnPool.pop();
-  }
-
-  if (shuffledEnRuPool.length === 0) {
-    shuffledEnRuPool = shuffleArray(sourcePool);
-  }
-  return shuffledEnRuPool.pop();
-}
-
-export function getCyclicTask(sessionIndex, levelTasks, activeCategories = null) {
-  const positionInCycle = sessionIndex % 10;
-  const isEnRu = positionInCycle >= 7;
-
-  let sourcePool = isEnRu ? levelTasks.enRu : levelTasks.ruEn;
-
-  // Фильтруем задания по активным кнопкам
-  if (activeCategories && activeCategories.length > 0) {
-    const filtered = sourcePool.filter(t => activeCategories.includes(t.category));
-    if (filtered.length > 0) {
-      sourcePool = filtered;
-    }
-  }
-
-  const poolType = isEnRu ? 'enRu' : 'ruEn';
-  const rawTask = getNextTaskFromPool(poolType, sourcePool);
-  let task = { ...rawTask };
-
-  if (isEnRu && task.options) {
-    task.options = shuffleArray(task.options);
-  }
-
-  return { task, isEnglishToRussian: isEnRu };
-}
-=== FILE: src/levels/registry.js ===
-// src/levels/registry.js
-import {
-  level1KeyboardRows,
-  level1WordBank,
-  level1Words,
-  level1RuEn,
-  level1EnRu
-} from '../data/levels/level1.js';
-
-export const MAX_WORD_BUILDER_LEVEL = 3;
-
-const levelModules = import.meta.glob('../data/levels/level*.js');
-
-function extractLevelNumber(filePath) {
-  const match = filePath.match(/level(\d+)\.js$/i);
-  return match ? Number(match[1]) : null;
-}
-
-const LEVEL_LOADERS = {};
-for (const [filePath, loader] of Object.entries(levelModules)) {
-  const lvlNum = extractLevelNumber(filePath);
-  if (lvlNum && lvlNum >= 1) {
-    LEVEL_LOADERS[lvlNum] = loader;
-  }
-}
-
-function mergeUniqueTokens(baseList = [], extraList = []) {
-  const result = [];
-  const seen = new Set();
-
-  for (const item of [...baseList, ...extraList]) {
-    const token = String(item ?? '').trim();
-    if (!token) continue;
-    const key = token.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push(token);
-  }
-
-  return result;
-}
-
-function resolveInheritedWordBank(lvlNum, ownBank) {
-  if (lvlNum > MAX_WORD_BUILDER_LEVEL) {
-    return null;
-  }
-
-  const baseBank =
-    lvlNum <= 1
-      ? level1WordBank
-      : (LEVELS_REGISTRY[lvlNum - 1]?.wordBank || level1WordBank);
-
-  const own = ownBank && typeof ownBank === 'object' ? ownBank : {};
-
-  return {
-    pronounGroupLabel: String(
-      own.pronounGroupLabel || baseBank.pronounGroupLabel || 'Местоимения'
-    ),
-    pronouns: mergeUniqueTokens(baseBank.pronouns, own.pronouns),
-    words: mergeUniqueTokens(baseBank.words, own.words)
-  };
-}
-
-function normalizeLevelData(lvlNum, mod) {
-  const keyboardRows =
-    mod[`level${lvlNum}KeyboardRows`] ||
-    mod.keyboardRows ||
-    level1KeyboardRows;
-
-  const rawWordBank =
-    mod[`level${lvlNum}WordBank`] ||
-    mod.wordBank ||
-    (lvlNum === 1 ? level1WordBank : null);
-
-  const wordBank = resolveInheritedWordBank(lvlNum, rawWordBank);
-
-  const words =
-    mod[`level${lvlNum}Words`] ||
-    mod.words ||
-    [];
-
-  const ruEn =
-    mod[`level${lvlNum}RuEn`] ||
-    mod.ruEn ||
-    [];
-
-  const enRu =
-    mod[`level${lvlNum}EnRu`] ||
-    mod.enRu ||
-    [];
-
-  return {
-    level: lvlNum,
-    title: mod.levelTitle || `Уровень ${lvlNum}`,
-    keyboardRows,
-    wordBank,
-    words,
-    tasks: { ruEn, enRu }
-  };
-}
-
-export const LEVELS_REGISTRY = {
-  1: {
-    level: 1,
-    title: 'Уровень 1',
-    keyboardRows: level1KeyboardRows,
-    wordBank: resolveInheritedWordBank(1, level1WordBank),
-    words: level1Words,
-    tasks: { ruEn: level1RuEn, enRu: level1EnRu }
-  }
-};
-
-const detectedLevelNumbers = Object.keys(LEVEL_LOADERS).map(Number);
-export const MAX_REGISTERED_LEVEL =
-  detectedLevelNumbers.length > 0 ? Math.max(...detectedLevelNumbers, 1) : 1;
-
-export function getRegisteredLevelNumbers() {
-  const numbersSet = new Set([1, ...detectedLevelNumbers]);
-  return Array.from(numbersSet)
-    .filter((n) => Number.isFinite(n) && n >= 1)
-    .sort((a, b) => a - b);
-}
-
-const inFlightLevelLoads = new Map();
-
-export async function ensureLevelLoaded(level = 1, { preloadDictionaryHistory = false } = {}) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-
-  for (let l = 1; l <= clampedLevel; l++) {
-    if (!preloadDictionaryHistory && l < clampedLevel && LEVELS_REGISTRY[l]) {
-      continue;
-    }
-    if (LEVELS_REGISTRY[l]) continue;
-
-    const loader = LEVEL_LOADERS[l];
-    if (!loader) continue;
-
-    if (inFlightLevelLoads.has(l)) {
-      await inFlightLevelLoads.get(l);
-      continue;
-    }
-
-    const promise = loader()
-      .then((mod) => {
-        const normalized = normalizeLevelData(l, mod);
-        LEVELS_REGISTRY[l] = normalized;
-        return normalized;
-      })
-      .catch((err) => {
-        console.error(`Ошибка загрузки уровня ${l}:`, err);
-        return null;
-      })
-      .finally(() => {
-        inFlightLevelLoads.delete(l);
-      });
-
-    inFlightLevelLoads.set(l, promise);
-    await promise;
-  }
-
-  return getLevelConfig(clampedLevel);
-}
-
-export async function ensureAllLevelsLoaded() {
-  return ensureLevelLoaded(MAX_REGISTERED_LEVEL, { preloadDictionaryHistory: true });
-}
-
-export function getLevelConfig(level = 1) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-
-  if (LEVELS_REGISTRY[clampedLevel]) {
-    return LEVELS_REGISTRY[clampedLevel];
-  }
-
-  for (let fallback = clampedLevel - 1; fallback >= 1; fallback--) {
-    if (LEVELS_REGISTRY[fallback]) {
-      return LEVELS_REGISTRY[fallback];
-    }
-  }
-
-  return LEVELS_REGISTRY[1];
-}
-
-export function getTasksForLevel(level = 1) {
-  return getLevelConfig(level).tasks;
-}
-
-export function getKeyboardRowsForLevel(level = 1) {
-  return getLevelConfig(level).keyboardRows;
-}
-
-export function isWordBuilderAvailableForLevel(level = 1) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  return numericLevel <= MAX_WORD_BUILDER_LEVEL && Boolean(getLevelConfig(numericLevel).wordBank);
-}
-
-export function getWordBankForLevel(level = 1) {
-  if (!isWordBuilderAvailableForLevel(level)) {
-    return null;
-  }
-  return getLevelConfig(level).wordBank;
-}
-
-function getWordKey(wordItem) {
-  const en = String(wordItem?.en || '').trim().toLowerCase();
-  const ru = String(wordItem?.ru || '').trim().toLowerCase();
-  return `${en}::${ru}`;
-}
-
-export function getDictionaryForLevel(level = 1) {
-  const numericLevel = Math.max(1, Number(level) || 1);
-  const clampedLevel = Math.min(numericLevel, MAX_REGISTERED_LEVEL);
-
-  const rawNewWords = getLevelConfig(clampedLevel)?.words || [];
-  const seenKeys = new Set();
-  const newWords = [];
-
-  for (const item of rawNewWords) {
-    const key = getWordKey(item);
-    if (!seenKeys.has(key)) {
-      seenKeys.add(key);
-      newWords.push(item);
-    }
-  }
-
-  const previousWords = [];
-  for (let lvl = clampedLevel - 1; lvl >= 1; lvl--) {
-    const prevList = LEVELS_REGISTRY[lvl]?.words || [];
-    for (const item of prevList) {
-      const key = getWordKey(item);
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        previousWords.push(item);
-      }
-    }
-  }
-
-  return {
-    level: clampedLevel,
-    newWords,
-    previousWords
-  };
-}
-=== FILE: src/components/onboarding.js ===
-// src/components/onboarding.js
-import { openSimpleHint } from './simpleHint.js';
-import { shareProjectContent, buildProjectShareText, SHARE_APP_URL } from '../utils/share.js';
-import { trackFunnelStep } from '../utils/funnelTracker.js';
-import {
-  registerOverlayOpen,
-  closeOverlayByUi,
-  isOverlayOpen
-} from '../utils/overlayStack.js';
-
-const HIDE_INTRO_STORAGE_KEY = 'rkai_hide_intro';
-const INTRO_OVERLAY_KEY = 'intro-presentation';
-
-let activeIntroOnClose = null;
-
-export const projectPresentationHtml = `
-  <div style="font-size: 19px; color: #1e293b; display: flex; flex-direction: column; gap: 18px; line-height: 1.65;">
-    <p style="margin: 0;">Сейчас существует множество отличных приложений для изучения английского языка.</p>
-
-    <p style="margin: 0;">Но знаете ли вы, какой у них процент отсева? <b style="color: #0f172a;">Более 95% пользователей</b> бросают занятия в первые один-два месяца.</p>
-
-    <p style="margin: 0;">На это есть серьёзная причина. Именно она не позволяет вам заговорить по-английски, даже если вы учите язык уже не первый год.</p>
-
-    <div style="background: #ffffff; border-left: 4px solid #0284c7; padding: 14px 16px; border-radius: 0 10px 10px 0; border-top: 1px solid #cbd5e1; border-right: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1;">
-      <p style="margin: 0; font-size: 20px; color: #0f172a;"><b>Не стоит начинать обучение, пока вы не разберётесь в этой причине.</b></p>
-    </div>
-
-    <p style="margin: 0;">А причина в следующем.<br>В русском языке слова связываются между собой с помощью окончаний.<br>В английском эту роль берёт на себя глагол — практически вся грамматика строится вокруг его различных форм.</p>
-
-    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px 18px;">
-      <h3 style="color: #0f172a; font-size: 21px; line-height: 1.35; margin: 0 0 12px 0;">Давайте посчитаем, сколько форм глагола нужно освоить, чтобы знать английский:</h3>
-      <p style="margin: 0 0 10px 0;">В английском языке существует 4 группы времён: <b style="color: #0f172a;">Simple, Continuous, Perfect, Perfect Continuous</b>.</p>
-      <ul style="margin: 0 0 12px 0; padding-left: 24px; display: flex; flex-direction: column; gap: 8px;">
-        <li>В каждой группе — 9 форм (настоящее, прошедшее и будущее время в утверждении, отрицании и вопросе).</li>
-        <li>Для каждой из этих ячеек используется 7 основных местоимений.</li>
-      </ul>
-      <p style="margin: 0 0 10px 0;">Получается <b style="color: #0f172a;">4 × 9 × 7 = 252 варианта</b>.<br>И это только активный залог. Если добавить пассивный залог, количество вариантов удваивается — до <b style="color: #0f172a;">504 форм</b>, которые приходится заучивать ученику, плюс хотя бы 1 000 базовых слов.</p>
-      <p style="margin: 0; color: #475569;">Неудивительно, что при таком объёме материала почти все учащиеся быстро бросают занятия.</p>
-    </div>
-
-    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px 18px;">
-      <h3 style="color: #0f172a; font-size: 21px; line-height: 1.35; margin: 0 0 12px 0;">Мы же пойдём другим путём:</h3>
-      <p style="margin: 0 0 10px 0;">Применим <b style="color: #0284c7;">принцип Парето (80/20)</b>:</p>
-      <ul style="margin: 0 0 12px 0; padding-left: 24px; display: flex; flex-direction: column; gap: 10px;">
-        <li>Полностью отбрасываем пассивный залог, так как в живой речи на него приходится не более 10%. Остаётся <b style="color: #0f172a;">252 варианта</b>.</li>
-        <li>Берём только базовую группу времён — <b style="color: #0f172a;">Simple</b> (на неё приходится до 80% повседневной речи), а остальные 3 группы времён временно убираем. Остаётся <b style="color: #0f172a;">63 варианта</b>.</li>
-        <li>В группе Simple все местоимения делятся всего на 2 группы (вместо 7). Считаем: <code style="font-size: 17px; padding: 3px 8px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">63 ÷ 7 × 2 = <b>18 вариантов</b></code>.</li>
-      </ul>
-      <p style="margin: 0 0 10px 0; font-size: 20px; color: #0f172a;"><b>В итоге вместо 504 сложных форм остаётся всего 18, которые покрывают 80% разговорного языка.</b></p>
-      <p style="margin: 0; color: #475569;">Звучит невероятно, но мы действительно упрощаем старт обучения в 28 раз.</p>
-    </div>
-
-    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px 18px;">
-      <h3 style="color: #0f172a; font-size: 21px; line-height: 1.35; margin: 0 0 12px 0;">Почему не нужно учить 1 000 слов на старте</h3>
-      <p style="margin: 0 0 10px 0;">При этом нам не нужно на старте учить 1 000 слов.</p>
-      <p style="margin: 0 0 10px 0;">Чтобы довести до автоматизма базу (Simple), достаточно 7 обычных местоимений и одного глагола — например, <code style="font-size: 17px; padding: 2px 7px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">work</code> («работать»). Сначала доводим до автоматизма базу, а потом уже можно спокойно добавлять новые слова. Это логично и, главное, интересно.</p>
-      <p style="margin: 0;">Когда вы сразу начинаете заучивать большое количество слов, вы пытаетесь решить задачу в обратном порядке. Выученные слова быстро забываются, если не применять их на практике, а применять их сложно, пока построение простых предложений не доведено до максимального автоматизма.</p>
-    </div>
-
-    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px 18px;">
-      <h3 style="color: #0f172a; font-size: 21px; line-height: 1.35; margin: 0 0 12px 0;">Главный секрет успеха</h3>
-      <p style="margin: 0 0 10px 0;">Но эти 18 конструкций нужно не просто выучить, а довести их использование до полного автоматизма. Именно этого мы и добиваемся на наших тренажёрах.</p>
-      <p style="margin: 0 0 10px 0;">Английскому языку нужно не столько обучать, сколько тренировать его. Обычная зубрёжка правил бесполезна: вы не сможете свободно говорить, пока не доведёте грамматику до автоматизма — как в родном языке. И помочь в этом могут только регулярные тренировки.</p>
-      <p style="margin: 0;">Как только мы отработаем базу до автоматизма, мы добавим ещё пару правил и охватим до 95–96% языка.</p>
-    </div>
-
-    <div style="background: #f0f9ff; border: 2px solid #0284c7; padding: 18px; border-radius: 14px; text-align: center; margin-top: 4px;">
-      <p style="font-weight: bold; font-size: 20px; line-height: 1.45; color: #0369a1; margin: 0;">Добро пожаловать в Pareto English — эффективный тренажёр английского языка. Обучение полностью бесплатное.</p>
-    </div>
-  </div>
-`;
-
-export const helpGuideHtml = `
-  <div style="font-size: 18px; color: #1e293b; display: flex; flex-direction: column; gap: 16px; line-height: 1.6;">
-    <button id="open-simple-scheme-btn" style="width: 100%; padding: 14px 18px; background: #0284c7; color: #ffffff; border: none; border-radius: 12px; font-size: 17px; font-weight: 700; cursor: pointer;">
-      Открыть схему форм Simple
-    </button>
-
-    <div style="background: #ffffff; padding: 16px 18px; border-radius: 14px; border: 1px solid #cbd5e1;">
-      <h3 style="color: #0f172a; font-size: 20px; margin: 0 0 10px 0;">Как устроен тренажёр</h3>
-      <p style="margin: 0 0 10px 0;">Задания идут циклами: <b style="color: #0f172a;">7 переводов с русского на английский</b> (набор на встроенной клавиатуре) и <b style="color: #0f172a;">3 с английского на русский</b> (выбор варианта).</p>
-      <p style="margin: 0;">Клавиша <code style="font-size: 16px; padding: 2px 7px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">⇧</code> ставит заглавную букву (по умолчанию активна в начале строки), <code style="font-size: 16px; padding: 2px 7px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">⌫</code> удаляет символ (при удержании — непрерывно), <code style="font-size: 16px; padding: 2px 7px; border-radius: 6px; background: #e2e8f0; color: #0f172a;">✓</code> проверяет ответ.</p>
-    </div>
-
-    <div style="background: #ffffff; padding: 16px 18px; border-radius: 14px; border: 1px solid #cbd5e1;">
-      <h3 style="color: #0f172a; font-size: 20px; margin: 0 0 10px 0;">Уровни, фильтры и тест</h3>
-      <p style="margin: 0 0 10px 0;">По мере прогресса открываются отрицания и вопросы, а также появляются кнопки фильтров категорий — можно тренировать нужный тип отдельно.</p>
-      <p style="margin: 0;">Когда откроется кнопка перехода на следующий уровень, нажмите её для запуска теста на время. Для перехода нужно набрать не менее 90% правильных ответов.</p>
-    </div>
-
-    <div style="background: #ffffff; padding: 16px 18px; border-radius: 14px; border: 1px solid #cbd5e1;">
-      <h3 style="color: #0f172a; font-size: 20px; margin: 0 0 10px 0;">Сохранение прогресса и PWA</h3>
-      <p style="margin: 0 0 10px 0;">Войдите через Google, чтобы сохранять прогресс и статистику в облаке. Без входа тренировка работает в гостевом режиме.</p>
-      <p style="margin: 0;">Сайт можно установить на экран смартфона как приложение через кнопку установки или меню браузера.</p>
-    </div>
-
-    <button id="reopen-intro-btn" style="width: 100%; padding: 14px 18px; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 12px; font-size: 17px; font-weight: 700; cursor: pointer;">
-      Показать презентацию «О проекте "Pareto English"»
-    </button>
-  </div>
-`;
-
-export function bindHelpGuideActions(onRequestCloseParentModal) {
-  const schemeBtn = document.getElementById('open-simple-scheme-btn');
-  if (schemeBtn) {
-    schemeBtn.onclick = () => {
-      if (typeof onRequestCloseParentModal === 'function') {
-        onRequestCloseParentModal();
-      }
-      openSimpleHint(1);
-    };
-  }
-}
-
-export function isIntroHidden() {
-  try {
-    return localStorage.getItem(HIDE_INTRO_STORAGE_KEY) === 'true';
-  } catch (_) {
-    return false;
-  }
-}
-
-export function setIntroHidden(hidden) {
-  try {
-    localStorage.setItem(HIDE_INTRO_STORAGE_KEY, hidden ? 'true' : 'false');
-  } catch (_) {}
-}
-
-function hideIntroModalDom() {
-  const introModal = document.getElementById('intro-presentation-modal');
-  const checkbox = document.getElementById('dont-show-intro-checkbox');
-  if (checkbox) {
-    setIntroHidden(checkbox.checked);
-  }
-  if (introModal) {
-    introModal.style.display = 'none';
-  }
-  const onCloseCallback = activeIntroOnClose;
-  activeIntroOnClose = null;
-  if (typeof onCloseCallback === 'function') {
-    onCloseCallback();
-  }
-}
-
-export function closeProjectPresentation() {
-  closeOverlayByUi(INTRO_OVERLAY_KEY, hideIntroModalDom);
-}
-
-export function showProjectPresentation({ onClose } = {}) {
-  trackFunnelStep('intro_opened', { oncePerSession: true });
-
-  let introModal = document.getElementById('intro-presentation-modal');
-  const wasAlreadyOpen =
-    Boolean(introModal && introModal.style.display === 'flex') ||
-    isOverlayOpen(INTRO_OVERLAY_KEY);
-
-  if (!introModal) {
-    introModal = document.createElement('div');
-    introModal.id = 'intro-presentation-modal';
-    introModal.style.cssText = [
-      'display: none;',
-      'position: fixed;',
-      'inset: 0;',
-      'width: 100%;',
-      'height: 100dvh;',
-      'background: #f8fafc;',
-      'color: #0f172a;',
-      'box-sizing: border-box;',
-      'z-index: 2500;',
-      'flex-direction: column;',
-      'font-family: system-ui, -apple-system, sans-serif;'
-    ].join(' ');
-
-    introModal.innerHTML = `
-      <div style="max-width: 680px; width: 100%; height: 100%; margin: 0 auto; display: flex; flex-direction: column; padding: max(18px, env(safe-area-inset-top)) 20px max(18px, env(safe-area-inset-bottom)); box-sizing: border-box;">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #cbd5e1; flex-shrink: 0;">
-          <h2 id="intro-modal-title" style="margin: 0; font-size: 22px; font-weight: 700; color: #0f172a; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">О проекте "Pareto English"</h2>
-          <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-            <button id="intro-share-btn" title="Поделиться" aria-label="Поделиться" style="background: none; border: none; cursor: pointer; font-size: 16px; color: inherit; padding: 4px 6px; line-height: 1;">📤</button>
-            <button id="intro-close-top-btn" style="padding: 9px 15px; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer;">✕</button>
-          </div>
-        </div>
-
-        <div id="intro-modal-body" style="flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 18px 2px; text-align: left;">
-          ${projectPresentationHtml}
-        </div>
-
-        <div style="flex-shrink: 0; padding-top: 12px; border-top: 1px solid #cbd5e1; display: flex; flex-direction: column; gap: 10px; background: #f8fafc;">
-          <label style="display: flex; align-items: center; gap: 10px; font-size: 17px; color: #1e293b; cursor: pointer; user-select: none;">
-            <input type="checkbox" id="dont-show-intro-checkbox" style="width: 20px; height: 20px; accent-color: #0284c7; cursor: pointer;" />
-            <span>Не показывать при следующем входе</span>
-          </label>
-        </div>
-      </div>
-    `;
-
-    document.body.appendChild(introModal);
-  }
-
-  activeIntroOnClose = typeof onClose === 'function' ? onClose : null;
-
-  const checkbox = document.getElementById('dont-show-intro-checkbox');
-  if (checkbox) {
-    checkbox.checked = isIntroHidden();
-    checkbox.onchange = () => {
-      setIntroHidden(checkbox.checked);
-    };
-  }
-
-  const closeIntroByButton = () => {
-    closeOverlayByUi(INTRO_OVERLAY_KEY, hideIntroModalDom);
-  };
-
-  const closeTopBtn = document.getElementById('intro-close-top-btn');
-  const shareBtn = document.getElementById('intro-share-btn');
-
-  if (closeTopBtn) closeTopBtn.onclick = closeIntroByButton;
-  if (shareBtn) {
-    shareBtn.onclick = () => {
-      shareProjectContent({
-        title: "Pareto English — Тренажёр английского языка",
-        text: buildProjectShareText(),
-        url: SHARE_APP_URL
-      });
-    };
-  }
-
-  introModal.style.display = 'flex';
-  const bodyEl = document.getElementById('intro-modal-body');
-  if (bodyEl) bodyEl.scrollTop = 0;
-
-  if (!wasAlreadyOpen) {
-    registerOverlayOpen(INTRO_OVERLAY_KEY, hideIntroModalDom);
-  }
-}
-=== FILE: src/components/helpBubble.js ===
-// src/components/helpBubble.js
-
-const BUBBLE_ID = 'pareto-help-bubble';
-const STYLE_ID = 'pareto-help-bubble-styles';
-const FIRST_HINT_STORAGE_KEY = 'rkai_first_visit_hint_seen';
-const FIRST_PRAISE_STORAGE_KEY = 'rkai_first_visit_praise_seen';
-const GRACE_PERIOD_MS = 350;
-const AUTO_HIDE_PRAISE_MS = 2400;
-
-const PRAISE_PHRASES = [
-  'Хорошо!',
-  'Замечательно!',
-  'Отлично!',
-  'Так держать!',
-  'Точно в цель!'
-];
-
-let activeBubbleEl = null;
-let activeAnchorEl = null;
-let openedAtMs = 0;
-let autoHideTimeoutId = null;
-let listenersAttached = false;
-let repositionRafId = null;
-
-const memorySeen = {
-  hint: false,
-  praise: false
-};
-
-function normalizeKind(kind) {
-  return kind === 'praise' ? 'praise' : 'hint';
-}
-
-function escapeText(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function getStorageKey(kind) {
-  return normalizeKind(kind) === 'praise'
-    ? FIRST_PRAISE_STORAGE_KEY
-    : FIRST_HINT_STORAGE_KEY;
-}
-
-/**
- * Возвращает true, если облачко указанного типа (hint | praise)
- * ещё не показывалось при первом входе (независимо от другого типа).
- */
-export function isFirstVisitBubbleEligible(kind = 'hint') {
-  const normalizedKind = normalizeKind(kind);
-  if (memorySeen[normalizedKind]) return false;
-  try {
-    return localStorage.getItem(getStorageKey(normalizedKind)) !== 'true';
-  } catch (_) {
-    return true;
-  }
-}
-
-/**
- * Фиксирует, что облачко указанного типа (hint | praise) уже показано.
- */
-export function markFirstVisitBubbleSeen(kind = 'hint') {
-  const normalizedKind = normalizeKind(kind);
-  memorySeen[normalizedKind] = true;
-  try {
-    localStorage.setItem(getStorageKey(normalizedKind), 'true');
-  } catch (_) {}
-}
-
-export function pickPraisePhrase() {
-  return PRAISE_PHRASES[Math.floor(Math.random() * PRAISE_PHRASES.length)];
-}
-
-function ensureBubbleStyles() {
-  if (document.getElementById(STYLE_ID)) return;
-
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-  style.textContent = `
-    #${BUBBLE_ID} {
-      --bubble-arrow-x: 50%;
-      --bubble-accent: #0284c7;
-      display: none;
-      position: fixed;
-      z-index: 2600;
-      width: min(300px, calc(100vw - 20px));
-      max-width: calc(100vw - 20px);
-      padding: 10px 12px;
-      border-radius: 12px;
-      background: #ffffff;
-      color: #0f172a;
-      border: 1.5px solid var(--bubble-accent);
-      box-shadow: 0 14px 32px rgba(15, 23, 42, 0.28);
-      box-sizing: border-box;
-      text-align: left;
-      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-      touch-action: manipulation;
-      overflow: visible;
-    }
-
-    #${BUBBLE_ID}.is-praise {
-      --bubble-accent: #16a34a;
-      width: min(260px, calc(100vw - 20px));
-    }
-
-    #${BUBBLE_ID}.is-open {
-      display: block;
-      animation: pareto-help-bubble-in 0.16s ease-out;
-    }
-
-    #${BUBBLE_ID} * {
-      box-sizing: border-box;
-    }
-
-    #${BUBBLE_ID} .help-bubble__arrow {
-      position: absolute;
-      left: var(--bubble-arrow-x);
-      width: 12px;
-      height: 12px;
-      background: #ffffff;
-      border-left: 1.5px solid var(--bubble-accent);
-      border-top: 1.5px solid var(--bubble-accent);
-      transform: translateX(-50%) rotate(45deg);
-      pointer-events: none;
-    }
-
-    #${BUBBLE_ID}.is-below .help-bubble__arrow {
-      top: -7px;
-    }
-
-    #${BUBBLE_ID}.is-above .help-bubble__arrow {
-      bottom: -7px;
-      transform: translateX(-50%) rotate(225deg);
-    }
-
-    #${BUBBLE_ID} .help-bubble__header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 4px;
-    }
-
-    #${BUBBLE_ID} .help-bubble__badge {
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 0.03em;
-      text-transform: uppercase;
-      color: var(--bubble-accent);
-    }
-
-    #${BUBBLE_ID} .help-bubble__close {
-      width: 24px;
-      height: 24px;
-      background: #f1f5f9;
-      border: 1px solid #cbd5e1;
-      color: #0f172a;
-      font-size: 13px;
-      font-weight: 700;
-      line-height: 1;
-      padding: 0;
-      cursor: pointer;
-      border-radius: 6px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    #${BUBBLE_ID} .help-bubble__answer {
-      font-size: 15px;
-      font-weight: 800;
-      line-height: 1.25;
-      color: #15803d;
-      margin-bottom: 4px;
-      overflow-wrap: anywhere;
-    }
-
-    #${BUBBLE_ID} .help-bubble__praise {
-      font-size: 16px;
-      font-weight: 800;
-      line-height: 1.25;
-      color: #15803d;
-      margin: 2px 0 4px;
-    }
-
-    #${BUBBLE_ID} .help-bubble__hint {
-      font-size: 12px;
-      line-height: 1.35;
-      color: #334155;
-      margin: 0 0 8px;
-      overflow-wrap: anywhere;
-    }
-
-    #${BUBBLE_ID}.is-praise .help-bubble__hint {
-      margin-bottom: 0;
-    }
-
-    #${BUBBLE_ID} .help-bubble__action {
-      width: 100%;
-      padding: 7px 10px;
-      border-radius: 8px;
-      border: 1px solid #0284c7;
-      background: #0284c7;
-      color: #ffffff;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    @keyframes pareto-help-bubble-in {
-      from {
-        opacity: 0;
-        transform: translateY(-4px) scale(0.98);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      #${BUBBLE_ID}.is-open {
-        animation: none;
-      }
-    }
-  `;
-  document.head.appendChild(style);
-}
-
-export function resolveHelpAnchorElement() {
-  const selectors = [
-    '#header-help-btn',
-    '#rules-btn',
-    '[data-action="open-hint"]',
-    '[data-open-hint]',
-    '#help-btn',
-    '#hint-btn',
-    '#simple-hint-btn',
-    'button[aria-label*="Помощь" i]',
-    'button[aria-label*="Подсказ" i]',
-    '.help-btn',
-    '.hint-btn',
-    '#timer-status-bar-container',
-    '.app-header'
-  ];
-
-  for (const selector of selectors) {
-    const el = document.querySelector(selector);
-    if (el && el.isConnected) {
-      return el;
-    }
-  }
-  return null;
-}
-
-function getViewportBounds() {
-  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
-  if (vv) {
-    return {
-      left: vv.offsetLeft,
-      top: vv.offsetTop,
-      right: vv.offsetLeft + vv.width,
-      bottom: vv.offsetTop + vv.height,
-      width: vv.width,
-      height: vv.height
-    };
-  }
-  return {
-    left: 0,
-    top: 0,
-    right: window.innerWidth,
-    bottom: window.innerHeight,
-    width: window.innerWidth,
-    height: window.innerHeight
-  };
-}
-
-function positionBubble() {
-  if (!activeBubbleEl || !activeAnchorEl || !activeAnchorEl.isConnected) {
-    hideHelpBubble();
-    return;
-  }
-
-  const vp = getViewportBounds();
-  const margin = 10;
-  const gap = 10;
-
-  const isPraise = activeBubbleEl.classList.contains('is-praise');
-  const maxWidth = Math.max(200, Math.min(isPraise ? 260 : 310, vp.width - margin * 2));
-  activeBubbleEl.style.width = `${Math.round(maxWidth)}px`;
-  activeBubbleEl.style.maxWidth = `${Math.round(vp.width - margin * 2)}px`;
-
-  const anchorRect = activeAnchorEl.getBoundingClientRect();
-  const bubbleRect = activeBubbleEl.getBoundingClientRect();
-
-  let placeAbove = false;
-  let top = anchorRect.bottom + gap;
-  if (
-    top + bubbleRect.height > vp.bottom - margin &&
-    anchorRect.top - gap - bubbleRect.height >= vp.top + margin
-  ) {
-    placeAbove = true;
-    top = anchorRect.top - bubbleRect.height - gap;
-  }
-
-  top = Math.max(
-    vp.top + margin,
-    Math.min(top, vp.bottom - bubbleRect.height - margin)
-  );
-
-  const anchorCenterX = anchorRect.left + anchorRect.width / 2;
-  let left = anchorCenterX - bubbleRect.width / 2;
-  left = Math.max(
-    vp.left + margin,
-    Math.min(left, vp.right - bubbleRect.width - margin)
-  );
-
-  const arrowOffset = Math.max(
-    18,
-    Math.min(anchorCenterX - left, bubbleRect.width - 18)
-  );
-
-  activeBubbleEl.style.left = `${Math.round(left)}px`;
-  activeBubbleEl.style.top = `${Math.round(top)}px`;
-  activeBubbleEl.style.setProperty('--bubble-arrow-x', `${Math.round(arrowOffset)}px`);
-  activeBubbleEl.classList.toggle('is-above', placeAbove);
-  activeBubbleEl.classList.toggle('is-below', !placeAbove);
-}
-
-function scheduleReposition() {
-  if (repositionRafId) return;
-  repositionRafId = requestAnimationFrame(() => {
-    repositionRafId = null;
-    positionBubble();
-  });
-}
-
-function handleDocumentPointerDown(event) {
-  if (!activeBubbleEl) return;
-  if (Date.now() - openedAtMs < GRACE_PERIOD_MS) return;
-
-  const target = event.target;
-  if (activeBubbleEl.contains(target)) return;
-  if (activeAnchorEl && activeAnchorEl.contains(target)) return;
-
-  hideHelpBubble();
-}
-
-function handleDocumentKeyDown(event) {
-  if (event.key === 'Escape' && activeBubbleEl) {
-    hideHelpBubble();
-  }
-}
-
-function attachGlobalListeners() {
-  if (listenersAttached) return;
-  listenersAttached = true;
-
-  document.addEventListener('pointerdown', handleDocumentPointerDown, true);
-  document.addEventListener('keydown', handleDocumentKeyDown);
-  window.addEventListener('resize', scheduleReposition, { passive: true });
-  window.addEventListener('scroll', scheduleReposition, { passive: true, capture: true });
-
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', scheduleReposition, { passive: true });
-    window.visualViewport.addEventListener('scroll', scheduleReposition, { passive: true });
-  }
-}
-
-function detachGlobalListeners() {
-  if (!listenersAttached) return;
-  listenersAttached = false;
-
-  document.removeEventListener('pointerdown', handleDocumentPointerDown, true);
-  document.removeEventListener('keydown', handleDocumentKeyDown);
-  window.removeEventListener('resize', scheduleReposition);
-  window.removeEventListener('scroll', scheduleReposition, true);
-
-  if (window.visualViewport) {
-    window.visualViewport.removeEventListener('resize', scheduleReposition);
-    window.visualViewport.removeEventListener('scroll', scheduleReposition);
-  }
-}
-
-function clearAutoHideTimer() {
-  if (autoHideTimeoutId) {
-    clearTimeout(autoHideTimeoutId);
-    autoHideTimeoutId = null;
-  }
-}
-
-function ensureBubbleDom() {
-  ensureBubbleStyles();
-
-  let el = document.getElementById(BUBBLE_ID);
-  if (!el) {
-    el = document.createElement('div');
-    el.id = BUBBLE_ID;
-    el.className = 'help-bubble';
-    el.setAttribute('role', 'status');
-    el.setAttribute('aria-live', 'polite');
-    document.body.appendChild(el);
-  }
-  activeBubbleEl = el;
-  return el;
-}
-
-export function showHelpBubble({
-  correctAnswer,
-  hintText = 'Все нужные варианты и правила уже здесь — загляните в подсказку.',
-  anchorEl = null,
-  onOpenFullHint = null
-}) {
-  const cleanAnswer = String(correctAnswer || '').trim();
-  if (!cleanAnswer) return;
-
-  const anchor = anchorEl && anchorEl.isConnected ? anchorEl : resolveHelpAnchorElement();
-  if (!anchor) return;
-
-  clearAutoHideTimer();
-  activeAnchorEl = anchor;
-  const bubble = ensureBubbleDom();
-  bubble.classList.remove('is-praise');
-  bubble.dataset.variant = 'hint';
-
-  bubble.innerHTML = `
-    <div class="help-bubble__arrow" aria-hidden="true"></div>
-    <div class="help-bubble__header">
-      <span class="help-bubble__badge">Помощь</span>
-      <button type="button" class="help-bubble__close" aria-label="Закрыть подсказку">✕</button>
-    </div>
-    <div class="help-bubble__answer">${escapeText(cleanAnswer)}</div>
-    <p class="help-bubble__hint">${escapeText(hintText)}</p>
-    ${typeof onOpenFullHint === 'function' ? `
-      <button type="button" class="help-bubble__action">Открыть справочник</button>
-    ` : ''}
-  `;
-
-  const closeBtn = bubble.querySelector('.help-bubble__close');
-  if (closeBtn) {
-    closeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      hideHelpBubble();
-    });
-  }
-
-  const actionBtn = bubble.querySelector('.help-bubble__action');
-  if (actionBtn && typeof onOpenFullHint === 'function') {
-    actionBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      hideHelpBubble();
-      onOpenFullHint();
-    });
-  }
-
-  bubble.classList.add('is-open');
-  openedAtMs = Date.now();
-  attachGlobalListeners();
-
-  positionBubble();
-  requestAnimationFrame(() => {
-    positionBubble();
-  });
-}
-
-export function showPraiseBubble({
-  praiseText = 'Замечательно!',
-  subText = 'Отличное начало — двигаемся дальше.',
-  anchorEl = null,
-  autoHideMs = AUTO_HIDE_PRAISE_MS
-}) {
-  const cleanPraise = String(praiseText || '').trim();
-  if (!cleanPraise) return;
-
-  const anchor = anchorEl && anchorEl.isConnected ? anchorEl : resolveHelpAnchorElement();
-  if (!anchor) return;
-
-  clearAutoHideTimer();
-  activeAnchorEl = anchor;
-  const bubble = ensureBubbleDom();
-  bubble.classList.add('is-praise');
-  bubble.dataset.variant = 'praise';
-
-  bubble.innerHTML = `
-    <div class="help-bubble__arrow" aria-hidden="true"></div>
-    <div class="help-bubble__header">
-      <span class="help-bubble__badge">Помощь</span>
-      <button type="button" class="help-bubble__close" aria-label="Закрыть подсказку">✕</button>
-    </div>
-    <div class="help-bubble__praise">${escapeText(cleanPraise)}</div>
-    ${subText ? `<p class="help-bubble__hint">${escapeText(subText)}</p>` : ''}
-  `;
-
-  const closeBtn = bubble.querySelector('.help-bubble__close');
-  if (closeBtn) {
-    closeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      hideHelpBubble();
-    });
-  }
-
-  bubble.classList.add('is-open');
-  openedAtMs = Date.now();
-  attachGlobalListeners();
-
-  if (autoHideMs > 0) {
-    autoHideTimeoutId = setTimeout(() => {
-      hideHelpBubble();
-    }, autoHideMs);
-  }
-
-  positionBubble();
-  requestAnimationFrame(() => {
-    positionBubble();
-  });
-}
-
-export function isPraiseBubbleOpen() {
-  const el = activeBubbleEl || document.getElementById(BUBBLE_ID);
-  return Boolean(el && el.isConnected && el.classList.contains('is-open') && el.dataset.variant === 'praise');
-}
-
-export function hideHelpBubble() {
-  clearAutoHideTimer();
-
-  if (repositionRafId) {
-    cancelAnimationFrame(repositionRafId);
-    repositionRafId = null;
-  }
-
-  const el = activeBubbleEl || document.getElementById(BUBBLE_ID);
-  if (el) {
-    delete el.dataset.variant;
-    el.classList.remove('is-open', 'is-above', 'is-below', 'is-praise');
-    if (el.parentNode) {
-      el.parentNode.removeChild(el);
-    }
-  }
-
-  activeBubbleEl = null;
-  activeAnchorEl = null;
-  detachGlobalListeners();
-}
-=== FILE: src/components/simpleHint.js ===
-// src/components/simpleHint.js
-
-import {
-  registerOverlayOpen,
-  closeOverlayByUi,
-  isOverlayOpen
-} from '../utils/overlayStack.js';
-
-const HINT_MODAL_ID = 'simple-hint-modal';
-const HINT_STYLE_ID = 'simple-hint-styles';
-const OVERLAY_KEY = 'simple-hint';
-
-const COLUMNS_DATA = {
-  question: {
-    id: 'question',
-    label: 'Вопрос',
-    html: `
-      <div class="sh-tense">Будущее время</div>
-      <div class="sh-row">
-        <span class="sh-aux">Will</span><span class="sh-brace sh-brace-l"></span>
-        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span><span>He</span><span>She</span><span>It</span></div>
-        <span class="sh-brace"></span>
-        <div><div class="sh-en">work?</div><div class="sh-ru">буду работать?</div></div>
-      </div>
-      <div class="sh-tense">Настоящее время</div>
-      <div class="sh-row">
-        <span class="sh-aux">Do</span><span class="sh-brace sh-brace-l"></span>
-        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span></div>
-        <span class="sh-brace"></span>
-        <div><div class="sh-en">work?</div><div class="sh-ru">работаю? / работают?</div></div>
-      </div>
-      <div class="sh-row">
-        <span class="sh-aux">Does</span><span class="sh-brace sh-brace-l"></span>
-        <div class="sh-pronouns"><span>He</span><span>She</span><span>It</span></div>
-        <span class="sh-brace"></span>
-        <div><div class="sh-en">work?</div><div class="sh-ru">работает?</div></div>
-      </div>
-      <div class="sh-tense">Прошедшее время</div>
-      <div class="sh-row">
-        <span class="sh-aux">Did</span><span class="sh-brace sh-brace-l"></span>
-        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span><span>He</span><span>She</span><span>It</span></div>
-        <span class="sh-brace"></span>
-        <div><div class="sh-en">work?</div><div class="sh-ru">работал(а/и)?</div></div>
-      </div>
-    `
-  },
-  statement: {
-    id: 'statement',
-    label: 'Утверждение',
-    html: `
-      <div class="sh-tense">Будущее время</div>
-      <div class="sh-row">
-        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span><span>He</span><span>She</span><span>It</span></div>
-        <span class="sh-brace"></span>
-        <div><div class="sh-en"><b>will</b> work</div><div class="sh-ru">буду работать</div></div>
-      </div>
-      <div class="sh-tense">Настоящее время</div>
-      <div class="sh-row">
-        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span></div>
-        <span class="sh-brace"></span>
-        <div><div class="sh-en">work</div><div class="sh-ru">работаю / работают</div></div>
-      </div>
-      <div class="sh-row">
-        <div class="sh-pronouns"><span>He</span><span>She</span><span>It</span></div>
-        <span class="sh-brace"></span>
-        <div><div class="sh-en">work<b>s</b></div><div class="sh-ru">работает</div></div>
-      </div>
-      <div class="sh-tense">Прошедшее время</div>
-      <div class="sh-row">
-        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span><span>He</span><span>She</span><span>It</span></div>
-        <span class="sh-brace"></span>
-        <div><div class="sh-en">work<b>ed</b></div><div class="sh-ru">работал / работала / работали</div></div>
-      </div>
-    `
-  },
-  negative: {
-    id: 'negative',
-    label: 'Отрицание',
-    html: `
-      <div class="sh-tense">Будущее время</div>
-      <div class="sh-row">
-        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span><span>He</span><span>She</span><span>It</span></div>
-        <span class="sh-brace"></span>
-        <div><div class="sh-en"><b>won't</b> work</div><div class="sh-ru">не буду работать</div></div>
-      </div>
-      <div class="sh-tense">Настоящее время</div>
-      <div class="sh-row">
-        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span></div>
-        <span class="sh-brace"></span>
-        <div><div class="sh-en"><b>don't</b> work</div><div class="sh-ru">не работаю / не работают</div></div>
-      </div>
-      <div class="sh-row">
-        <div class="sh-pronouns"><span>He</span><span>She</span><span>It</span></div>
-        <span class="sh-brace"></span>
-        <div><div class="sh-en"><b>doesn't</b> work</div><div class="sh-ru">не работает</div></div>
-      </div>
-      <div class="sh-tense">Прошедшее время</div>
-      <div class="sh-row">
-        <div class="sh-pronouns"><span>I</span><span>You</span><span>We</span><span>They</span><span>He</span><span>She</span><span>It</span></div>
-        <span class="sh-brace"></span>
-        <div><div class="sh-en"><b>didn't</b> work</div><div class="sh-ru">не работал(а/и)</div></div>
-      </div>
-    `
-  }
-};
-
-function getHintConfigForLevel(level = 1) {
-  const safeLevel = Math.max(1, Number(level) || 1);
-
-  if (safeLevel === 1) {
-    return {
-      columns: [COLUMNS_DATA.statement],
-      defaultIndex: 0
-    };
-  }
-
-  if (safeLevel === 2) {
-    return {
-      columns: [COLUMNS_DATA.statement, COLUMNS_DATA.negative],
-      defaultIndex: 1
-    };
-  }
-
-  return {
-    columns: [COLUMNS_DATA.question, COLUMNS_DATA.statement, COLUMNS_DATA.negative],
-    defaultIndex: 0
-  };
-}
-
-function ensureHintStyles() {
-  if (document.getElementById(HINT_STYLE_ID)) return;
-
-  const style = document.createElement('style');
-  style.id = HINT_STYLE_ID;
-  style.textContent = `
-    #${HINT_MODAL_ID} {
-      display: none;
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100dvh;
-      max-height: 100dvh;
-      z-index: 2500;
-      background: #f8fafc;
-      color: #0f172a;
-      flex-direction: column;
-      overflow: hidden;
-      padding-top: env(safe-area-inset-top, 0px);
-      padding-bottom: env(safe-area-inset-bottom, 0px);
-      box-sizing: border-box;
-      font-family: system-ui, -apple-system, sans-serif;
-    }
-
-    #${HINT_MODAL_ID}.open {
-      display: flex;
-    }
-
-    #${HINT_MODAL_ID} * {
-      box-sizing: border-box;
-    }
-
-    .sh-floating-close {
-      position: fixed;
-      top: calc(env(safe-area-inset-top, 0px) + 8px);
-      right: 10px;
-      z-index: 2600;
-      width: 34px;
-      height: 34px;
-      border-radius: 999px;
-      border: 1px solid #cbd5e1;
-      background: #ffffff;
-      color: #0f172a;
-      font-size: 16px;
-      font-weight: 700;
-      line-height: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
-    }
-
-    .sh-tabs {
-      display: grid;
-      gap: 6px;
-      padding: 8px 50px 8px 10px;
-      background: #ffffff;
-      border-bottom: 1px solid #cbd5e1;
-      flex-shrink: 0;
-    }
-
-    .sh-tabs button {
-      padding: clamp(6px, 0.9dvh, 9px) 4px;
-      font-size: clamp(12px, 1.8dvh, 14px);
-      font-weight: 700;
-      border-radius: 8px;
-      border: 1px solid #cbd5e1;
-      background: #f8fafc;
-      color: #475569;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-
-    .sh-tabs button.active {
-      background: #0284c7;
-      color: #ffffff;
-      border-color: #0284c7;
-    }
-
-    .sh-scroll-area {
-      flex: 1 1 auto;
-      min-height: 0;
-      display: flex;
-      overflow-x: auto;
-      overflow-y: hidden;
-      scroll-snap-type: x mandatory;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-    }
-
-    .sh-scroll-area::-webkit-scrollbar {
-      display: none;
-    }
-
-    .sh-col {
-      flex: 0 0 100%;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      scroll-snap-align: start;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      padding: 4px 10px 6px;
-    }
-
-    .sh-tense {
-      padding: clamp(4px, 0.6dvh, 7px) 10px;
-      font-size: clamp(12px, 1.85dvh, 15px);
-      font-weight: 800;
-      background: #e2e8f0;
-      color: #0f172a;
-      border-radius: 8px;
-      border: 1px solid #cbd5e1;
-      line-height: 1.15;
-      flex-shrink: 0;
-    }
-
-    .sh-row {
-      flex: 1 1 auto;
-      min-height: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: clamp(2px, 0.45dvh, 6px) 4px;
-      border-bottom: 1px dashed #cbd5e1;
-    }
-
-    .sh-row:last-child {
-      border-bottom: none;
-    }
-
-    .sh-pronouns {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      font-size: clamp(12px, 1.85dvh, 15px);
-      font-weight: 700;
-      line-height: 1.18;
-      color: #334155;
-    }
-
-    .sh-brace {
-      align-self: stretch;
-      max-height: 92%;
-      width: 10px;
-      flex-shrink: 0;
-      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 100' preserveAspectRatio='none'%3E%3Cpath d='M2 2 C8 2, 7 10, 7 22 L7 42 C7 47, 10 50, 13 50 C10 50, 7 53, 7 58 L7 78 C7 90, 8 98, 2 98' fill='none' stroke='%230284c7' stroke-width='2.4'/%3E%3C/svg%3E") no-repeat center / 100% 100%;
-    }
-
-    .sh-brace-l {
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 100' preserveAspectRatio='none'%3E%3Cpath d='M12 2 C6 2, 7 10, 7 22 L7 42 C7 47, 4 50, 1 50 C4 50, 7 53, 7 58 L7 78 C7 90, 6 98, 12 98' fill='none' stroke='%230284c7' stroke-width='2.4'/%3E%3C/svg%3E");
-    }
-
-    .sh-aux {
-      font-size: clamp(14px, 2.2dvh, 18px);
-      font-weight: 800;
-      color: #0284c7;
-      line-height: 1.1;
-    }
-
-    .sh-en {
-      font-size: clamp(15px, 2.35dvh, 19px);
-      font-weight: 800;
-      color: #0f172a;
-      line-height: 1.15;
-    }
-
-    .sh-en b {
-      color: #0284c7;
-    }
-
-    .sh-ru {
-      font-size: clamp(11px, 1.7dvh, 14px);
-      color: #64748b;
-      margin-top: 2px;
-      line-height: 1.15;
-    }
-  `;
-  document.head.appendChild(style);
-}
-
-function getSimpleHintModalElement() {
-  ensureHintStyles();
-
-  let modal = document.getElementById(HINT_MODAL_ID);
-  if (!modal) {
-    modal = document.createElement('div');
-    modal.id = HINT_MODAL_ID;
-    document.body.appendChild(modal);
-  }
-  return modal;
-}
-
-function hideSimpleHintDom() {
-  const modal = document.getElementById(HINT_MODAL_ID);
-  if (modal) {
-    modal.classList.remove('open');
-  }
-}
-
-function renderHintContent(modal, { columns, defaultIndex }) {
-  modal.innerHTML = `
-    <button type="button" class="sh-floating-close" id="sh-close-btn" aria-label="Закрыть подсказку">✕</button>
-
-    <div class="sh-tabs" id="sh-tabs" style="grid-template-columns: repeat(${columns.length}, 1fr);">
-      ${columns.map((col, idx) => `
-        <button type="button" data-col="${idx}" class="${idx === defaultIndex ? 'active' : ''}">
-          ${col.label}
-        </button>
-      `).join('')}
-    </div>
-
-    <div class="sh-scroll-area" id="sh-scroll">
-      ${columns.map(col => `
-        <div class="sh-col" data-col-id="${col.id}">
-          ${col.html}
-        </div>
-      `).join('')}
-    </div>
-  `;
-
-  const closeBtn = modal.querySelector('#sh-close-btn');
-  const scrollArea = modal.querySelector('#sh-scroll');
-  const tabButtons = modal.querySelectorAll('#sh-tabs button');
-
-  function setActiveTab(index) {
-    tabButtons.forEach((btn, idx) => {
-      btn.classList.toggle('active', idx === index);
-    });
-  }
-
-  closeBtn.addEventListener('click', () => {
-    closeSimpleHint();
-  });
-
-  tabButtons.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const colIndex = Number(btn.getAttribute('data-col'));
-      scrollArea.scrollTo({
-        left: colIndex * scrollArea.clientWidth,
-        behavior: 'smooth'
-      });
-      setActiveTab(colIndex);
-    });
-  });
-
-  scrollArea.addEventListener('scroll', () => {
-    if (!scrollArea.clientWidth) return;
-    const index = Math.round(scrollArea.scrollLeft / scrollArea.clientWidth);
-    setActiveTab(index);
-  });
-
-  return { scrollArea, tabButtons, setActiveTab };
-}
-
-export function openSimpleHint(level = 1) {
-  const modal = getSimpleHintModalElement();
-  const alreadyOpen = isSimpleHintOpen();
-  const { columns, defaultIndex } = getHintConfigForLevel(level);
-  const { scrollArea, setActiveTab } = renderHintContent(modal, { columns, defaultIndex });
-
-  modal.classList.add('open');
-
-  if (!alreadyOpen) {
-    registerOverlayOpen(OVERLAY_KEY, hideSimpleHintDom);
-  }
-
-  requestAnimationFrame(() => {
-    scrollArea.scrollLeft = defaultIndex * scrollArea.clientWidth;
-    setActiveTab(defaultIndex);
-  });
-}
-
-export function closeSimpleHint() {
-  closeOverlayByUi(OVERLAY_KEY, hideSimpleHintDom);
-}
-
-export function isSimpleHintOpen() {
-  const modal = document.getElementById(HINT_MODAL_ID);
-  return Boolean(modal && modal.classList.contains('open')) || isOverlayOpen(OVERLAY_KEY);
-}
-=== FILE: src/utils/funnelTracker.js ===
-// src/utils/funnelTracker.js
-import { doc, setDoc, increment, serverTimestamp } from 'firebase/firestore';
-import { db, isProductionHost } from '../firebase.js';
-import { getLocalDateKey } from './statsTracker.js';
-import {
-  FUNNEL_CORE_STEP_KEYS,
-  extractAdAttribution,
-  sanitizeKeyPart
-} from './funnelSchema.js';
-
-const SESSION_STORAGE_KEY = 'rkai_funnel_sid_v1';
-const ATTRIBUTION_STORAGE_KEY = 'rkai_funnel_attr_v1';
-const SEEN_STEPS_KEY = 'rkai_funnel_seen_v1';
-const PENDING_DELTAS_KEY = 'rkai_funnel_pending_v1';
-const DIAGNOSTIC_STORAGE_KEY = 'rkai_funnel_diag_v1';
-const DEBUG_FLAG_KEY = 'rkai_funnel_debug';
-const FLUSH_DEBOUNCE_MS = 3500;
-const MAX_BATCH_DATES = 25;
-
-export const FUNNEL_STEPS = Object.freeze([
-  ...FUNNEL_CORE_STEP_KEYS,
-  'words_stage_opened',
-  'letters_mode_opened',
-  'intro_opened',
-  'test_started',
-  'test_aborted',
-  'test_passed',
-  'auth_prompt_shown',
-  'auth_prompt_dismissed',
-  'auth_modal_cancelled',
-  'auth_submit_error'
-]);
-
-let flushTimerId = null;
-let isFlushing = false;
-let lifecycleBound = false;
-
-function safeSessionGet(key) {
-  try {
-    return sessionStorage.getItem(key);
-  } catch (_) {
-    return null;
-  }
-}
-
-function safeSessionSet(key, val) {
-  try {
-    sessionStorage.setItem(key, val);
-  } catch (_) {}
-}
-
-function isDebugFunnelEnabled() {
-  try {
-    return localStorage.getItem(DEBUG_FLAG_KEY) === '1';
-  } catch (_) {
-    return false;
-  }
-}
-
-function shouldTrackFunnel(meta = {}) {
-  return isProductionHost() || meta?.forceInDev === true || isDebugFunnelEnabled();
-}
-
-function getOrCreateSessionId() {
-  let sid = safeSessionGet(SESSION_STORAGE_KEY);
-  if (!sid) {
-    sid = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    safeSessionSet(SESSION_STORAGE_KEY, sid);
-  }
-  return sid;
-}
-
-function getOrCreateAttribution() {
-  try {
-    const raw = safeSessionGet(ATTRIBUTION_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.source) return parsed;
-    }
-  } catch (_) {}
-
-  const attr = extractAdAttribution();
-  safeSessionSet(ATTRIBUTION_STORAGE_KEY, JSON.stringify(attr));
-  return attr;
-}
-
-export function detectTrafficSource() {
-  return getOrCreateAttribution().source || 'direct';
-}
-
-function readSeenSteps() {
-  try {
-    const raw = safeSessionGet(SEEN_STEPS_KEY);
-    const arr = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(arr) ? arr : []);
-  } catch (_) {
-    return new Set();
-  }
-}
-
-function writeSeenSteps(setObj) {
-  safeSessionSet(SEEN_STEPS_KEY, JSON.stringify(Array.from(setObj).slice(-160)));
-}
-
-function readPendingDeltas() {
-  try {
-    const raw = localStorage.getItem(PENDING_DELTAS_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch (_) {
-    return {};
-  }
-}
-
-function writePendingDeltas(mapObj) {
-  try {
-    const keys = Object.keys(mapObj || {});
-    if (keys.length === 0) {
-      localStorage.removeItem(PENDING_DELTAS_KEY);
-      return;
-    }
-    localStorage.setItem(PENDING_DELTAS_KEY, JSON.stringify(mapObj));
-  } catch (_) {}
-}
-
-function addPendingDelta(dateKey, fieldPath, delta = 1) {
-  const pending = readPendingDeltas();
-  if (!pending[dateKey]) pending[dateKey] = {};
-  pending[dateKey][fieldPath] = (pending[dateKey][fieldPath] || 0) + delta;
-  writePendingDeltas(pending);
-}
-
-function saveDiagnostic(patch) {
-  try {
-    const prevRaw = localStorage.getItem(DIAGNOSTIC_STORAGE_KEY);
-    const prev = prevRaw ? JSON.parse(prevRaw) : {};
-    const next = {
-      ...prev,
-      ...patch,
-      updatedAtIso: new Date().toISOString()
-    };
-    localStorage.setItem(DIAGNOSTIC_STORAGE_KEY, JSON.stringify(next));
-  } catch (_) {}
-}
-
-export function getFunnelDiagnostics() {
-  try {
-    const raw = localStorage.getItem(DIAGNOSTIC_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    const pending = readPendingDeltas();
-    const pendingCount = Object.values(pending).reduce(
-      (acc, fields) => acc + Object.values(fields || {}).reduce((s, n) => s + (Number(n) || 0), 0),
-      0
-    );
-    return {
-      lastFlushOkAt: parsed.lastFlushOkAt || null,
-      lastError: parsed.lastError || null,
-      pendingDeltasCount: pendingCount,
-      trackingActive: shouldTrackFunnel()
-    };
-  } catch (_) {
-    return {
-      lastFlushOkAt: null,
-      lastError: null,
-      pendingDeltasCount: 0,
-      trackingActive: false
-    };
-  }
-}
-
-function getPlatformBucket() {
-  if (typeof navigator === 'undefined') return 'other';
-  const ua = navigator.userAgent || '';
-  if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
-  if (/Android/i.test(ua)) return 'android';
-  return 'desktop';
-}
-
-function isStandalonePwa() {
-  if (typeof window === 'undefined') return false;
-  return (
-    window.matchMedia?.('(display-mode: standalone)')?.matches === true ||
-    window.navigator?.standalone === true
-  );
-}
-
-export function trackFunnelStep(step, { oncePerSession = true, meta = {} } = {}) {
-  if (!step || typeof window === 'undefined') return;
-  if (!shouldTrackFunnel(meta)) return;
-
-  const sid = getOrCreateSessionId();
-  const dedupeKey = `${sid}:${step}:${meta?.dedupeSuffix || ''}`;
-
-  if (oncePerSession) {
-    const seen = readSeenSteps();
-    if (seen.has(dedupeKey)) return;
-    seen.add(dedupeKey);
-    writeSeenSteps(seen);
-  }
-
-  const dateKey = getLocalDateKey();
-  const attr = getOrCreateAttribution();
-  const sourceKey = sanitizeKeyPart(attr.source, 'direct', 32);
-  const campaignKey = sanitizeKeyPart(attr.campaign, 'none', 32);
-  const sourceCampaignKey = campaignKey !== 'none' ? `${sourceKey}__${campaignKey}` : sourceKey;
-  const platform = getPlatformBucket();
-
-  addPendingDelta(dateKey, `steps.${step}`, 1);
-  addPendingDelta(dateKey, `sources.${sourceKey}.${step}`, 1);
-  addPendingDelta(dateKey, `sourceCampaigns.${sourceCampaignKey}.${step}`, 1);
-  addPendingDelta(dateKey, `platforms.${platform}`, 1);
-
-  if (step === 'landing_open') {
-    addPendingDelta(dateKey, `clickIds.${sanitizeKeyPart(attr.clickId, 'none', 16)}`, 1);
-    if (isStandalonePwa()) {
-      addPendingDelta(dateKey, 'pwaStandaloneOpens', 1);
-    }
-  }
-
-  if (meta?.method) {
-    const methodKey = sanitizeKeyPart(meta.method, 'unknown', 24);
-    addPendingDelta(dateKey, `authMethods.${methodKey}`, 1);
-  }
-
-  scheduleFlush();
-}
-
-export function trackFunnelExit(lastStep) {
-  if (!lastStep || typeof window === 'undefined') return;
-  if (!shouldTrackFunnel()) return;
-
-  const sid = getOrCreateSessionId();
-  const exitKey = `${sid}:exit:${lastStep}`;
-  const seen = readSeenSteps();
-  if (seen.has(exitKey)) return;
-  seen.add(exitKey);
-  writeSeenSteps(seen);
-
-  const dateKey = getLocalDateKey();
-  const attr = getOrCreateAttribution();
-  const sourceKey = sanitizeKeyPart(attr.source, 'direct', 32);
-  const stepKey = sanitizeKeyPart(lastStep, 'landing_open', 32);
-
-  addPendingDelta(dateKey, `exitAt.${stepKey}`, 1);
-  addPendingDelta(dateKey, `sourceExits.${sourceKey}.${stepKey}`, 1);
-  void flushFunnelNow();
-}
-
-function scheduleFlush() {
-  if (flushTimerId) return;
-  flushTimerId = setTimeout(() => {
-    flushTimerId = null;
-    void flushFunnelNow();
-  }, FLUSH_DEBOUNCE_MS);
-}
-
-export async function flushFunnelNow() {
-  if (isFlushing) return;
-  const pending = readPendingDeltas();
-  const dateKeys = Object.keys(pending);
-  if (dateKeys.length === 0) return;
-
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-
-  isFlushing = true;
-  try {
-    const nextPending = { ...pending };
-    for (const dateKey of dateKeys.slice(0, MAX_BATCH_DATES)) {
-      const fields = nextPending[dateKey];
-      if (!fields || typeof fields !== 'object') continue;
-
-      const payload = {
-        date: dateKey,
-        updatedAt: serverTimestamp()
-      };
-
-      let hasIncrements = false;
-      for (const [path, val] of Object.entries(fields)) {
-        const num = Number(val) || 0;
-        if (num > 0) {
-          payload[path] = increment(num);
-          hasIncrements = true;
-        }
-      }
-
-      if (!hasIncrements) {
-        delete nextPending[dateKey];
-        continue;
-      }
-
-      const ref = doc(db, 'funnelDaily', dateKey);
-      await setDoc(ref, payload, { merge: true });
-      delete nextPending[dateKey];
-      writePendingDeltas(nextPending);
-    }
-    saveDiagnostic({ lastFlushOkAt: new Date().toISOString(), lastError: null });
-  } catch (err) {
-    saveDiagnostic({
-      lastError: String(err?.code || err?.message || err || 'firestore_write_failed').slice(0, 180)
-    });
-  } finally {
-    isFlushing = false;
-  }
-}
-
-export function initFunnelLifecycle(getLastStepFn) {
-  if (lifecycleBound || typeof window === 'undefined') return;
-  lifecycleBound = true;
-
-  getOrCreateAttribution();
-  trackFunnelStep('landing_open', { oncePerSession: true });
-
-  const handleExit = () => {
-    const lastStep = typeof getLastStepFn === 'function' ? getLastStepFn() : 'landing_open';
-    trackFunnelExit(lastStep);
-  };
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      handleExit();
-    } else if (document.visibilityState === 'visible') {
-      void flushFunnelNow();
-    }
-  });
-
-  window.addEventListener('pagehide', handleExit);
-  window.addEventListener('online', () => {
-    void flushFunnelNow();
-  });
-}
-=== FILE: src/styles/calm-hud.css ===
-/* src/styles/calm-hud.css */
-/* Спокойный визуальный слой главного экрана: минимум выбора на первом входе */
-
-.status-bar-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: var(--ui-gap, 8px);
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.status-bar-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.status-bar-group {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.status-bar-center {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.hud-action-btn {
-  padding: clamp(6px, 1.1dvh, 10px) 12px;
-  font-size: clamp(13px, 2dvh, 15px);
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.hud-icon-btn {
-  padding: clamp(6px, 1.1dvh, 9px) 8px;
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  border-radius: 6px;
-  white-space: nowrap;
-}
-
-.hud-icon-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.hud-icon-btn--ghost {
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  padding: 2px;
-}
-
-.hud-timer {
-  font-size: 13px;
-  font-weight: 700;
-  min-width: 36px;
-  text-align: center;
-}
-
-.category-filters-bar {
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-  margin-bottom: var(--ui-gap, 8px);
-}
-
-/* Инструкция над сеткой сопоставления времён */
-.tense-match-instruction {
-  margin: 0 0 clamp(6px, 1.1dvh, 10px);
-  padding: 6px 10px;
-  border-radius: 8px;
-  font-size: clamp(12.5px, 1.95dvh, 14.5px);
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text-h, currentColor);
-  background: color-mix(in srgb, var(--accent-bg, rgba(2, 132, 199, 0.1)) 70%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent, #0284c7) 26%, transparent);
-  text-align: center;
-  box-sizing: border-box;
-  overflow-wrap: anywhere;
-}
-
-/* Клавиша Shift */
-#keyboard .kb-shift-btn {
-  font-weight: 600;
-  opacity: 0.72;
-  border-color: color-mix(in srgb, var(--btn-border, var(--border-30)) 65%, transparent);
-}
-
-#keyboard .kb-shift-btn[data-shift-active="true"] {
-  opacity: 0.96;
-  border-color: var(--accent, var(--accent-10));
-  box-shadow: inset 0 -2px 0 var(--accent, var(--accent-10));
-}
-=== FILE: src/styles/evolution.css ===
-/* src/styles/evolution.css */
-
-:root {
-  --app-vh: 1dvh;
-  --full-app-height: calc(var(--app-vh, 1dvh) * 100);
-
-  /* Резиновые размеры элементов с увеличенным потолком для высоких экранов */
-  --key-height: clamp(40px, 7.6dvh, 72px);
-  --key-font-size: clamp(18px, 2.8dvh, 25px);
-  --key-gap: clamp(5px, 1.1dvh, 12px);
-  --ui-gap: clamp(6px, 1.4dvh, 16px);
-  --task-font-size: clamp(24px, 4dvh, 34px);
-  --counter-font-size: clamp(22px, 3.6dvh, 30px);
-  --input-height: clamp(44px, 7dvh, 62px);
-  --input-font-size: clamp(20px, 3.2dvh, 26px);
-  --input-placeholder-size: clamp(14px, 2.1dvh, 18px);
-  --option-padding: clamp(10px, 1.8dvh, 18px);
-  --option-font-size: clamp(17px, 2.6dvh, 22px);
-}
-
-html, body {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: var(--full-app-height);
-  max-height: var(--full-app-height);
-  overflow: hidden;
-  overscroll-behavior: none;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  transition: background-color 0.4s ease, color 0.4s ease;
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-#app {
-  width: 100%;
-  max-width: 480px;
-  height: var(--full-app-height);
-  max-height: var(--full-app-height);
-  overflow: hidden;
-  padding-top: max(12px, env(safe-area-inset-top));
-  padding-bottom: max(14px, env(safe-area-inset-bottom));
-  padding-left: 16px;
-  padding-right: 16px;
-  box-sizing: border-box;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: clamp(8px, 1.5dvh, 18px);
-}
-
-/* Темы эволюции уровней 10–19 (только токены и базовые цвета) */
-body[data-level="10"] {
-  background-color: #f6f7f4;
-  color: #1c2524;
-  --border-radius: 9px;
-  --box-shadow: 0 3px 10px rgba(28, 37, 36, 0.06);
-  --btn-bg: #fcfdfb;
-  --btn-border: #c7d4d0;
-  --btn-color: #1c2524;
-  --accent: #2b7a78;
-  --accent-bg: rgba(43, 122, 120, 0.12);
-}
-
-body[data-level="11"] {
-  background-color: #f1f5f9; color: #0f172a;
-  --border-radius: 8px; --box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08); --btn-bg: #ffffff; --btn-border: #cbd5e1; --btn-color: #0f172a;
-  --accent: #0284c7; --accent-bg: rgba(2, 132, 199, 0.14);
-}
-
-body[data-level="12"] {
-  background-color: #f4f7fb; color: #0f172a;
-  --border-radius: 8px; --box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06); --btn-bg: #ffffff; --btn-border: #cbd5e1; --btn-color: #0f172a;
-  --accent: #0284c7; --accent-bg: rgba(2, 132, 199, 0.12);
-}
-
-body[data-level="13"] {
-  background-color: #f0f9ff; color: #0c4a6e;
-  --border-radius: 8px; --box-shadow: 0 4px 10px rgba(3, 105, 161, 0.07); --btn-bg: #ffffff; --btn-border: #bae6fd; --btn-color: #0f172a;
-  --accent: #0369a1; --accent-bg: rgba(3, 105, 161, 0.12);
-}
-
-body[data-level="14"] {
-  background-color: #f0fdfa; color: #134e4a;
-  --border-radius: 9px; --box-shadow: 0 4px 10px rgba(15, 118, 110, 0.07); --btn-bg: #ffffff; --btn-border: #99f6e4; --btn-color: #0f172a;
-  --accent: #0f766e; --accent-bg: rgba(15, 118, 110, 0.12);
-}
-
-body[data-level="15"] {
-  background-color: #f5f7fa; color: #1e293b;
-  --border-radius: 9px; --box-shadow: 0 4px 10px rgba(29, 78, 216, 0.07); --btn-bg: #ffffff; --btn-border: #bfdbfe; --btn-color: #0f172a;
-  --accent: #1d4ed8; --accent-bg: rgba(29, 78, 216, 0.12);
-}
-
-body[data-level="16"] {
-  background-color: #f5f6ff; color: #1e1b4b;
-  --border-radius: 9px; --box-shadow: 0 4px 10px rgba(67, 56, 202, 0.07); --btn-bg: #ffffff; --btn-border: #c7d2fe; --btn-color: #0f172a;
-  --accent: #4338ca; --accent-bg: rgba(67, 56, 202, 0.12);
-}
-
-body[data-level="17"] {
-  background-color: #faf5ff; color: #3b0764;
-  --border-radius: 10px; --box-shadow: 0 4px 10px rgba(126, 34, 206, 0.07); --btn-bg: #ffffff; --btn-border: #e9d5ff; --btn-color: #0f172a;
-  --accent: #7e22ce; --accent-bg: rgba(126, 34, 206, 0.12);
-}
-
-body[data-level="18"] {
-  background-color: #fdf4ff; color: #4a044e;
-  --border-radius: 10px; --box-shadow: 0 4px 10px rgba(162, 28, 175, 0.07); --btn-bg: #ffffff; --btn-border: #f5d0fe; --btn-color: #0f172a;
-  --accent: #a21caf; --accent-bg: rgba(162, 28, 175, 0.12);
-}
-
-body[data-level="19"] {
-  background-color: #f8f7fc; color: #1e1b4b;
-  --border-radius: 10px; --box-shadow: 0 4px 10px rgba(109, 40, 217, 0.08); --btn-bg: #ffffff; --btn-border: #ddd6fe; --btn-color: #0f172a;
-  --accent: #6d28d9; --accent-bg: rgba(109, 40, 217, 0.12);
-}
-
-/* Равномерное распределение трех главных зон по вертикали */
-.app-header {
-  flex: 0 1 auto;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-evenly;
-}
-
-.app-main {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.app-footer {
-  flex: 0 1 auto;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-}
-
-/* Прогресс-бар готовности к тесту */
-.readiness-box {
-  --rd-progress: 0%;
-  --rd-fill: rgba(56, 189, 248, 0.28);
-  --rd-track: rgba(148, 163, 184, 0.16);
-  --rd-border: rgba(2, 132, 199, 0.45);
-  --rd-text: currentColor;
-  --rd-hint: currentColor;
-
-  position: relative;
-  overflow: hidden;
-  width: 100%;
-  min-height: clamp(28px, 4.2dvh, 36px);
-  display: flex;
-  align-items: center;
-  border-radius: var(--border-radius, 6px);
-  background: var(--rd-track);
-  border: 1.5px solid var(--rd-border);
-  box-sizing: border-box;
-  text-align: left;
-}
-
-.readiness-box.readiness-ready {
-  --rd-fill: rgba(34, 197, 94, 0.28);
-  --rd-border: rgba(22, 163, 74, 0.6);
-  --rd-hint: #15803d;
-}
-
-.readiness-box.readiness-almost {
-  --rd-fill: rgba(234, 179, 8, 0.3);
-  --rd-border: rgba(202, 138, 4, 0.62);
-  --rd-hint: #a16207;
-}
-
-.readiness-box.readiness-low {
-  --rd-fill: rgba(239, 68, 68, 0.28);
-  --rd-border: rgba(220, 38, 38, 0.6);
-  --rd-hint: #b91c1c;
-}
-
-.readiness-box.readiness-collecting {
-  --rd-fill: rgba(56, 189, 248, 0.28);
-  --rd-border: rgba(2, 132, 199, 0.55);
-  --rd-hint: #0369a1;
-}
-
-.readiness-label,
-.readiness-hint {
-  text-shadow: none;
-}
-
-.readiness-progress-bar {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.readiness-progress-fill {
-  width: var(--rd-progress, 0%);
-  height: 100%;
-  background: var(--rd-fill);
-  transition: width 0.28s ease-out, background-color 0.3s ease;
-}
-
-.readiness-content {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  padding: 5px 9px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: clamp(11.5px, 1.85dvh, 13px);
-  line-height: 1.2;
-  box-sizing: border-box;
-}
-
-.readiness-label {
-  color: var(--rd-text);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.readiness-hint {
-  color: var(--rd-hint);
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  text-align: right;
-}
-
-/* Поле ввода ответа */
-#answer-display {
-  width: 100%;
-  box-sizing: border-box;
-  border-radius: var(--border-radius, 0px);
-  box-shadow: var(--box-shadow, none);
-  border: 2px solid var(--btn-border, currentColor);
-  background: var(--btn-bg, inherit);
-  color: var(--btn-color, inherit);
-  transition: border-color 0.25s ease, background-color 0.25s ease, box-shadow 0.25s ease;
-
-  font-size: var(--input-font-size);
-  text-align: left;
-  height: var(--input-height);
-  min-height: var(--input-height);
-  padding: 4px 12px;
-  outline: none;
-  caret-color: var(--accent, currentColor);
-
-  -webkit-touch-callout: default;
-  -webkit-user-select: text;
-  user-select: text;
-}
-
-#answer-display::placeholder {
-  color: var(--btn-color, currentColor);
-  opacity: 0.45;
-  font-size: var(--input-placeholder-size);
-  font-weight: 400;
-  letter-spacing: 0;
-  text-overflow: ellipsis;
-}
-
-#answer-display:focus::placeholder {
-  opacity: 0.35;
-}
-
-/* Базовые кнопки интерфейса */
-button {
-  border-radius: var(--border-radius, 0px);
-  box-shadow: var(--box-shadow, none);
-  border: 2px solid var(--btn-border, currentColor);
-  background: var(--btn-bg, inherit);
-  color: var(--btn-color, inherit);
-  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, transform 0.12s ease;
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-#words-btn,
-#rules-btn {
-  padding: clamp(7px, 1.3dvh, 12px) 11px;
-  font-size: clamp(13px, 2dvh, 15px);
-}
-
-#prev-task-btn {
-  padding: clamp(7px, 1.3dvh, 12px) 9px;
-  font-size: clamp(14px, 2.1dvh, 16px);
-}
-
-.cat-filter-btn {
-  padding: clamp(8px, 1.5dvh, 14px) 6px;
-  font-size: clamp(13px, 2.1dvh, 16px);
-}
-
-.option-btn {
-  padding: var(--option-padding);
-  font-size: var(--option-font-size);
-}
-
-/* Клавиатура */
-#keyboard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--key-gap);
-}
-
-.kb-row {
-  display: flex;
-  justify-content: center;
-  gap: var(--key-gap);
-  margin-bottom: 0;
-}
-
-.kb-btn {
-  flex: 1;
-  height: var(--key-height);
-  font-size: var(--key-font-size);
-  font-weight: bold;
-  background: var(--btn-bg, #fff);
-  color: var(--btn-color, inherit);
-  border: 2px solid var(--btn-border, #000);
-  border-radius: var(--border-radius, 4px);
-  box-shadow: var(--box-shadow, none);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  cursor: pointer;
-  padding: 0;
-  transition: background-color 0.15s ease, color 0.15s ease;
-
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-.kb-btn:active {
-  background-color: var(--accent);
-  color: #fff;
-}
-
-/* Анимация встряски при ошибке */
-@keyframes shakeAnimation {
-  0%, 100% { transform: translateX(0); }
-  20%, 60% { transform: translateX(-6px); }
-  40%, 80% { transform: translateX(6px); }
-}
-
-.shake-effect {
-  animation: shakeAnimation 0.4s ease;
-  border-color: var(--status-error, #ef4444);
-}
-
-/* Зеленая подсветка при правильном ответе */
-.success-flash {
-  border-color: var(--status-success, #22c55e);
-  background-color: rgba(34, 197, 94, 0.1);
-  transition: background-color 0.2s ease, border-color 0.2s ease;
-}
-=== FILE: src/styles/theme-60-30-10.css ===
-/* src/styles/theme-60-30-10.css */
-/* Единые дизайн-токены 60-30-10 (светлый режим, кроссплатформенный слой) */
-
-:root {
-  color-scheme: light;
-
-  /* 60% — нейтральный светлый фон */
-  --surface-60: #f8fafc;
-  --surface-60-elevated: #ffffff;
-
-  /* 30% — вторичные поверхности, рамки, текст */
-  --surface-30: #e2e8f0;
-  --border-30: #cbd5e1;
-  --text-30-muted: #475569;
-  --text-30-strong: #0f172a;
-
-  /* 10% — главный акцент (переопределяется темой уровня при необходимости) */
-  --accent-10: #0284c7;
-  --accent-10-hover: #0369a1;
-  --accent-10-soft: rgba(2, 132, 199, 0.12);
-  --accent-10-contrast: #ffffff;
-
-  /* Семантические статусы */
-  --status-success: #16a34a;
-  --status-error: #dc2626;
-  --status-warn: #ca8a04;
-}
-
-body,
-body[data-theme-mode="light"] {
-  --bg: var(--surface-60);
-  --text: var(--text-30-muted);
-  --text-h: var(--text-30-strong);
-  --border: var(--border-30);
-}
-
-/* Вторичные контролы по умолчанию */
-#words-btn,
-#rules-btn,
-#prev-task-btn,
-.cat-filter-btn,
-.option-btn {
-  background-color: var(--btn-bg, var(--surface-60-elevated));
-  color: var(--btn-color, var(--text-30-strong));
-  border-color: var(--btn-border, var(--border-30));
-  box-shadow: none;
-}
-
-/* Кнопка перехода на тест: сдержанная вторичная кнопка */
-#start-test-btn {
-  background-color: color-mix(in srgb, var(--btn-bg, var(--surface-60-elevated)) 82%, transparent);
-  color: var(--text, var(--text-30-muted));
-  border: 1px solid color-mix(in srgb, var(--btn-border, var(--border-30)) 65%, transparent);
-  box-shadow: none;
-  font-weight: 600;
-  opacity: 0.84;
-  transition: opacity 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
-}
-
-#start-test-btn:hover,
-#start-test-btn:focus-visible {
-  opacity: 1;
-  border-color: var(--accent, var(--accent-10));
-}
-
-/* Фильтры форм («Утверждение», «Отрицание», «Вопрос») */
-#category-filters-container button,
-#category-filters-container .cat-filter-btn {
-  flex: 1;
-  padding: clamp(6px, 1.1dvh, 9px) 4px;
-  font-size: clamp(12px, 1.9dvh, 14px);
-  border-radius: var(--border-radius, 8px);
-  background-color: transparent;
-  color: var(--text, var(--text-30-muted));
-  border: 1px solid color-mix(in srgb, var(--btn-border, var(--border-30)) 55%, transparent);
-  box-shadow: none;
-  font-weight: 500;
-  opacity: 0.68;
-  cursor: pointer;
-}
-
-#category-filters-container button[aria-pressed="true"],
-#category-filters-container button.active,
-#category-filters-container .cat-filter-btn.active,
-#category-filters-container .cat-filter-btn--active {
-  opacity: 0.96;
-  color: var(--text-h, var(--text-30-strong));
-  border-color: var(--accent, var(--accent-10));
-  background-color: var(--accent-bg, var(--accent-10-soft));
-}
-
-/* Единственное главное действие клавиатуры в 60-30-10: клавиша проверки ✓ */
-#keyboard .kb-ok-btn {
-  background-color: var(--accent, var(--accent-10));
-  color: var(--accent-10-contrast);
-  border-color: var(--accent, var(--accent-10));
-  font-weight: 800;
-}
-
-#keyboard .kb-ok-btn:active {
-  background-color: var(--accent-10-hover);
-  border-color: var(--accent-10-hover);
-}
-
-/* Фокус поля ввода */
-#answer-display:focus {
-  border-color: var(--accent, var(--accent-10));
-  box-shadow: 0 0 0 3px var(--accent-bg, var(--accent-10-soft));
 }
